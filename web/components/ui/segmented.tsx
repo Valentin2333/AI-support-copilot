@@ -12,11 +12,19 @@ import { cn } from "./cn";
 export const segmentTrackClasses =
   "min-h-control gap-0.5 rounded-md border border-line bg-muted p-0.5";
 
-/** `fill`: segments share the track's width equally (the theme switch in a 200 px footer). */
-export function segmentClasses(selected: boolean, { fill = false }: { fill?: boolean } = {}) {
+/**
+ * `fill`: segments share the track's width equally (the theme switch in a 200 px footer).
+ * `compact`: 8 px side padding, only for the queue view tabs so they stay within two rows (D-71).
+ * The `segment` class carries the forced-colours treatment in globals.css (D-70); it keys on
+ * aria-current, aria-pressed or a checked radio inside, so those must mark the selection.
+ */
+export function segmentClasses(
+  selected: boolean,
+  { fill = false, compact = false }: { fill?: boolean; compact?: boolean } = {},
+) {
   return cn(
-    "color-motion inline-flex min-h-6 items-center justify-center rounded-sm border text-small whitespace-nowrap pointer-coarse:min-h-touch",
-    fill ? "min-w-0 flex-1 px-2" : "px-3",
+    "segment color-motion inline-flex min-h-6 items-center justify-center rounded-sm border text-small whitespace-nowrap pointer-coarse:min-h-touch",
+    fill ? "min-w-0 flex-1 px-2" : compact ? "px-2" : "px-3",
     "focus-visible:-outline-offset-2",
     selected
       ? "border-line-control bg-surface-raised font-medium text-fg shadow-xs"

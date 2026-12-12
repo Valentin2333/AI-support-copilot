@@ -1,4 +1,5 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import { createTestFormTicket, EMAILS, openTicket, waitUntilProcessed } from "./support";
 
 /**
  * Light / System / Dark (DESIGN 12.5, D-53, D-61, D-65). The canvas colour of each theme is the
@@ -231,5 +232,124 @@ test.describe("first paint without script (no flash)", () => {
     // Outside the form, so it is never submitted with the password.
     await expect(page.locator("form").getByRole("group", { name: "Theme" })).toHaveCount(0);
     await context.close();
+  });
+});
+
+/** The theme-color tags in the live document, after any script ran. */
+function liveThemeColors(page: Page) {
+  return page.evaluate(() =>
+    Array.from(document.head.querySelectorAll('meta[name="theme-color"]')).map((meta) => ({
+      content: meta.getAttribute("content"),
+      media: meta.getAttribute("media"),
+    })),
+  );
+}
+
+test.describe("browser chrome colour (D-72)", () => {
+  test("switching rewrites the theme-color tags at once: one for Dark, two for System", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/inbox");
+    expect(await liveThemeColors(page)).toHaveLength(2);
+    const theme = page.getByRole("group", { name: "Theme" });
+
+    await theme.getByText("Dark", { exact: true }).click();
+    expect(await liveThemeColors(page)).toEqual([{ content: "#131917", media: null }]);
+
+    await theme.getByText("System", { exact: true }).click();
+    expect(await liveThemeColors(page)).toEqual([
+      { content: "#e9f1ee", media: "(prefers-color-scheme: light)" },
+      { content: "#131917", media: "(prefers-color-scheme: dark)" },
+    ]);
+
+    await theme.getByText("Light", { exact: true }).click();
+    expect(await liveThemeColors(page)).toEqual([{ content: "#e9f1ee", media: null }]);
+  });
+
+  test("a refresh after switching keeps the page working (React still owns the server's tags)", async ({
+    page,
+  }) => {
+    const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-refresh");
+    const ticket = await waitUntilProcessed(created.id);
+    expect(ticket.status).toBe("awaiting_approval");
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+
+    await openTicket(page, created.id);
+    const theme = page.getByRole("group", { name: "Theme" });
+    await theme.getByText("Dark", { exact: true }).click();
+    await theme.getByText("System", { exact: true }).click();
+    await theme.getByText("Light", { exact: true }).click();
+
+    // Approving refreshes the server components, which re-renders the viewport tags.
+    await page.locator("#ticket-subject").focus();
+    await page.keyboard.press("a");
+    await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
+    await expect(page.getByTestId("decision-record")).toBeVisible();
+    expect(errors).toEqual([]);
+    const tags = await liveThemeColors(page);
+    expect(tags.length).toBeGreaterThan(0);
+    expect(tags.every((tag) => tag.content === "#e9f1ee")).toBe(true);
+  });
+});
+
+/** A system colour as the browser resolves it in forced-colours mode. */
+function systemColor(page: Page, keyword: "Highlight" | "HighlightText" | "Canvas") {
+  return page.evaluate((value) => {
+    const probe = document.createElement("div");
+    probe.style.forcedColorAdjust = "none";
+    probe.style.backgroundColor = value;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  }, keyword);
+}
+
+function colors(segment: Locator) {
+  return segment.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, text: style.color, border: style.borderTopColor };
+  });
+}
+
+test.describe("segmented controls in forced colours (D-70)", () => {
+  test("the selected segment is a Highlight block; the others draw no box", async ({ page }) => {
+    await page.emulateMedia({ forcedColors: "active", colorScheme: "light" });
+    await page.goto("/stats?days=7");
+    await expect(page.getByRole("heading", { level: 1, name: "Stats" })).toBeVisible();
+    const highlight = await systemColor(page, "Highlight");
+    const highlightText = await systemColor(page, "HighlightText");
+    const canvasColor = await systemColor(page, "Canvas");
+
+    const windows = page.getByRole("navigation", { name: "Time window" });
+    const chartToggle = page.getByRole("group", { name: /^Show .* as$/ }).first();
+    const theme = page.getByRole("group", { name: "Theme" });
+    const selected = [
+      windows.locator('[aria-current="page"]'),
+      chartToggle.locator('[aria-pressed="true"]'),
+      theme.locator("label").filter({ has: page.locator("input:checked") }),
+    ];
+    const unselected = [
+      windows.locator("a:not([aria-current])").first(),
+      chartToggle.locator('[aria-pressed="false"]'),
+      theme
+        .locator("label")
+        .filter({ has: page.locator("input:not(:checked)") })
+        .first(),
+    ];
+    for (const segment of selected) {
+      await expect(segment).toHaveClass(/\bsegment\b/);
+      expect(await colors(segment)).toEqual({
+        background: highlight,
+        text: highlightText,
+        border: highlight,
+      });
+    }
+    for (const segment of unselected) {
+      await expect(segment).toHaveClass(/\bsegment\b/);
+      expect((await colors(segment)).border).toBe(canvasColor);
+    }
   });
 });

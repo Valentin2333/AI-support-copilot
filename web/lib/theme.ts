@@ -58,29 +58,65 @@ export function themeViewport(theme: Theme): ThemeViewport {
   };
 }
 
+export type ThemeColorTag = { color: string; media?: string };
+
+/** The theme-color tags for a theme: one for Light or Dark, two media tags for System. */
+export function themeColorTags(theme: Theme): ThemeColorTag[] {
+  const { themeColor } = themeViewport(theme);
+  return typeof themeColor === "string" ? [{ color: themeColor }] : themeColor;
+}
+
+const OWN_TAG = "data-theme-color";
+
+/**
+ * Replaces every theme-color tag in <head> with `tags` (D-72), so the mobile browser's toolbar
+ * follows a switch at once. React rendered the server's tags and deletes them itself when a
+ * later refresh changes them, which throws if they have no parent; so its tags are moved into
+ * `parked` (a detached fragment) instead of being deleted. Tags added here are deleted.
+ */
+export function replaceThemeColorTags(doc: Document, parked: Node, tags: ThemeColorTag[]): void {
+  for (const meta of Array.from(doc.head.querySelectorAll('meta[name="theme-color"]'))) {
+    if (meta.hasAttribute(OWN_TAG)) meta.remove();
+    else parked.appendChild(meta);
+  }
+  for (const tag of tags) {
+    const meta = doc.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", tag.color);
+    if (tag.media) meta.setAttribute("media", tag.media);
+    meta.setAttribute(OWN_TAG, "");
+    doc.head.append(meta);
+  }
+}
+
 /** What applyTheme touches; the real document in the browser, a fake one in unit tests. */
 export type ThemeTarget = {
   root: { dataset: DOMStringMap };
   setCookie: (cookie: string) => void;
+  setThemeColors: (tags: ThemeColorTag[]) => void;
   secure: boolean;
   nextFrame: (callback: () => void) => void;
 };
 
 /**
  * Applies a theme at once (DESIGN 12.5): (1) mark the switch so CSS turns transitions off,
- * (2) set data-theme, (3) write the cookie, (4) unmark after two frames. No server round trip.
+ * (2) set data-theme, (3) write the cookie, (4) rewrite the theme-color tags, (5) unmark after
+ * two frames. No server round trip.
  */
 export function applyTheme(theme: Theme, target: ThemeTarget): void {
   const { root } = target;
   root.dataset.themeSwitching = "";
   root.dataset.theme = theme;
   target.setCookie(themeCookie(theme, target.secure));
+  target.setThemeColors(themeColorTags(theme));
   target.nextFrame(() =>
     target.nextFrame(() => {
       delete root.dataset.themeSwitching;
     }),
   );
 }
+
+let parkedTags: DocumentFragment | null = null;
 
 /** The browser's document as a ThemeTarget. */
 export function documentThemeTarget(): ThemeTarget {
@@ -89,6 +125,10 @@ export function documentThemeTarget(): ThemeTarget {
     setCookie: (cookie) => {
       // biome-ignore lint/suspicious/noDocumentCookie: a display preference the server reads on the next request; Cookie Store API is not needed for one write
       document.cookie = cookie;
+    },
+    setThemeColors: (tags) => {
+      parkedTags ??= document.createDocumentFragment();
+      replaceThemeColorTags(document, parkedTags, tags);
     },
     secure: window.location.protocol === "https:",
     nextFrame: (callback) => window.requestAnimationFrame(() => callback()),

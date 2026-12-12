@@ -34,7 +34,7 @@ export function Label({
 
 export function Helper({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <p id={id} className="text-small text-fg-secondary">
+    <p id={id} className="text-pretty text-small text-fg-secondary">
       {children}
     </p>
   );

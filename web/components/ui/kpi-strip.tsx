@@ -42,7 +42,9 @@ export function KpiStrip({
             <dt className="text-small text-fg-secondary">{item.label}</dt>
             <dd className="tabular text-fg text-metric">
               {item.value === null ? (
-                <span className="text-body text-fg-tertiary">No data</span>
+                <span className="font-normal text-body text-fg-tertiary tracking-normal">
+                  No data
+                </span>
               ) : (
                 item.value
               )}

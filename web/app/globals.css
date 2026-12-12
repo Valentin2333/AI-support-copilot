@@ -693,3 +693,26 @@
     border: 1px solid CanvasText;
   }
 }
+
+/* Segmented controls in forced colours (D-70): shadows and fills disappear there, so the
+   selected segment takes the platform's own selection colours and the others lose their box.
+   Deliberately outside @layer components: the segments' colour utilities sit in the later
+   utilities layer and would win over a component-layer rule, leaving the selected segment
+   white with a grey border once forced-color-adjust is none. */
+@media (forced-colors: active) {
+  .segment {
+    border-color: Canvas;
+  }
+  .segment:is([aria-current="page"], [aria-pressed="true"], :has(input:checked)) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .segment:is([aria-current="page"], [aria-pressed="true"], :has(input:checked)):is(
+    :focus-visible,
+    :has(:focus-visible)
+  ) {
+    outline-color: HighlightText;
+  }
+}

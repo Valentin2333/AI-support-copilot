@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   applyTheme,
   parseTheme,
+  replaceThemeColorTags,
   THEME_COLOR,
   THEME_COOKIE,
+  type ThemeColorTag,
   type ThemeTarget,
+  themeColorTags,
   themeCookie,
   themeViewport,
 } from "@/lib/theme";
@@ -64,15 +67,17 @@ describe("themeViewport", () => {
 function fakeTarget(secure = false) {
   const frames: Array<() => void> = [];
   const cookies: string[] = [];
+  const colors: ThemeColorTag[][] = [];
   const dataset: Record<string, string | undefined> = { theme: "system" };
   const target: ThemeTarget = {
     root: { dataset: dataset as DOMStringMap },
     setCookie: (cookie) => cookies.push(cookie),
+    setThemeColors: (tags) => colors.push(tags),
     secure,
     nextFrame: (callback) => frames.push(callback),
   };
   const runFrame = () => frames.shift()?.();
-  return { target, frames, cookies, dataset, runFrame };
+  return { target, frames, cookies, colors, dataset, runFrame };
 }
 
 describe("applyTheme", () => {
@@ -93,9 +98,115 @@ describe("applyTheme", () => {
     expect("themeSwitching" in dataset).toBe(false);
   });
 
+  it("rewrites the theme-color tags from the same colours as the server (D-72)", () => {
+    const { target, colors } = fakeTarget();
+    applyTheme("dark", target);
+    applyTheme("system", target);
+    applyTheme("light", target);
+    expect(colors).toEqual([
+      [{ color: "#131917" }],
+      themeColorTags("system"),
+      [{ color: THEME_COLOR.light }],
+    ]);
+    expect(themeColorTags("system")).toHaveLength(2);
+  });
+
   it("writes a Secure cookie on HTTPS", () => {
     const { target, cookies } = fakeTarget(true);
     applyTheme("system", target);
     expect(cookies[0]).toMatch(/; Secure$/);
+  });
+});
+
+/** Just enough of the DOM for replaceThemeColorTags: parents, attributes and moves. */
+class FakeElement {
+  parent: FakeParent | null = null;
+  readonly attributes = new Map<string, string>();
+  constructor(readonly owner: string) {}
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  hasAttribute(name: string) {
+    return this.attributes.has(name);
+  }
+  remove() {
+    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+}
+
+class FakeParent {
+  readonly children: FakeElement[] = [];
+  append(node: FakeElement) {
+    node.remove();
+    node.parent = this;
+    this.children.push(node);
+  }
+  appendChild(node: FakeElement) {
+    this.append(node);
+    return node;
+  }
+  querySelectorAll(selector: string) {
+    expect(selector).toBe('meta[name="theme-color"]');
+    return this.children.filter((node) => node.getAttribute("name") === "theme-color");
+  }
+}
+
+/** A head holding the server's System tags, as React rendered them. */
+function fakeDocument() {
+  const head = new FakeParent();
+  const parked = new FakeParent();
+  for (const tag of themeColorTags("system")) {
+    const meta = new FakeElement("react");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", tag.color);
+    meta.setAttribute("media", tag.media ?? "");
+    head.append(meta);
+  }
+  const serverTags = [...head.children];
+  const doc = { head, createElement: () => new FakeElement("client") };
+  const replace = (theme: "light" | "system" | "dark") =>
+    replaceThemeColorTags(
+      doc as unknown as Document,
+      parked as unknown as Node,
+      themeColorTags(theme),
+    );
+  const tags = () =>
+    head.querySelectorAll('meta[name="theme-color"]').map((node) => ({
+      content: node.getAttribute("content"),
+      media: node.getAttribute("media"),
+    }));
+  return { head, parked, serverTags, replace, tags };
+}
+
+describe("replaceThemeColorTags", () => {
+  it("leaves exactly one tag, #131917 without a media query, after switching to Dark", () => {
+    const { replace, tags } = fakeDocument();
+    replace("dark");
+    expect(tags()).toEqual([{ content: "#131917", media: null }]);
+  });
+
+  it("writes two media tags for System and one for Light", () => {
+    const { replace, tags } = fakeDocument();
+    replace("dark");
+    replace("system");
+    expect(tags()).toEqual([
+      { content: THEME_COLOR.light, media: "(prefers-color-scheme: light)" },
+      { content: THEME_COLOR.dark, media: "(prefers-color-scheme: dark)" },
+    ]);
+    replace("light");
+    expect(tags()).toEqual([{ content: "#e9f1ee", media: null }]);
+  });
+
+  it("keeps React's tags attached elsewhere, so a later refresh can still remove them", () => {
+    const { replace, parked, serverTags } = fakeDocument();
+    replace("dark");
+    replace("light");
+    for (const node of serverTags) expect(node.parent).toBe(parked);
+    // Tags written here are deleted outright, so nothing piles up.
+    expect(parked.children.every((node) => node.owner === "react")).toBe(true);
   });
 });

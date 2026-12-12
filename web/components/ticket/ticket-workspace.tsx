@@ -47,6 +47,7 @@ import { DeliverySection } from "./delivery";
 import { FailedNotice } from "./failed-notice";
 import { OrderSection } from "./order-section";
 import { ReplyEditor, ReplyView } from "./reply-section";
+import { TicketColumn, ticketPageClasses } from "./ticket-column";
 import { TicketHeader } from "./ticket-header";
 import { AgentSteps, CostAndUsage } from "./usage";
 
@@ -513,7 +514,7 @@ export function TicketWorkspace({
         aria-labelledby="ticket-subject"
         data-testid="ticket-detail"
         data-status={ticket.status}
-        className="px-4 py-6 md:px-6 xl:px-8"
+        className={ticketPageClasses}
       >
         {split ? (
           <div className="flex items-start gap-8">
@@ -538,8 +539,7 @@ export function TicketWorkspace({
             </aside>
           </div>
         ) : (
-          <div className="mx-auto max-w-reading space-y-6 lg:mx-0 xl:mx-auto">
-            <TicketHeader ticket={ticket} />
+          <TicketColumn header={<TicketHeader ticket={ticket} />}>
             {failedNotice}
             {processingNotice}
             {slipOrRecord}
@@ -551,9 +551,10 @@ export function TicketWorkspace({
             {delivery}
             {usage}
             {steps}
-          </div>
+            {barNotice}
+          </TicketColumn>
         )}
-        {barNotice ? <div className="mx-auto mt-6 max-w-reading">{barNotice}</div> : null}
+        {split && barNotice ? <div className="mx-auto mt-6 max-w-reading">{barNotice}</div> : null}
       </article>
 
       {awaiting ? (

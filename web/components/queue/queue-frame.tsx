@@ -33,7 +33,7 @@ export function QueueFrame({ children }: { children: ReactNode }) {
       <SkipLink href="#ticket">Skip to ticket</SkipLink>
       <div
         data-testid="work-panel"
-        className="bg-surface lg:flex-1 lg:overflow-clip lg:rounded-lg lg:border lg:border-line lg:shadow-xs xl:relative xl:flex xl:min-h-0 xl:overflow-hidden"
+        className="lg:flex-1 lg:overflow-clip lg:rounded-lg lg:border lg:border-line lg:bg-surface lg:shadow-xs xl:relative xl:flex xl:min-h-0 xl:overflow-hidden"
       >
         <div
           className={cn(
@@ -65,7 +65,7 @@ export function QueueFrame({ children }: { children: ReactNode }) {
           tabIndex={-1}
           data-detail-scroll
           className={cn(
-            "relative min-w-0 bg-surface outline-none xl:h-full xl:flex-1 xl:overflow-y-auto",
+            "relative min-w-0 outline-none lg:bg-surface xl:h-full xl:flex-1 xl:overflow-y-auto",
             onTicket ? "block" : "hidden xl:block",
           )}
         >

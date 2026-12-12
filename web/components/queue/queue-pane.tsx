@@ -18,6 +18,7 @@ import { cn } from "@/components/ui/cn";
 import { Select, TextInput } from "@/components/ui/fields";
 import { Kbd } from "@/components/ui/kbd";
 import { Notice } from "@/components/ui/notice";
+import { narrowPanelClasses } from "@/components/ui/panel";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -93,9 +94,9 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
     <section
       aria-label="Ticket queue"
       data-queue-scroll
-      className="relative flex min-h-0 flex-col bg-surface xl:h-full xl:overflow-y-auto"
+      className="relative flex min-h-0 flex-col lg:bg-surface xl:h-full xl:overflow-y-auto"
     >
-      <div className="space-y-3 border-line border-b bg-surface px-4 pt-4 pb-3 md:px-6 xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
+      <div className="space-y-3 border-line px-4 pt-4 pb-3 md:px-6 lg:border-b lg:bg-surface xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
         <div className="flex items-center justify-between gap-2">
           {Heading ? (
             <Heading className="text-heading">Inbox</Heading>
@@ -142,14 +143,17 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
         <BudgetNotice />
         <Orientation />
         <DeliveryNotice pathname={pathname} filters={filters} />
-        {queue.newCount > 0 ? (
-          <div className="border-line border-b px-4 py-2">
-            <Button size="sm" onClick={queue.showNew} className="w-full">
-              {queue.newCount} new {queue.newCount === 1 ? "ticket" : "tickets"} · Show
-            </Button>
-          </div>
-        ) : null}
-        <QueueBody listRef={listRef} now={now} singleStatus={singleStatus} />
+        {/* Below 1024 px the list is an inset panel under the header block on canvas (D-69). */}
+        <div data-testid="queue-panel" className={narrowPanelClasses}>
+          {queue.newCount > 0 ? (
+            <div className="border-line border-b px-4 py-2">
+              <Button size="sm" onClick={queue.showNew} className="w-full">
+                {queue.newCount} new {queue.newCount === 1 ? "ticket" : "tickets"} · Show
+              </Button>
+            </div>
+          ) : null}
+          <QueueBody listRef={listRef} now={now} singleStatus={singleStatus} />
+        </div>
       </div>
     </section>
   );
@@ -193,7 +197,7 @@ function ViewTabs({
                   replace
                   scroll={false}
                   aria-current={current ? "page" : undefined}
-                  className={segmentClasses(current)}
+                  className={segmentClasses(current, { compact: true })}
                 >
                   {VIEW_META[view].label}
                 </Link>
@@ -352,10 +356,11 @@ function Orientation() {
   useEffect(() => setVisible(window.localStorage.getItem(ORIENTATION_KEY) !== "true"), []);
   if (!visible) return null;
 
-  const dismiss = (
+  // Below 768 px the compact heading sits on the canvas (D-69), so its button uses the canvas ghost.
+  const dismissButton = (variant: "ghost" | "ghost-canvas") => (
     <Button
       size="sm"
-      variant="ghost"
+      variant={variant}
       onClick={() => {
         window.localStorage.setItem(ORIENTATION_KEY, "true");
         setVisible(false);
@@ -371,7 +376,7 @@ function Orientation() {
   );
 
   return (
-    <div data-testid="orientation" className="border-line border-b px-4 py-2 md:py-4">
+    <div data-testid="orientation" className="border-line px-4 py-2 md:py-4 lg:border-b">
       <div className="md:hidden">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -379,7 +384,7 @@ function Orientation() {
             aria-expanded={open}
             aria-controls="orientation-compact"
             onClick={() => setOpen((value) => !value)}
-            className="color-motion -mx-1 inline-flex min-h-6 items-center gap-1.5 rounded-sm px-1 text-left font-semibold text-body hover:bg-surface-hover pointer-coarse:min-h-touch"
+            className="color-motion -mx-1 inline-flex min-h-6 items-center gap-1.5 rounded-sm px-1 text-left font-semibold text-body hover:bg-surface-hover-canvas pointer-coarse:min-h-touch"
           >
             <CaretRight
               size={16}
@@ -388,7 +393,7 @@ function Orientation() {
             />
             How Support Copilot works
           </button>
-          {dismiss}
+          {dismissButton("ghost-canvas")}
         </div>
         <div id="orientation-compact" hidden={!open} className="pt-2 pb-2">
           <Notice tone="neutral" headingLevel={null} action={testEmailLink}>
@@ -404,7 +409,7 @@ function Orientation() {
           action={
             <>
               {testEmailLink}
-              {dismiss}
+              {dismissButton("ghost")}
             </>
           }
         >
@@ -425,7 +430,7 @@ function BudgetNotice() {
   if (!until) return null;
   const copy = queueBudgetCopy(until);
   return (
-    <div data-testid="budget-notice" className="border-line border-b px-4 py-2">
+    <div data-testid="budget-notice" className="border-line px-4 py-2 lg:border-b">
       <Notice tone="attention" compact>
         {copy.visible}
         <span className="sr-only">{copy.hidden}</span>
@@ -446,7 +451,7 @@ function DeliveryNotice({ pathname, filters }: { pathname: string; filters: Queu
   const notSent = count === 1 ? "1 reply not sent." : `${formatNumber(count)} replies not sent.`;
   const showAll: QueueFilters = { view: "all", category: null, q: "" };
   return (
-    <div data-testid="delivery-notice" className="border-line border-b px-4 py-2">
+    <div data-testid="delivery-notice" className="border-line px-4 py-2 lg:border-b">
       <Notice tone="danger" icon="WarningCircle" compact>
         {notSent}{" "}
         {filters.view === "all" ? (

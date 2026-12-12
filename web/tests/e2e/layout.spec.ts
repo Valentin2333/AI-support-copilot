@@ -264,3 +264,97 @@ test("a ticket still processing after two minutes says so (D-34)", async ({ page
   await expect(page.getByText(/The agent has not finished after 36 min\./)).toBeVisible();
   await expect(page.getByText("process_pending", { exact: true })).toBeVisible();
 });
+
+/** Where a panel sits and how it is drawn, in CSS pixels. */
+async function panelBox(panel: import("@playwright/test").Locator) {
+  const box = await panel.boundingBox();
+  const style = await panel.evaluate((element) => {
+    const css = getComputedStyle(element);
+    return {
+      radius: css.borderTopLeftRadius,
+      border: css.borderTopWidth,
+      padding: css.paddingLeft,
+      background: css.backgroundColor,
+    };
+  });
+  return { box, ...style };
+}
+
+test.describe("inset work panel below 1024 px (D-69)", () => {
+  for (const width of [375, 768]) {
+    test(`the inbox list is an inset panel under a header on the canvas at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/inbox");
+      const panel = page.getByTestId("queue-panel");
+      await expect(panel.locator("[data-queue-row]").first()).toBeVisible();
+      const { box, radius, border } = await panelBox(panel);
+      expect(box?.x).toBe(8);
+      expect(box?.width).toBe(width - 16);
+      expect(radius).toBe("12px");
+      expect(border).toBe("1px");
+      // The header block and the notices are not in the panel, and have no fill of their own.
+      await expect(panel.getByRole("heading", { level: 1, name: "Inbox" })).toHaveCount(0);
+      const header = page.getByRole("heading", { level: 1, name: "Inbox" }).locator("../..");
+      expect(await header.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+        "rgba(0, 0, 0, 0)",
+      );
+    });
+
+    test(`the ticket sections are an inset panel under the header at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const id = await refundTicket(`inset-${width}`);
+      await openTicket(page, id);
+      const panel = page.getByTestId("ticket-panel");
+      await expect(panel.getByTestId("approval-slip")).toBeVisible();
+      await expect(panel.locator("#ticket-subject")).toHaveCount(0);
+      const { box, radius, border, padding } = await panelBox(panel);
+      expect(box?.x).toBe(8);
+      expect(box?.width).toBe(width - 16);
+      expect(radius).toBe("12px");
+      expect(border).toBe("1px");
+      expect(padding).toBe(width < 768 ? "16px" : "24px");
+      // The decision bar is unchanged: full width at the bottom, outside the panel.
+      const bar = page.getByTestId("decision-bar");
+      await expect(panel.getByTestId("decision-bar")).toHaveCount(0);
+      expect((await bar.boundingBox())?.width).toBe(width);
+    });
+  }
+
+  test("the not-found message is in the panel and its title on the canvas", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto("/tickets/00000000-0000-4000-8000-000000000000");
+    const panel = page.getByTestId("ticket-panel");
+    await expect(panel.getByRole("link", { name: "Back to inbox" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Ticket not found" })).toHaveCount(0);
+    expect((await panelBox(panel)).box?.x).toBe(8);
+  });
+
+  test("from 1024 px the work panel is the frame's own, as before", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/inbox");
+    await expect(page.locator("[data-queue-row]").first()).toBeVisible();
+    expect((await panelBox(page.getByTestId("queue-panel"))).border).toBe("0px");
+    expect((await panelBox(page.getByTestId("work-panel"))).radius).toBe("12px");
+  });
+});
+
+test.describe("queue view tabs (D-71)", () => {
+  for (const width of [1280, 1440]) {
+    test(`the view tabs take at most two rows at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/inbox");
+      const tabs = page.getByRole("navigation", { name: "Queue views" }).getByRole("link");
+      await expect(tabs.first()).toBeVisible();
+      const tops = await tabs.evaluateAll((links) =>
+        links.map((link) => Math.round(link.getBoundingClientRect().top)),
+      );
+      expect(new Set(tops).size).toBeLessThanOrEqual(2);
+      // Compact segments: 8 px side padding, only here.
+      expect(await tabs.first().evaluate((link) => getComputedStyle(link).paddingLeft)).toBe("8px");
+    });
+  }
+});
