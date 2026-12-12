@@ -59,5 +59,8 @@ export const narrowPanelClasses =
 /** The narrow inset panel with the ticket's content padding: 16 px, 24 px from 768 px (D-69). */
 export const narrowPaddedPanelClasses = `${narrowPanelClasses} max-lg:p-4 md:max-lg:p-6`;
 
-/** A header block on the canvas above a narrow panel: the page gutter below 1024 px (D-69). */
-export const narrowHeaderBlockClasses = "max-lg:px-4 max-lg:pb-4 md:max-lg:px-6";
+/**
+ * A ticket header block on the canvas above a narrow panel (D-69, D-75): 24 px, 32 px from
+ * 768 px, so its text starts within 1 px of the panel's text (8 gap + 1 border + 16 or 24).
+ */
+export const narrowHeaderBlockClasses = "max-lg:px-6 max-lg:pb-4 md:max-lg:px-8";

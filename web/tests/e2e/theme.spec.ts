@@ -267,7 +267,7 @@ test.describe("browser chrome colour (D-72)", () => {
     expect(await liveThemeColors(page)).toEqual([{ content: "#e9f1ee", media: null }]);
   });
 
-  test("a refresh after switching keeps the page working (React still owns the server's tags)", async ({
+  test("a refresh after switching keeps the page working and the colours right (D-74)", async ({
     page,
   }) => {
     const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-refresh");
@@ -279,20 +279,32 @@ test.describe("browser chrome colour (D-72)", () => {
     await openTicket(page, created.id);
     const theme = page.getByRole("group", { name: "Theme" });
     await theme.getByText("Dark", { exact: true }).click();
-    await theme.getByText("System", { exact: true }).click();
     await theme.getByText("Light", { exact: true }).click();
+    await theme.getByText("System", { exact: true }).click();
 
-    // Approving refreshes the server components, which re-renders the viewport tags.
+    // Approving refreshes the server components, which re-renders the viewport tags. React may
+    // re-add its own tag beside ours (D-74), so check the colour each scheme gets, not a count.
     await page.locator("#ticket-subject").focus();
     await page.keyboard.press("a");
     await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
     await expect(page.getByTestId("decision-record")).toBeVisible();
     expect(errors).toEqual([]);
     const tags = await liveThemeColors(page);
-    expect(tags.length).toBeGreaterThan(0);
-    expect(tags.every((tag) => tag.content === "#e9f1ee")).toBe(true);
+    expect(effectiveColors(tags, "light")).toEqual(["#e9f1ee"]);
+    expect(effectiveColors(tags, "dark")).toEqual(["#131917"]);
   });
 });
+
+/** The distinct colours the browser could pick for a scheme: untargeted tags and matching ones. */
+function effectiveColors(
+  tags: Array<{ content: string | null; media: string | null }>,
+  scheme: "light" | "dark",
+) {
+  const matching = tags.filter(
+    (tag) => tag.media === null || tag.media === `(prefers-color-scheme: ${scheme})`,
+  );
+  return [...new Set(matching.map((tag) => tag.content))];
+}
 
 /** A system colour as the browser resolves it in forced-colours mode. */
 function systemColor(page: Page, keyword: "Highlight" | "HighlightText" | "Canvas") {

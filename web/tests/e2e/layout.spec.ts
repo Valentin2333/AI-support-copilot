@@ -358,3 +358,49 @@ test.describe("queue view tabs (D-71)", () => {
     });
   }
 });
+
+/** The left edge of an element's content (inside its border and padding), in CSS pixels. */
+function contentLeft(target: import("@playwright/test").Locator) {
+  return target.evaluate((element) => {
+    const css = getComputedStyle(element);
+    return (
+      element.getBoundingClientRect().left +
+      Number.parseFloat(css.borderLeftWidth) +
+      Number.parseFloat(css.paddingLeft)
+    );
+  });
+}
+
+test.describe("one left text edge below 1024 px (D-75)", () => {
+  for (const width of [320, 375, 768]) {
+    test(`the ticket header lines up with the panel's first line at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const id = await refundTicket(`edge-${width}`);
+      await openTicket(page, id);
+      const firstLine = page.getByTestId("ticket-panel").locator(":scope > div > :first-child");
+      await expect(firstLine).toBeVisible();
+      const header = await contentLeft(page.locator("#ticket-subject"));
+      const panelText = (await firstLine.boundingBox())?.x ?? Number.NaN;
+      expect(Math.abs(header - panelText)).toBeLessThanOrEqual(1);
+    });
+
+    test(`the inbox header and notices line up with the rows at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/inbox");
+      const row = page.getByTestId("queue-panel").locator("[data-queue-row]").first();
+      await expect(row).toBeVisible();
+      const rowText = await contentLeft(row);
+      const heading = await contentLeft(page.getByRole("heading", { level: 1, name: "Inbox" }));
+      // Rows keep their 2 px selection border and 16 px padding (unchanged by D-69), so their
+      // text starts at 8 + 1 + 2 + 16 = 27 px against the header's 24: 3 px, not 1.
+      expect(Math.abs(heading - rowText)).toBeLessThanOrEqual(3);
+      // The notices start on the header's edge.
+      const notice = page.getByTestId("delivery-notice");
+      if (await notice.isVisible()) {
+        expect(await contentLeft(notice)).toBe(heading);
+      }
+    });
+  }
+});

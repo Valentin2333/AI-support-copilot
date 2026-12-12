@@ -96,7 +96,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
       data-queue-scroll
       className="relative flex min-h-0 flex-col lg:bg-surface xl:h-full xl:overflow-y-auto"
     >
-      <div className="space-y-3 border-line px-4 pt-4 pb-3 md:px-6 lg:border-b lg:bg-surface xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
+      <div className="space-y-3 border-line px-6 pt-4 pb-3 lg:border-b lg:bg-surface xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
         <div className="flex items-center justify-between gap-2">
           {Heading ? (
             <Heading className="text-heading">Inbox</Heading>
@@ -376,7 +376,7 @@ function Orientation() {
   );
 
   return (
-    <div data-testid="orientation" className="border-line px-4 py-2 md:py-4 lg:border-b">
+    <div data-testid="orientation" className="border-line px-6 py-2 md:py-4 lg:border-b lg:px-4">
       <div className="md:hidden">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -430,7 +430,7 @@ function BudgetNotice() {
   if (!until) return null;
   const copy = queueBudgetCopy(until);
   return (
-    <div data-testid="budget-notice" className="border-line px-4 py-2 lg:border-b">
+    <div data-testid="budget-notice" className="border-line px-6 py-2 lg:border-b lg:px-4">
       <Notice tone="attention" compact>
         {copy.visible}
         <span className="sr-only">{copy.hidden}</span>
@@ -451,7 +451,7 @@ function DeliveryNotice({ pathname, filters }: { pathname: string; filters: Queu
   const notSent = count === 1 ? "1 reply not sent." : `${formatNumber(count)} replies not sent.`;
   const showAll: QueueFilters = { view: "all", category: null, q: "" };
   return (
-    <div data-testid="delivery-notice" className="border-line px-4 py-2 lg:border-b">
+    <div data-testid="delivery-notice" className="border-line px-6 py-2 lg:border-b lg:px-4">
       <Notice tone="danger" icon="WarningCircle" compact>
         {notSent}{" "}
         {filters.view === "all" ? (
