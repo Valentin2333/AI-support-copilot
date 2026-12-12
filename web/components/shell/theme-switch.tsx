@@ -1,12 +1,14 @@
 "use client";
 
-import { useId, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { cn } from "@/components/ui/cn";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import {
   applyTheme,
+  cookieTheme,
   documentThemeTarget,
   parseTheme,
+  showTheme,
   THEME_LABEL,
   THEMES,
   type Theme,
@@ -33,6 +35,17 @@ function chooseTheme(theme: Theme) {
 }
 
 /**
+ * The server rendered a different theme than before (another tab changed the cookie, then this
+ * one refreshed): show it, theme-color tags included, and update every switch. A render that
+ * disagrees with the cookie is stale (it was requested before a switch here) and is ignored.
+ */
+function followServerTheme(theme: Theme) {
+  if (cookieTheme(document.cookie) !== theme) return;
+  showTheme(theme, documentThemeTarget());
+  for (const listener of listeners) listener();
+}
+
+/**
  * Theme switch (DESIGN 12.5, 14.15): a fieldset of three native radios styled as a segmented
  * control. Native radios give the keyboard model (Tab to the checked one, arrows move and
  * select). The radios are visually hidden, not removed, and the focus ring is drawn on the
@@ -50,6 +63,12 @@ export function ThemeSwitch({
 }) {
   const theme = useSyncExternalStore(subscribe, themeOnPage, () => initial);
   const name = useId();
+  const rendered = useRef(initial);
+  useEffect(() => {
+    if (rendered.current === initial) return;
+    rendered.current = initial;
+    followServerTheme(initial);
+  }, [initial]);
 
   return (
     <fieldset data-testid="theme-switch" className={cn("min-w-0", className)}>

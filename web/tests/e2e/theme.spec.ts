@@ -251,20 +251,69 @@ test.describe("browser chrome colour (D-72)", () => {
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/inbox");
+    await page.waitForLoadState("networkidle");
     expect(await liveThemeColors(page)).toHaveLength(2);
-    const theme = page.getByRole("group", { name: "Theme" });
 
-    await theme.getByText("Dark", { exact: true }).click();
-    expect(await liveThemeColors(page)).toEqual([{ content: "#131917", media: null }]);
+    // Click and read in one task, so a refresh that happens to land meanwhile (the inbox keeps
+    // itself current) cannot add React's tags in between: this checks the switch alone. A
+    // refresh may add duplicates later (D-74); the effective colour below covers that.
+    const switchTo = (label: string) =>
+      page.evaluate((name) => {
+        const option = Array.from(
+          document.querySelectorAll<HTMLLabelElement>('[data-testid="theme-switch"] label'),
+        ).find((element) => element.textContent === name);
+        option?.click();
+        return Array.from(document.head.querySelectorAll('meta[name="theme-color"]')).map(
+          (meta) => ({ content: meta.getAttribute("content"), media: meta.getAttribute("media") }),
+        );
+      }, label);
 
-    await theme.getByText("System", { exact: true }).click();
-    expect(await liveThemeColors(page)).toEqual([
+    expect(await switchTo("Dark")).toEqual([{ content: "#131917", media: null }]);
+    expect(effectiveColor(await liveThemeColors(page), "light")).toBe("#131917");
+
+    expect(await switchTo("System")).toEqual([
       { content: "#e9f1ee", media: "(prefers-color-scheme: light)" },
       { content: "#131917", media: "(prefers-color-scheme: dark)" },
     ]);
+    const system = await liveThemeColors(page);
+    expect(effectiveColor(system, "light")).toBe("#e9f1ee");
+    expect(effectiveColor(system, "dark")).toBe("#131917");
 
-    await theme.getByText("Light", { exact: true }).click();
-    expect(await liveThemeColors(page)).toEqual([{ content: "#e9f1ee", media: null }]);
+    expect(await switchTo("Light")).toEqual([{ content: "#e9f1ee", media: null }]);
+    expect(effectiveColor(await liveThemeColors(page), "dark")).toBe("#e9f1ee");
+  });
+
+  test("switching between client navigations never breaks React's head (review of e47fd53)", async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/inbox");
+    await page.waitForLoadState("networkidle");
+    const theme = page.getByRole("group", { name: "Theme" });
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const steps: Array<["Light" | "System" | "Dark", string]> = [
+      ["Dark", "Stats"],
+      ["Light", "Reports"],
+      ["System", "Test email"],
+      ["Dark", "Stats"],
+      ["Light", "Inbox"],
+    ];
+    for (const [choice, link] of steps) {
+      await theme.getByText(choice, { exact: true }).click();
+      await nav.getByRole("link", { name: link }).click();
+      await expect(page).toHaveURL(new RegExp(`/${link.toLowerCase().replace(" ", "-")}`));
+      await page.waitForLoadState("networkidle");
+    }
+    await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
+    expect(errors).toEqual([]);
+    const tags = await liveThemeColors(page);
+    expect(effectiveColor(tags, "light")).toBe("#e9f1ee");
+    expect(effectiveColor(tags, "dark")).toBe("#e9f1ee");
   });
 
   test("a refresh after switching keeps the page working and the colours right (D-74)", async ({
@@ -290,20 +339,48 @@ test.describe("browser chrome colour (D-72)", () => {
     await expect(page.getByTestId("decision-record")).toBeVisible();
     expect(errors).toEqual([]);
     const tags = await liveThemeColors(page);
-    expect(effectiveColors(tags, "light")).toEqual(["#e9f1ee"]);
-    expect(effectiveColors(tags, "dark")).toEqual(["#131917"]);
+    expect(effectiveColor(tags, "light")).toBe("#e9f1ee");
+    expect(effectiveColor(tags, "dark")).toBe("#131917");
   });
 });
 
-/** The distinct colours the browser could pick for a scheme: untargeted tags and matching ones. */
-function effectiveColors(
+test("a theme changed in another tab shows here after a refresh, toolbar colour included", async ({
+  page,
+}) => {
+  const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-other-tab");
+  expect((await waitUntilProcessed(created.id)).status).toBe("awaiting_approval");
+  await openTicket(page, created.id);
+  const theme = page.getByRole("group", { name: "Theme" });
+  // This tab writes its own tags first, so stale ones would be the first in tree order.
+  await theme.getByText("Light", { exact: true }).click();
+
+  const other = await page.context().newPage();
+  await other.goto("/stats");
+  await other.getByRole("group", { name: "Theme" }).getByText("Dark", { exact: true }).click();
+  await other.close();
+
+  // Approving refreshes this tab's server components with the new cookie.
+  await page.locator("#ticket-subject").focus();
+  await page.keyboard.press("a");
+  await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByTestId("decision-record")).toBeVisible();
+  await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
+  expect(await canvas(page)).toBe(DARK_CANVAS);
+  await expect
+    .poll(async () => effectiveColor(await liveThemeColors(page), "light"))
+    .toBe("#131917");
+});
+
+/**
+ * The colour a browser shows for a scheme: the first theme-color tag in tree order whose media
+ * matches (HTML, "obtain a page's theme color"). Duplicates after it do not matter (D-74).
+ */
+function effectiveColor(
   tags: Array<{ content: string | null; media: string | null }>,
   scheme: "light" | "dark",
 ) {
-  const matching = tags.filter(
-    (tag) => tag.media === null || tag.media === `(prefers-color-scheme: ${scheme})`,
-  );
-  return [...new Set(matching.map((tag) => tag.content))];
+  return tags.find((tag) => tag.media === null || tag.media === `(prefers-color-scheme: ${scheme})`)
+    ?.content;
 }
 
 /** A system colour as the browser resolves it in forced-colours mode. */

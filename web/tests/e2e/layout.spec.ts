@@ -396,11 +396,11 @@ test.describe("one left text edge below 1024 px (D-75)", () => {
       // Rows keep their 2 px selection border and 16 px padding (unchanged by D-69), so their
       // text starts at 8 + 1 + 2 + 16 = 27 px against the header's 24: 3 px, not 1.
       expect(Math.abs(heading - rowText)).toBeLessThanOrEqual(3);
-      // The notices start on the header's edge.
-      const notice = page.getByTestId("delivery-notice");
-      if (await notice.isVisible()) {
-        expect(await contentLeft(notice)).toBe(heading);
-      }
+      // The notices start on the header's edge. Each test has a fresh browser context, so the
+      // orientation notice is always there (it is dismissed only in localStorage).
+      const notice = page.getByTestId("orientation");
+      await expect(notice).toBeVisible();
+      expect(await contentLeft(notice)).toBe(heading);
     });
   }
 });

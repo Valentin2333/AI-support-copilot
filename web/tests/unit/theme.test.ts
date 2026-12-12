@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   applyTheme,
+  cookieTheme,
   parseTheme,
   replaceThemeColorTags,
+  showTheme,
   THEME_COLOR,
   THEME_COOKIE,
   type ThemeColorTag,
@@ -30,6 +32,20 @@ describe("parseTheme", () => {
     for (const value of ["Dark", "DARK", " dark", "dark ", "auto", "blue", '"dark"', "light;"]) {
       expect(parseTheme(value)).toBe("system");
     }
+  });
+});
+
+describe("cookieTheme", () => {
+  it("reads the theme from document.cookie, wherever it sits", () => {
+    expect(cookieTheme("sc-theme=dark")).toBe("dark");
+    expect(cookieTheme("a=1; sc-theme=light; b=2")).toBe("light");
+    expect(cookieTheme("a=1;sc-theme=system")).toBe("system");
+  });
+
+  it("is null without the cookie and System for an unknown value", () => {
+    expect(cookieTheme("")).toBeNull();
+    expect(cookieTheme("not-sc-theme=dark")).toBeNull();
+    expect(cookieTheme("sc-theme=purple")).toBe("system");
   });
 });
 
@@ -109,6 +125,14 @@ describe("applyTheme", () => {
       [{ color: THEME_COLOR.light }],
     ]);
     expect(themeColorTags("system")).toHaveLength(2);
+  });
+
+  it("shows a theme the server already has without writing the cookie", () => {
+    const { target, cookies, colors, dataset } = fakeTarget();
+    showTheme("dark", target);
+    expect(dataset.theme).toBe("dark");
+    expect(colors).toEqual([[{ color: "#131917" }]]);
+    expect(cookies).toEqual([]);
   });
 
   it("writes a Secure cookie on HTTPS", () => {
@@ -206,7 +230,17 @@ describe("replaceThemeColorTags", () => {
     replace("dark");
     replace("light");
     for (const node of serverTags) expect(node.parent).toBe(parked);
-    // Tags written here are deleted outright, so nothing piles up.
-    expect(parked.children.every((node) => node.owner === "react")).toBe(true);
+  });
+
+  it("never detaches a tag it wrote either: React may have adopted it on a navigation", () => {
+    const { head, replace, parked } = fakeDocument();
+    replace("dark");
+    // A navigation mounts the server's Dark tag; React adopts ours (same name and content).
+    const adopted = head.children.find((node) => node.hasAttribute("data-theme-color"));
+    expect(adopted?.owner).toBe("client");
+    replace("light");
+    expect(adopted?.parent).toBe(parked);
+    // So React's later parentNode.removeChild has a parent to remove it from.
+    expect(head.children.every((node) => node.getAttribute("content") === "#e9f1ee")).toBe(true);
   });
 });

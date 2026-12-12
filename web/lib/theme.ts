@@ -66,18 +66,21 @@ export function themeColorTags(theme: Theme): ThemeColorTag[] {
   return typeof themeColor === "string" ? [{ color: themeColor }] : themeColor;
 }
 
+/** Marks the tags written here, so they can be told apart from the server's when debugging. */
 const OWN_TAG = "data-theme-color";
 
 /**
- * Replaces every theme-color tag in <head> with `tags` (D-72), so the mobile browser's toolbar
- * follows a switch at once. React rendered the server's tags and deletes them itself when a
- * later refresh changes them, which throws if they have no parent; so its tags are moved into
- * `parked` (a detached fragment) instead of being deleted. Tags added here are deleted.
+ * Replaces every theme-color tag in <head> with `tags` (D-72, D-74), so the mobile browser's
+ * toolbar follows a switch at once. No tag is ever detached: React removes the tags it owns
+ * with `node.parentNode.removeChild`, which throws on a node without a parent, and it can adopt
+ * a tag written here when a later navigation mounts one with the same name and content. So
+ * every existing tag, React's or ours, is moved into `parked` (a detached fragment), where it
+ * keeps a parent. Browsers use the first matching tag in tree order, and the new tags are the
+ * only ones left in <head> at that moment, so they win over any React adds after them.
  */
 export function replaceThemeColorTags(doc: Document, parked: Node, tags: ThemeColorTag[]): void {
   for (const meta of Array.from(doc.head.querySelectorAll('meta[name="theme-color"]'))) {
-    if (meta.hasAttribute(OWN_TAG)) meta.remove();
-    else parked.appendChild(meta);
+    parked.appendChild(meta);
   }
   for (const tag of tags) {
     const meta = doc.createElement("meta");
@@ -104,16 +107,34 @@ export type ThemeTarget = {
  * two frames. No server round trip.
  */
 export function applyTheme(theme: Theme, target: ThemeTarget): void {
+  showTheme(theme, target);
+  target.setCookie(themeCookie(theme, target.secure));
+}
+
+/**
+ * Shows a theme without writing the cookie: for a choice the server already has (another tab
+ * changed it). <meta name="color-scheme"> is left alone: it only matters before the CSS loads,
+ * and after that the color-scheme that data-theme sets in CSS is what the browser uses.
+ */
+export function showTheme(theme: Theme, target: Omit<ThemeTarget, "setCookie">): void {
   const { root } = target;
   root.dataset.themeSwitching = "";
   root.dataset.theme = theme;
-  target.setCookie(themeCookie(theme, target.secure));
   target.setThemeColors(themeColorTags(theme));
   target.nextFrame(() =>
     target.nextFrame(() => {
       delete root.dataset.themeSwitching;
     }),
   );
+}
+
+/** The theme in a Cookie header or document.cookie, or null when there is no sc-theme cookie. */
+export function cookieTheme(cookies: string): Theme | null {
+  for (const part of cookies.split(";")) {
+    const [name, ...value] = part.trim().split("=");
+    if (name === THEME_COOKIE) return parseTheme(value.join("="));
+  }
+  return null;
 }
 
 let parkedTags: DocumentFragment | null = null;
