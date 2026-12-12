@@ -2,7 +2,7 @@
 
 Support Copilot is an AI support assistant for a small online store. A customer email arrives through a signed webhook from n8n. A LangGraph agent classifies it, looks up the order, retrieves the relevant store policies with pgvector and drafts a reply that cites the policy chunks it used. A deterministic policy gate, written in plain code and not left to the model, decides whether a person must approve the reply. Anything involving money always waits for an operator in the dashboard. Approved replies go back out through an at-most-once outbox that n8n sends. Every LLM call is logged with tokens, cost, latency and errors.
 
-This is a portfolio project. It runs locally with Docker Compose, and CI runs it end to end without an API key. It has not been deployed.
+This is a portfolio project. It runs locally with Docker Compose, and CI runs it end to end without an API key. A [deployment runbook](docs/runbooks/deploy.md) for a public demo on one VM is available; it is not yet deployed.
 
 | Inbox: the approval queue | Ticket: a refund request held for approval |
 |---|---|
@@ -176,6 +176,7 @@ The API reads `.env`. n8n and the dashboard get only their own variables from Co
 | `evals/` | Eval dataset, scorers, LLM judge, runner, run comparison, classifier comparison |
 | `n8n/` | Exported n8n workflows (email intake, reply outbox) and signing credentials without secrets |
 | `docs/` | Architecture, ADRs, design system, design review and screenshots, eval reports, runbooks, learning log |
+| `deploy/` | Production Compose override, Caddyfile and the `.env` generator for the single-VM demo |
 | `scripts/` | The design merge gate and its self-tests |
 | `.github/workflows/` | CI (`ci.yml`) and the design gate (`design-gate.yml`) |
 | `.claude/` | Project agents, the merge hook and settings used to build the project |
@@ -186,7 +187,7 @@ CI never calls a paid API: every job runs with `LLM_MOCK=true` and no secrets. T
 
 | Check | What it runs |
 |---|---|
-| API | Ruff lint and format check, mypy, migrations, then pytest unit and integration tests against a pgvector service container |
+| API | Ruff lint and format check, mypy, migrations, then pytest unit and integration tests against a pgvector service container; also renders the production Compose override, validates the Caddyfile and shellchecks `deploy/make-env.sh` |
 | Evals | Lint, types and unit tests of the suite, migrations, policy ingest, then the full eval run in mock mode; the report goes to the job summary and an artifact |
 | Web | Biome, `tsc --noEmit`, vitest unit tests and the production build |
 | Gate self-tests | Tests of the design gate script and the local merge hook |
@@ -211,7 +212,7 @@ The project is built to run as a public demo, where anyone with the demo passwor
 - **Daily LLM budget.** `LLM_DAILY_BUDGET_USD` (1.00 by default) applies in every mode. Before each real model call the API sums today's logged cost; once the budget is reached no real call is made and the ticket fails with a visible, retryable reason. Calls with an unknown price count conservatively.
 - **Rate limits.** The test form has hourly and daily caps on agent runs, kept in the database. The dashboard limits sign-in, decisions and test emails per client address behind a trusted proxy (`TRUSTED_PROXY_HOPS`), and as overall caps otherwise. Nothing unauthenticated can start an agent run.
 
-The demo is **not deployed**. Hosting it needs accounts and, with a real model, a paid API key; neither is set up.
+**Deployment runbook available; not yet deployed.** [docs/runbooks/deploy.md](docs/runbooks/deploy.md) takes one VM from a fresh Ubuntu install to the running demo: Docker Compose with a production override (`deploy/compose.prod.yml`) and Caddy for automatic HTTPS as the only public entry point, the API and the database unpublished, and a script that generates the secrets on the server (`deploy/make-env.sh`). Why one VM: [ADR 0010](docs/adr/0010-single-vm-deployment.md).
 
 ## Known limits and roadmap
 
@@ -222,7 +223,7 @@ The demo is **not deployed**. Hosting it needs accounts and, with a real model, 
 - **No Content-Security-Policy yet.** Next.js's inline scripts need per-request nonces. The other security headers are set.
 - **Single-instance assumptions.** The dashboard's rate limits are in memory, sessions cannot be revoked before they expire (12 hours) except by rotating `SESSION_SECRET`, and operators share one password with self-declared names. Per-user accounts (OIDC) would replace the sign-in.
 - **Operational gaps.** A ticket left in `processing` by a hard kill is reset by hand (runbook). LangGraph checkpoints are never pruned. SPF, DKIM and DMARC results are not checked; the reply always goes to the From address, so a forged sender gets nothing back. There is no circuit breaker for a provider outage.
-- **Not deployed.** A public deployment still needs a reverse proxy configured for `TRUSTED_PROXY_HOPS` and the API on a private network ([ADR 0007](docs/adr/0007-dashboard-access.md)); the spend cap and the demo safeguards are built ([ADR 0009](docs/adr/0009-public-demo-safeguards.md)).
+- **Not yet deployed.** The [deployment runbook](docs/runbooks/deploy.md) and its files (Caddy as the one trusted proxy for `TRUSTED_PROXY_HOPS=1`, the API on the Compose network only; [ADR 0010](docs/adr/0010-single-vm-deployment.md)) are ready but have not been run. The spend cap and the demo safeguards are built ([ADR 0009](docs/adr/0009-public-demo-safeguards.md)). The first real-model run will also be the first time the agent meets a live model.
 
 ## Further reading
 
@@ -231,3 +232,4 @@ The demo is **not deployed**. Hosting it needs accounts and, with a real model, 
 - [docs/LEARNING.md](docs/LEARNING.md): what each milestone built, what broke and how it was fixed
 - [docs/runbooks/intake.md](docs/runbooks/intake.md): operating the intake and the outbox
 - [docs/runbooks/demo.md](docs/runbooks/demo.md): the public demo's safeguards, the daily reset and the LLM budget
+- [docs/runbooks/deploy.md](docs/runbooks/deploy.md): deploying the public demo on one VM with Docker Compose and Caddy
