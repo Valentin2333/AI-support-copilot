@@ -10,7 +10,8 @@
 - **Round 3 result (commit `464f9a0`):** 0 critical, 0 major, 1 minor, 1 optional (section 11).
 - **Round 4 result (commit `9023d8d`):** 0 critical, 0 major, 0 minor, 2 optional (section 12).
 - **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13).
-- **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14). The only verdict line is at the end of the file.
+- **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14).
+- **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -977,6 +978,217 @@ D-51 and D-52 are built as specified, and they fix M9-1 to M9-4:
 
 No critical or major issues remain.
 
-Reviewed commit: 6d9051990b16ffce5b9c0c360545a48d61825d16
+Milestone 9 round 2 reviewed commit `6d9051990b16ffce5b9c0c360545a48d61825d16`; its verdict: approved for that commit (superseded by section 15, because `web/` changed afterwards on `feat/modern-theme`).
+
+---
+
+## 15. Modern theme v2 (`feat/modern-theme`, D-53 to D-68)
+
+- **Commit reviewed:** `eb2f4755961f9a6fb760d59da923c6220a27466d` (HEAD of `feat/modern-theme`). History under review: `a2a2f08` DESIGN.md v2, `a934f3d` implementation, `1432423` docs, `9e71477` D-66 to D-68, `eb2f475` fixes (32 px segmented tracks, pressed state for ghosts on raised surfaces). The working tree was clean apart from this review's files.
+- **Owner's request:** "make the design as modern as possible and use some mute color as a secondary, I do not want only white, also to have light/system/dark mode".
+- **Standard:** `docs/DESIGN.md` v2, especially identity (section 2), colour and the contrast tables (6), the theme switch (12.5), the v2 look (14.0), segmented control (14.15) and D-53 to D-68.
+- **Impeccable:** Operate mode. Playbooks used: `critique` with `critique-rubric.md` (heuristics, cognitive load, personas), `audit` (five dimensions plus the detector), `adapt` (320, 375, 768, 1280, 1440), `harden` (long email, long address, missing order, low confidence, large list, validation and sign-in errors), and `craft-floor.md` as the bar. `polish` was not run: the reviewer does not fix. Where DESIGN.md pins a choice (4 px slip rule, notice rules, `line` + shadow on dialogs) DESIGN.md wins over Impeccable's general defaults; those are reported as optional at most.
+
+DEGRADED: single-context (delegated run). Impeccable's critique wants its design review and its detector pass in two isolated sub-agents. I am already a delegated reviewer driving one shared stack, so I ran both here, and wrote the design findings from the browser before reading any detector output.
+
+### 15.1 Setup
+
+- **Database:** `docker compose up -d db` from the repository root, then a scratch database `copilot_theme_review`: migrations, ingest, `seed_demo --extra 30` (40 tickets, mock mode), and weekly reports for the weeks of 30 Nov and 7 Dec 2026. Dropped at the end; the dev database was not touched. The db container was stopped afterwards.
+- **API:** the branch's `api/` on 127.0.0.1:8100, `LLM_MOCK=true`, throwaway secrets that lived only in a scratch file outside the repository. The same API served both dashboards. `main`'s only commit after the branch base (`b5dbf97`) changes no `web/` file, so `main`'s dashboard is the branch base `c4b526b`'s.
+- **"After":** production build of HEAD (`pnpm build`, `next start` on 127.0.0.1:3400).
+- **"Before":** a temporary worktree of current `main` (`b5dbf97`) outside the repository, production build on 127.0.0.1:3300, against the same API and data. I did **not** reuse the existing files in `docs/screenshots/before/` (they show milestone 8 round 1, commit `5912f0b`, not today's `main`).
+- **Browser:** Playwright Chromium (from `web/node_modules`). Viewports 375x812 (touch), 768x1024, 1280x800, 1440x900, plus 320x640. Theme set through the `sc-theme` cookie exactly as the switch writes it; System checked with no cookie and `colorScheme` emulation.
+- **axe-core 4.14.1**, rule sets WCAG 2.0/2.1/2.2 A and AA plus best practice, injected into the page.
+- **Detector:** `impeccable detect --json` on `web/app` and `web/components`; on the live `/sign-in` at 1440x900 and 390x844; and on saved snapshots (CSS inlined) of inbox, money ticket, stats and test email in both themes, because the detector cannot sign in.
+
+### 15.2 Does it read as modern, and is the muted secondary visible?
+
+**Yes, with restraint, which suits an operator tool.**
+
+- **Light, 1024 px and up.** The work now sits in one white inset panel (12 px radius, hairline border, soft shadow) on a cool sage-grey frame. The current nav item is a raised white chip, segmented controls have a raised thumb, and titles are larger and tighter. This reads as a contemporary product (the inset-panel layout of current tools) rather than v1's flat paper.
+- **The muted secondary.** It is visible, but it is quiet. The frame is `#E9F1EE` against white panels (1.10:1), which most people will read as "light grey with a hint of green" rather than as a colour. It shows in:
+  - the sidebar and frame;
+  - segmented tracks, secondary buttons and `Kbd`;
+  - the sunken email block and the orientation notice.
+
+  Together these are enough to answer "not only white" at desktop widths, and it is pleasant: calm, cool, and in the same family as the petrol accent, while the amber, orange and red signals stay clearly separate. The weak spot is phones and tablets (T-5).
+- **Dark.** This is the strongest part of the work. It is a tinted charcoal rather than black. Elevation comes from lightness steps (frame, then panel, then raised). The slip's header band becomes a deep tone (brown for money, oxblood for security) that still says "stop here". Links, focus and selection move to a lighter petrol that reads clearly. No inverted greys, no glow, no neon.
+- **What keeps it from feeling generic:**
+  - the approval slip with its tone band and rule;
+  - evidence in mono;
+  - plain-language reasons;
+  - the sage-petrol pairing.
+
+  The rounded "side-stripe" notices (T-6) and the widely used Instrument Sans (T-7) are the two most template-like elements left.
+
+### 15.3 Theme behaviour (measured in the running app)
+
+| Check | Result |
+|---|---|
+| System, no cookie, OS dark | `<html data-theme="system">`, `color-scheme: light dark`, body `rgb(19,25,23)`; the System radio is checked |
+| System follows the OS live | Emulated OS flip to light: body `rgb(233,241,238)` with no reload; flip back: dark again |
+| First paint, no flash | With **JavaScript disabled**, `/inbox` (OS dark, no cookie) and `/sign-in` (375, OS dark) render dark from server HTML and CSS alone (`first-paint-no-js-*`). With a dark cookie and OS light, `data-theme="dark"` is already on `<html>` at navigation commit, and the body is dark at DOMContentLoaded. The CSS is render-blocking, so nothing paints before it |
+| Invalid cookie (`sc-theme=purple`) | Falls back to System |
+| Keyboard | 7 Tab stops from the top of `/stats` reach the switch, landing on the checked option. Arrow keys move and select (Light → System → Dark), each press applies at once, the cookie is written (`sc-theme=…`), and the choice survives a reload |
+| Focus ring on the switch | 2 px petrol ring drawn inside the track on the focused option, clearly visible in both themes (`focus-theme-switch-1440-{light,dark}`) |
+| Sign-in page switch | Choosing Dark before signing in carries into the app after sign-in |
+| Mobile drawer | Same switch, same order, 44 px segments on the coarse pointer (`drawer-375-*`) |
+| Reduced motion | Dialog transform removed, 120 ms opacity only; button colour transitions off |
+| Theme change | `data-theme-switching` suppresses transitions; the page changes in one step |
+| Print | With the dark cookie, `@media print` resolves `color-scheme: light` |
+| `theme-color` meta | Correct on every full load (light, dark, or both with media queries for System). **Not** updated when the switch is used, and not on later client-side navigation either (T-2) |
+| Reflow | No horizontal page scroll at 320, 375, 768, 1280 or 1440 in either theme, including a ticket with a 3,000-character email, an 80-character URL and a 75-character address |
+| Page scroll at 1280/1440 | Inbox and ticket pages do not scroll (document height = viewport) in both themes |
+
+### 15.4 Contrast measured in the rendered app
+
+A script walked every visible text run on nine screens per theme at 1440: sign-in, inbox, the money, security, auto-approved and failed tickets, stats, the weekly report and test email. For each run it composited the real background from the computed styles and computed the WCAG ratio. Placeholders and named non-text pairs were measured the same way.
+
+- **Text:** 0 runs below AA in either theme (1,660 runs per theme).
+  - Lowest in light: 5.65:1 (`fg-tertiary` "Theme" legend on the sidebar).
+  - Lowest in dark: 5.31:1 (white on the `#147684` primary fill).
+  - These match the 6.3 table (5.65 and 5.31).
+
+| Pair (rendered) | Light | Dark | Need |
+|---|---|---|---|
+| Theme thumb border vs track | 3.19 | 3.11 | 3 |
+| Field border vs field / surrounding | 3.41 to 3.91 | 3.60 to 3.79 | 3 |
+| Nav `indicator` vs current item | 6.17 | 8.72 | 3 |
+| Queue-row `indicator` vs selected row | 5.63 (`#136B78` on `#EEF6F7`) | 7.43 (`#78CDDC` on `#113339`) | 3 |
+| Slip rule vs surface (money / security) | 4.65 / 5.52 | 7.59 / 7.50 | 3 |
+| Primary button text vs fill | 6.17 | 5.31 | 4.5 |
+| Track vs frame (decorative) | 1.07 | 1.22 | none |
+
+All agree with DESIGN.md 6.3 to two decimals.
+
+### 15.5 axe
+
+**0 violations of any impact on 94 scans:**
+- every route at 375, 768, 1280 and 1440 in light and dark (84 scans: sign-in, inbox, money, auto-approved and security tickets, stats, reports list, weekly report, test email, the money dialog, the drawer);
+- test-email validation errors, the discard-edits dialog, the reject dialog, the approved ticket with its toast, and the sign-in error, each in both themes (10 scans).
+
+### 15.6 Interactions exercised (both themes, 1440, plus 375 where noted)
+
+- **Test email:** empty submit (error summary plus inline errors in the danger tone, readable in dark), then a long message. It creates the ticket and opens it with the "Test ticket created." toast.
+- **Edit reply:** typing, Esc leading to the discard dialog, keep editing, cancel edit.
+- **Reject:** the reject dialog, then Esc.
+- **Quick approve:** `a`, the dialog, Enter, the "Approved. Test ticket, nothing was emailed." toast, and the decision record with "Next ticket needing approval".
+- **Keyboard shortcuts:** the `?` dialog.
+- **Money dialog:** all four widths.
+- **Sign-in:** wrong password at 375.
+- **Queue:** `j` selection (indicator bar plus focus ring), the All view scrolled to "Load more", a ticket with an unknown order (#9999), and low-confidence rows (amber "Low").
+- **Hover:** secondary button `muted` → `muted-hover`; dialog close ghost transparent → `muted` (D-68).
+
+### 15.7 Findings
+
+No critical or major findings. Ranked by impact:
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| T-1 | Minor | Stats and weekly report, all widths, both themes (`stats-kpi-no-data-1440-light-zoom3x`) | "No data" in a KPI tile reads as "Nodata". The span sits inside the `text-metric` `<dd>`, so it inherits the metric's tracking as a computed length (−0.02em × 28 px = −0.56 px, which is −0.04em at 14 px) and weight 600. Its word space renders 2.2 px. In mock mode, 8 of 11 tiles show it. | In `web/components/ui/kpi-strip.tsx`, give the "No data" span `tracking-normal font-normal` (DESIGN gives it `text-body`, weight 400), or put `text-metric` on a wrapper around the value only. |
+| T-2 | Minor | Any page after using the switch, 375 and 768 (mobile browser chrome), both themes | `<meta name="theme-color">` keeps the old theme's canvas colour after switching, and also after later client-side navigation. It changes only on a full reload. Example: switching to Dark in the drawer leaves `#e9f1ee` after a client navigation to `/stats`. On Android Chrome and Safari the toolbar stays light sage over a dark app. | In `applyTheme` (`web/lib/theme.ts`), also rewrite the theme-color meta tags: one tag with `THEME_COLOR.light` or `.dark`, or the two media-query tags for System. Record the step in DESIGN 12.5. |
+| T-3 | Minor | Inbox and ticket, 1280, both themes (`ticket-money-1280-*`) | The queue view tabs now wrap to **three** rows (Needs approval / All / Processing, then Auto-approved / Approved / Rejected, then Failed). Section 13 specifies two rows, and `main` has two. The wider face and the thumb padding cost the third row, which pushes the queue about 26 px lower at exactly the width where vertical space is tightest. | Fit two rows in the 384 px queue: for example 10 px segment padding instead of 12 px in the queue header only, or `text-small` labels there. Confirm two rows at 1280 and 1440. |
+| T-4 | Minor | Every segmented control (theme switch, view tabs, stats window, chart/table), forced colours, both themes (`theme-switch-forced-colors-1440-*`, `segmented-forced-colors-stats-1440-light`) | Unselected segments carry a 1 px transparent border, which forced colours paints as a visible border. Every segment therefore gets a box, and the selected one differs only by weight 500 vs 400. This defeats D-60's "selection shown by a 3:1 boundary". On `main`, selection was also weight-only, but without the boxes. The state is exposed to assistive technology (`checked`, `aria-pressed`, `aria-current`). | Architect to decide and record. Either: in forced colours, the selected segment uses `Highlight` / `HighlightText` and unselected segments get a `Canvas` border; or unselected segments drop the border and keep their size with padding. |
+| T-5 | Minor | Inbox and ticket, 375 and 768, light (`inbox-375-light`, `ticket-money-375-light`, `inbox-768-light`) | Below 1024 px the inbox list and the ticket sit on white `surface` edge to edge, as 12.1 specifies. The muted secondary then appears only in the 56 px top bar, the control fills and the sunken email block. On a phone the light theme reads "mostly white", which the owner asked to avoid. Desktop answers the request; the phone does not yet. | Architect: give the narrow layouts a frame expression too. For example, put the inbox header block (title, view, search, filters) and the ticket header on `canvas`, with the list and reading content on `surface` below a hairline. Record it in 12.1 / 14.0. |
+| T-6 | Optional | Notices (demo ticket, test email, orientation, failed processing), all widths, both themes | The 4 px left rule on a 12 px radius box bends around the corners. This is the detector's "side-tab" pattern, flagged 1 to 7 times per page. It is pinned by 14.14, so it is not a defect, but it is the most template-like element left in an otherwise modern surface. | Architect: keep the rule only on the approval slip (the signature), and give notices a full `{tone}-line` border with the icon carrying the tone. Or square the left corners where a rule is kept. |
+| T-7 | Optional | All | Instrument Sans is on Impeccable's overused-font list: it is common in 2024 to 2026 templates. D-55 chose it on measured grounds (tabular figures, width, x-height), and it renders well here. | No change needed; noted so the choice stays deliberate. |
+| T-8 | Optional | Sign-in, 375 to 1440, both themes | The helper "Shown on the decisions you make. Up to 80 characters." leaves "characters." alone on its second line (detector "straggler", 26% of the measure). | `text-wrap: pretty` on helper text, or shorten it to "Shown on your decisions. Up to 80 characters." |
+
+**Seen, not counted (unchanged from `main`):** at 1280 and 1440 the stats KPI strips have ragged inner borders when the last row is not full. The cells carry their own top and left borders, so the empty slot has none. This is visible in `before/stats-1440-light` and `after/stats-1440-*`.
+
+### 15.8 Critique and audit scores
+
+**Design health (Nielsen, 0 to 4):**
+
+| # | Heuristic | Score | Note |
+|---|---|---|---|
+| 1 | Visibility of system status | 3 | Toasts, decision record, status badges; T-2 is a small status mismatch in browser chrome |
+| 2 | Match with the real world | 3 | Plain-language reasons and copy |
+| 3 | User control and freedom | 3 | Esc and Cancel everywhere; discard dialog |
+| 4 | Consistency and standards | 3 | One switch in three places, same order; T-3 and T-4 → 4 |
+| 5 | Error prevention | 3 | Money dialog, quick approve always confirms |
+| 6 | Recognition rather than recall | 3 | Visible labels; text-only theme options |
+| 7 | Flexibility and efficiency | 3 | Shortcuts, native radio keyboard model |
+| 8 | Aesthetic and minimalist design | 3 | Quiet frame, one bold element; T-1 and T-6 → 4 |
+| 9 | Error recovery | 3 | Inline errors and summary, readable in dark |
+| 10 | Help and documentation | 3 | Orientation notice, shortcuts dialog |
+| | **Total** | **30/40** | **Good** |
+
+**Cognitive load:** 2 of 8 checklist items fail. Both predate v2: the queue header offers 7 view options plus search, category and the orientation notice at once, and the ticket's first screen asks the reader to read the slip, the email and the reasons together. Moderate.
+
+**Personas:**
+- **Alex (keyboard power user):** reaches the switch in 7 Tabs, and arrows switch instantly; no shortcut, by design (WCAG 2.1.4). No red flag.
+- **Sam (accessibility):** native radios, a visible focus ring in both themes, contrast measured clean. Red flag: T-4 in Windows High Contrast.
+- **Casey (mobile, one hand):** the drawer's 44 px segments are easy to hit. Red flags: T-2 (the toolbar colour does not follow the theme) and T-5 ("mostly white" on the phone).
+
+**Audit (0 to 4):**
+
+| Dimension | Score | Key finding |
+|---|---|---|
+| Accessibility | 3 | axe clean on 94 scans, rendered contrast clean; T-4 |
+| Performance | 3 | Theme needs no script and no extra round trip; one variable UI font. Not profiled (no Lighthouse run) |
+| Theming | 3 | Full `light-dark()` token system, System live, no flash; T-2 |
+| Responsive | 3 | No reflow failures 320 to 1440; T-3, T-5 |
+| Implementation integrity | 3 | Coherent token use; T-1 is an inheritance slip |
+| **Total** | **15/20** | **Good** |
+
+**Design specificity:** authored for this product, not interchangeable. The slip with its tone band, evidence in mono, the reason vocabulary, and the sage-petrol pairing are specific to it. A category-fluent operator can trust every control at once.
+
+**Detector (Assessment B), with my verdicts:**
+- **Source scan:** 1 finding, side-tab on the customer email's 2 px rule. Pinned (14.0).
+- **Live `/sign-in` at 1440x900 and 390x844:** 1 finding, the straggler (T-8).
+- **Signed-in snapshots (8):**
+  - side-tab: nav indicator, selected row, slip, notices, email rule. All pinned; the notices are T-6.
+  - cramped-padding: rows, tables and the decision bar sit flush inside the panel by design. False positives.
+  - nested-cards: the orientation notice inside the inset panel, and the KPI cells inside the KPI card. The first is the notice pattern; the second is a grid, not cards.
+  - gpt-thin-border-wide-shadow: the closed decision dialogs kept in the DOM. 1 px `line` plus `shadow-dialog` is pinned (14.0); the border matters in dark mode.
+  - overused-font: Instrument Sans (T-7).
+
+### 15.9 Screenshots
+
+**Before** (`docs/screenshots/before/`, 43 new files, current `main` `b5dbf97`, light only because `main` has no dark mode):
+- `{route}-{width}-light.png` for sign-in, inbox, `ticket-money`, `ticket-auto`, `ticket-security`, stats, reports, `report-week`, `test-email` and `dialog-money` at 375, 768, 1280 and 1440;
+- `drawer-{375,768}-light`;
+- `segmented-forced-colors-stats-1440-light`.
+
+The older unsuffixed files in that folder are milestone 8's.
+
+**After** (`docs/screenshots/after/`, 120 new files, HEAD `eb2f475`, named `{route}-{width}-{light|dark}.png` per D-65):
+- **Every route in both themes at all four widths.** This widens D-65's minimum, which only asks for dark at 375 and 1440 on most routes. Routes: sign-in, inbox, `ticket-money` (awaiting approval, with the slip), `ticket-auto` (auto-approved), `ticket-security`, stats, reports, `report-week` and `test-email`; plus `dialog-money` (an open dialog) and `drawer-{375,768}` (the mobile drawer).
+- **System and first paint:** `inbox-1440-system-osdark`, `first-paint-no-js-1440-system-osdark`, `first-paint-no-js-sign-in-375-system-osdark`.
+- **Switch:** `focus-theme-switch-1440-{light,dark}`, `theme-switched-by-keyboard-1440-from-{light,dark}`, `theme-switch-forced-colors-1440-{light,dark}`, `segmented-forced-colors-stats-1440-light`.
+- **Flows:**
+  - forms: `test-email-errors-1440-*`, `ticket-from-test-form-1440-*`, `sign-in-error-375-*`;
+  - the decision: `ticket-editing-1440-*`, `dialog-discard-edits-1440-*`, `dialog-reject-1440-*`, `dialog-quick-approve-1440-*`, `ticket-approved-toast-1440-*`;
+  - other: `dialog-keyboard-shortcuts-1440-*`, `queue-selected-row-1440-*`.
+- **Edge cases:** `ticket-long-email-{375-dark,1440-light}`, `ticket-order-not-found-1440-*`, `inbox-all-queue-bottom-1440-dark`.
+- **Finding evidence:** `stats-kpi-no-data-1440-light-zoom3x` (T-1).
+
+### 15.10 Not tested, and limits
+
+- No real screen reader, no physical phone, Chromium only. Safari and Firefox were not run, so `light-dark()` and `color-scheme` behaviour there is untested; both are Baseline 2024.
+- The OS theme flip and forced colours were emulated by Playwright, not taken from real OS settings.
+- Loading skeletons were not captured in dark: they render while the server fetches, and I could not delay the server-side fetch from the browser. Their colours come from the `skeleton` token, which is in the contrast table.
+- 1024 px (the inset-panel breakpoint with the page scroll of D-66) was not reviewed.
+- No performance profiling. Only the first paint and the theme change were checked.
+- The detector saw signed-in pages only as static snapshots.
+- **Cleanup:**
+  - stopped: the API and both web servers I started;
+  - dropped: the scratch database;
+  - stopped: the db container;
+  - removed from git: the temporary `main` worktree (`git worktree list` no longer shows it). Its folder in the session scratchpad could not be deleted (Windows path too long, and a forced delete was not permitted). It is outside the repository.
+
+### 15.11 Verdict
+
+The redesign does what the owner asked:
+- **Modern:** it reads as a modern, calm operator tool.
+- **Muted secondary:** a sage-slate secondary that is visible and pleasant at desktop widths.
+- **Themes:** a dark theme that is designed, not inverted, and a Light / System / Dark switch that follows the OS live and paints the right theme first.
+
+Measured contrast matches DESIGN.md 6.3 in both themes, and axe is clean on 94 scans. The approval moment (slip, money dialog, decision record) is intact in both themes.
+
+No critical or major issues remain. T-1 to T-5 are minor and should be fixed in a follow-up. T-1, T-2 and T-3 are small `web/` changes; T-4 and T-5 need a decision from the architect first. T-6 to T-8 are optional. Any later `web/` change needs a new review round.
+
+Reviewed commit: eb2f4755961f9a6fb760d59da923c6220a27466d
 
 Verdict: APPROVED
