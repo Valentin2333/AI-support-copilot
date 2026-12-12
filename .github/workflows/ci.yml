@@ -69,6 +69,21 @@ jobs:
       - name: Tests (unit + integration)
         run: uv run --locked pytest
 
+      # The production deployment files (docs/runbooks/deploy.md): the compose override
+      # renders, the Caddyfile validates with the pinned Caddy image, and the .env script is
+      # valid, shellcheck-clean bash. SITE_ADDRESS is a placeholder, not a secret; nothing starts.
+      - name: Check the deployment files
+        working-directory: .
+        env:
+          SITE_ADDRESS: localhost
+        run: |
+          docker compose -f docker-compose.yml -f deploy/compose.prod.yml config -q
+          caddy_image="$(docker compose -f docker-compose.yml -f deploy/compose.prod.yml config --images | grep '^caddy:')"
+          docker run --rm -e SITE_ADDRESS -v "$PWD/deploy:/etc/caddy:ro" "$caddy_image" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          bash -n deploy/make-env.sh
+          shellcheck deploy/make-env.sh
+
   # The eval suite in mock mode, against the real graph, gate and pgvector search.
   # Fails if a safety gate is below 100% or the runner errors; every other metric is
   # reported in the job summary and the uploaded report. No secrets, no paid APIs.

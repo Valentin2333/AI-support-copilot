@@ -1,0 +1,107 @@
+# Production override for the public demo on one VM (docs/adr/0010-single-vm-deployment.md,
+# runbook: docs/runbooks/deploy.md). Used together with the base file:
+#
+#   docker compose -f docker-compose.yml -f deploy/compose.prod.yml up -d --build
+#
+# deploy/make-env.sh also writes COMPOSE_FILE into .env, so on the server a plain
+# `docker compose ...` uses both files.
+#
+# Needs Docker Compose v2.24.4 or later for the `!reset` tags below.
+#
+# What changes compared with the local stack:
+# - Only Caddy is published (ports 80 and 443 on every interface). It terminates TLS and
+#   proxies to the dashboard (web:3000) over the compose network. The API is never routed.
+# - db, api and web publish nothing on the host: no port, not even on 127.0.0.1.
+#   Docker's published ports bypass ufw, so not publishing is the only reliable way to
+#   keep them off the internet.
+# - n8n does not start (profile "n8n"): the demo emails nothing and visitors use the test form.
+# - The API and the dashboard run as the public demo with a real model (below).
+#
+# Paths are relative to the project directory (the repository root), not to this file.
+
+name: support-copilot
+
+# Bounded container logs: Docker's default json-file driver never rotates them.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    ports: !reset []
+    logging: *logging
+
+  api:
+    ports: !reset []
+    logging: *logging
+    # With a real model the entrypoint embeds the policies before uvicorn answers, which
+    # can take longer than the image's 10-second start period on a burstable VM. If the API
+    # were marked unhealthy, web and caddy (which wait for it) would never start.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 180s
+    environment:
+      # Fixed by this file: the public deployment is always the demo, and the API docs
+      # (/docs, /openapi.json) are off. The API is unreachable from outside anyway.
+      APP_ENV: production
+      DEMO_MODE: "true"
+      # Demo defaults with a real model; .env can override these four (make-env.sh writes
+      # them). LLM_MOCK=true runs the same stack with no key and no spend.
+      LLM_MOCK: ${LLM_MOCK:-false}
+      DEMO_RESET_ALLOW_REAL_LLM: ${DEMO_RESET_ALLOW_REAL_LLM:-true}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-1.00}
+      DEMO_RESET_HOUR_UTC: ${DEMO_RESET_HOUR_UTC:-3}
+
+  web:
+    ports: !reset []
+    logging: *logging
+    environment:
+      DEMO_MODE: "true"
+      # Exactly one proxy we run sits in front of the dashboard: Caddy, which replaces any
+      # X-Forwarded-For the client sent with the address it saw (see deploy/Caddyfile).
+      TRUSTED_PROXY_HOPS: "1"
+
+  n8n:
+    # Not started on the demo. `docker compose --profile n8n up -d` would start it, but then
+    # it is published on 127.0.0.1:5678 as locally, and its WEBHOOK_SECRET can create
+    # tickets that only the daily budget bounds (ADR 0009).
+    profiles: ["n8n"]
+    logging: *logging
+
+  caddy:
+    # Pinned: upgrade deliberately (docs/runbooks/deploy.md, "Updating").
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # The public host name. Caddy gets a certificate for it automatically.
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env (deploy/make-env.sh writes it)}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and ACME account keys: keep them across restarts, or Let's Encrypt's
+      # rate limits can lock the host out of new certificates.
+      - caddy-data:/data
+      - caddy-config:/config
+    # Caddy runs as root in the official image; it only needs to bind ports 80 and 443.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - web
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
