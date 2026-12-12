@@ -131,6 +131,11 @@ test.describe("theme switch", () => {
     // The inbox moves focus to its heading and polls after loading; let it settle first.
     await page.waitForLoadState("networkidle");
     const theme = page.getByRole("group", { name: "Theme" });
+    // 32 px track, 26 px options (D-67).
+    const track = await theme.locator("div").first().boundingBox();
+    expect(track?.height).toBe(32);
+    const option = await theme.locator("label").first().boundingBox();
+    expect(option?.height).toBe(26);
     const system = theme.getByRole("radio", { name: "System" });
     await system.focus();
     await page.keyboard.press("ArrowRight");

@@ -99,7 +99,7 @@ export function Dialog({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="color-motion -mt-1 -mr-2 inline-flex size-8 items-center justify-center rounded-md text-icon hover:bg-muted hover:text-fg pointer-coarse:size-touch"
+            className="color-motion -mt-1 -mr-2 inline-flex size-8 items-center justify-center rounded-md text-icon hover:bg-muted hover:text-fg active:bg-muted-hover pointer-coarse:size-touch"
           >
             <X size={16} aria-hidden="true" />
           </button>

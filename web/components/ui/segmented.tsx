@@ -8,7 +8,9 @@ import { cn } from "./cn";
  * segments; the selected one is a raised thumb with a 3:1 `line-control` border, so selection
  * is a boundary and a weight, not a tint. Shared by every segmented control in the app.
  */
-export const segmentTrackClasses = "gap-0.5 rounded-md border border-line bg-muted p-0.5";
+// 32 px tall (D-67): segments stretch to 26 px, level with the 32 px buttons and inputs.
+export const segmentTrackClasses =
+  "min-h-control gap-0.5 rounded-md border border-line bg-muted p-0.5";
 
 /** `fill`: segments share the track's width equally (the theme switch in a 200 px footer). */
 export function segmentClasses(selected: boolean, { fill = false }: { fill?: boolean } = {}) {

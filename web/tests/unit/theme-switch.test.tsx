@@ -24,6 +24,13 @@ describe("ThemeSwitch", () => {
     expect(checked).toEqual([theme]);
   });
 
+  it("sits in a 32 px track whose options stretch to fill it (D-67)", () => {
+    const html = renderToStaticMarkup(<ThemeSwitch initial="light" />);
+    const track = html.match(/<legend[^>]*>Theme<\/legend><div class="([^"]*)"/)?.[1] ?? "";
+    expect(track.split(" ")).toEqual(expect.arrayContaining(["flex", "min-h-control", "p-0.5"]));
+    expect(track).not.toMatch(/\bitems-(start|center|end)\b/);
+  });
+
   it("hides the radios visually but keeps them focusable", () => {
     const html = renderToStaticMarkup(<ThemeSwitch initial="light" />);
     for (const input of html.match(/<input[^>]*>/g) ?? []) {
