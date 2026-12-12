@@ -4,6 +4,7 @@ import {
   cookieTheme,
   parseTheme,
   replaceThemeColorTags,
+  serverThemeStep,
   showTheme,
   THEME_COLOR,
   THEME_COOKIE,
@@ -46,6 +47,65 @@ describe("cookieTheme", () => {
     expect(cookieTheme("")).toBeNull();
     expect(cookieTheme("not-sc-theme=dark")).toBeNull();
     expect(cookieTheme("sc-theme=purple")).toBe("system");
+  });
+});
+
+// D-76: after each render a switch follows a cookie-confirmed server theme, puts back the
+// radios' theme when React wrote a stale one to <html>, or does nothing.
+describe("serverThemeStep", () => {
+  it("follows a render another tab confirmed through the cookie", () => {
+    expect(
+      serverThemeStep({ server: "dark", shown: "light", onPage: "light", cookie: "dark" }),
+    ).toBe("follow");
+  });
+
+  it("follows even when React already wrote the new value to <html>", () => {
+    expect(
+      serverThemeStep({ server: "dark", shown: "light", onPage: "dark", cookie: "dark" }),
+    ).toBe("follow");
+  });
+
+  it("follows the tab's old server value after a local switch, once the cookie holds it again", () => {
+    // Served Light, switched to Dark here, another tab picked Light, then a refresh.
+    expect(
+      serverThemeStep({ server: "light", shown: "dark", onPage: "dark", cookie: "light" }),
+    ).toBe("follow");
+  });
+
+  it("ignores the re-render right after a local switch (the cookie holds the new choice)", () => {
+    expect(
+      serverThemeStep({ server: "light", shown: "dark", onPage: "dark", cookie: "dark" }),
+    ).toBe("none");
+  });
+
+  it("puts back the radios' theme when a stale render already changed <html>", () => {
+    // Served Light, switched to Dark, a refresh started, switched back to Light, then the
+    // refresh landed with Dark: React wrote data-theme="dark", the cookie and radios say Light.
+    expect(
+      serverThemeStep({ server: "dark", shown: "light", onPage: "dark", cookie: "light" }),
+    ).toBe("reassert");
+  });
+
+  it("leaves a stale render alone when <html> still shows the radios' theme", () => {
+    expect(
+      serverThemeStep({ server: "system", shown: "dark", onPage: "dark", cookie: "dark" }),
+    ).toBe("none");
+    expect(serverThemeStep({ server: "system", shown: "dark", onPage: "dark", cookie: null })).toBe(
+      "none",
+    );
+  });
+
+  it("never undoes a click that landed after the render (the cookie holds the click)", () => {
+    // Rendered Light; the user picks Dark before this effect runs.
+    expect(
+      serverThemeStep({ server: "light", shown: "light", onPage: "dark", cookie: "dark" }),
+    ).toBe("none");
+  });
+
+  it("does nothing when the switch already shows the server's theme", () => {
+    expect(serverThemeStep({ server: "dark", shown: "dark", onPage: "dark", cookie: "dark" })).toBe(
+      "none",
+    );
   });
 });
 

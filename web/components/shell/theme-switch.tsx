@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import { cn } from "@/components/ui/cn";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import {
@@ -8,6 +8,7 @@ import {
   cookieTheme,
   documentThemeTarget,
   parseTheme,
+  serverThemeStep,
   showTheme,
   THEME_LABEL,
   THEMES,
@@ -29,19 +30,29 @@ function themeOnPage(): Theme {
   return parseTheme(document.documentElement.dataset.theme);
 }
 
+/**
+ * The theme whose theme-color tags a switch last wrote; null while the server's are in use.
+ * The sidebar and drawer copies both run their effect in the same flush after a render; this
+ * lets the second one skip the rewrite the first already did.
+ */
+let lastWrittenThemeColors: Theme | null = null;
+
 function chooseTheme(theme: Theme) {
   applyTheme(theme, documentThemeTarget());
+  lastWrittenThemeColors = theme;
   for (const listener of listeners) listener();
 }
 
 /**
- * The server rendered a different theme than before (another tab changed the cookie, then this
- * one refreshed): show it, theme-color tags included, and update every switch. A render that
- * disagrees with the cookie is stale (it was requested before a switch here) and is ignored.
+ * Shows a theme without writing the cookie (D-76): data-theme, theme-color tags and every
+ * switch. Used for a theme another tab chose, and to undo a stale render React already wrote
+ * to <html>. The repaint is skipped when the page already shows the theme.
  */
-function followServerTheme(theme: Theme) {
-  if (cookieTheme(document.cookie) !== theme) return;
-  showTheme(theme, documentThemeTarget());
+function showWithoutCookie(theme: Theme) {
+  if (themeOnPage() !== theme || lastWrittenThemeColors !== theme) {
+    showTheme(theme, documentThemeTarget());
+    lastWrittenThemeColors = theme;
+  }
   for (const listener of listeners) listener();
 }
 
@@ -63,12 +74,20 @@ export function ThemeSwitch({
 }) {
   const theme = useSyncExternalStore(subscribe, themeOnPage, () => initial);
   const name = useId();
-  const rendered = useRef(initial);
+  // After every render, not only when `initial` changes (D-76): a refresh can bring back the
+  // same server value after a local switch, and the page must still follow the cookie. `theme`
+  // is what this render showed, read before React wrote a changed server value to
+  // <html data-theme> during the commit; `onPage` is the attribute now.
   useEffect(() => {
-    if (rendered.current === initial) return;
-    rendered.current = initial;
-    followServerTheme(initial);
-  }, [initial]);
+    const step = serverThemeStep({
+      server: initial,
+      shown: theme,
+      onPage: themeOnPage(),
+      cookie: cookieTheme(document.cookie),
+    });
+    if (step === "follow") showWithoutCookie(initial);
+    if (step === "reassert") showWithoutCookie(theme);
+  });
 
   return (
     <fieldset data-testid="theme-switch" className={cn("min-w-0", className)}>

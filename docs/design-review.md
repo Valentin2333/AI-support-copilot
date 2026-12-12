@@ -12,7 +12,8 @@
 - **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13).
 - **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14).
 - **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15).
-- **Modern theme v2 round 2 result (commit `a619d9c`):** T-1 to T-5 and T-8 fixed; 0 critical, 0 major, 0 minor, 3 optional (T-6, T-7 and the new R2-1) (section 16). The only verdict line is at the end of the file.
+- **Modern theme v2 round 2 result (commit `a619d9c`):** T-1 to T-5 and T-8 fixed; 0 critical, 0 major, 0 minor, 3 optional (T-6, T-7 and the new R2-1) (section 16).
+- **Theme cross-tab fix result (commit `e4e23ae`, branch `fix/theme-cross-tab`):** R2-1 closed; 0 critical, 0 major, 1 minor (pre-existing copy, outside the change), 2 optional (section 17). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1333,6 +1334,95 @@ T-6 (rounded side-stripe notices) and T-7 (Instrument Sans) are unchanged and re
 
 T-1 to T-5 and T-8 are fixed as D-69 to D-76 specify, at the routes, widths and themes where I found them. Contrast is clean at 1440, 375 and 768 in both themes, and axe is clean on 94 scans. No critical or major issues remain. R2-1, T-6 and T-7 are optional.
 
-Reviewed commit: a619d9cf6aae391e3f06f7600de037c858627fa8
+Modern theme v2 round 2 reviewed commit `a619d9cf6aae391e3f06f7600de037c858627fa8`; its verdict: approved for that commit (superseded by section 17, because `web/` changed afterwards).
+
+---
+
+## 17. Theme cross-tab fix (`fix/theme-cross-tab`, D-76)
+
+- **Commit reviewed:** `e4e23ae78d07e9c806c7f2d8db1e124a8d8d60dd`.
+- **Changes since `10bf34c` (main, the approved theme):**
+  - `9a51f27`: after every render the switch compares the server value with the theme it shows (`shouldFollowServerTheme`), not with its previous server value; a module flag stops the sidebar and drawer copies from rewriting the theme-color tags twice.
+  - `e4e23ae`: `serverThemeStep` returns `follow`, `reassert` or `none`. `reassert` puts back the theme the radios show when a stale refresh has already written another value to `<html data-theme>`, and only when the cookie holds the radios' theme. DESIGN 12.5 and D-76 wording; unit and e2e tests.
+  - `5d79927`, `d8230a0`, `af2bbe1`: README only.
+- **Setup:**
+  - **Data:** a throwaway database `copilot_xtab_review` (migrations, ingest, the 10 demo tickets plus `--extra 30`, mock mode). I re-created and re-seeded it before the README screenshots, and dropped it at the end. The shared `copilot` database and the db container were not touched.
+  - **Servers:** API on 8100; a production build of `e4e23ae` on 3400; a production build of `10bf34c` (extracted with `git archive` into a scratch folder) on 3300 for the "before" captures. The owner's preview ports were not used.
+  - **Build note:** on both rounds the first `next start` right after `next build` failed with "Could not find a production build" although `BUILD_ID` was present (probably the synced folder still writing); a plain restart served the build. I checked that the served chunks contain the new `reassert` step.
+- **Impeccable:** Operate mode. `harden` (cross-tab, the stale-refresh race, missing cookie), `audit` (axe, keyboard, forced colours, first paint without JavaScript), `adapt` (the drawer at 375 and 768) and `critique` against `craft-floor.md` for the README images. `polish` not run: this round only reviews.
+- **Method:** every scenario ran as the same Playwright script against both builds, in one browser context so the two tabs share the cookie. "Refresh" is a quick approve (`a`, then Approve), whose server action re-renders the layouts. Each result records `data-theme`, the checked radio in every mounted switch, the computed body colour, the effective theme-color per scheme and the cookie.
+
+### 17.1 Cross-tab results
+
+| Scenario (1440 unless noted) | `10bf34c` (before) | `e4e23ae` (after) |
+|---|---|---|
+| A. Served Light, no local switch; another tab picks Dark; this tab refreshes | Dark ✔ | Dark ✔ |
+| B. Served Light, switches to Dark here; another tab picks Light; refresh | **stays Dark** (radios, canvas, toolbar), cookie Light ✘ | Light ✔ |
+| B2. As B, but the other tab picks System | System ✔ | System ✔ (the light/dark theme-color pair) |
+| B3. Mirror of B: served Dark, switches to Light; other tab picks Dark; refresh | **stays Light** ✘ | Dark ✔ |
+| C. Another tab picks Dark; this tab makes a client navigation to Stats, then reloads | unchanged, then Dark on reload (as 12.5 specifies) | same ✔ |
+| Reload after B | Light | Light |
+
+In every "✔" row the radios of both mounted switches, `data-theme`, the canvas colour and the first matching theme-color tag agree, and the cookie is never written by the following tab. No page errors on either build.
+
+### 17.2 The two edge cases the engineer flagged
+
+**(a) Adopting the cookie on an unrelated re-render.** At 375: served Light, Dark chosen in the drawer, another tab picks Light, then this tab only opens the drawer again. On `e4e23ae` the whole page turns Light at that moment, with no refresh (`10bf34c` stays Dark until a reload). Screenshot: `after/theme-cross-tab-drawer-reopen-375`.
+- **Is it a design problem?** No. The page moves to the cookie's value, which is the user's most recent choice in any tab, and DESIGN 12.5 now says a client re-render can apply it. It only happens when the cookie equals this tab's server value, so it never fights a local choice made after it. A theme that changes while the user opens a menu can feel unprompted, so I record it as optional X-1, with no change requested.
+
+**(b) A stale refresh landing after a local switch.** Served Light, Dark chosen here, then a quick approve whose response I held for 2.5 s; Light chosen while it was pending; then the stale response (rendered with the Dark cookie) lands.
+- **`10bf34c` and `9a51f27`:** canvas and `data-theme` go Dark while both radios, the theme-color and the cookie stay Light, until the next reload. Screenshot: `before/theme-cross-tab-stale-refresh-1440`.
+- **`e4e23ae`:** fixed. A trace of `data-theme` mutations and of the body colour on each animation frame shows React's stale write and the switch undoing it: `Dark` at 44 ms, `Light` again at 82 ms. The page ends with radios, canvas, theme-color and cookie all Light. Screenshot: `after/theme-cross-tab-stale-refresh-1440`.
+- **Was it a design problem?** Yes, a minor one before the fix: the control and the toolbar said Light while the page was Dark. It is closed now. The undo runs in a passive effect, so the stale theme can be painted for one to three frames (about 40 ms here) before it is undone; recorded as optional X-2.
+- **How likely:** while the quick-approve dialog is open the pointer cannot reach the switch, so I chose Light from script on the radio. Through the approve flow the window is very narrow; server actions without a modal leave a wider one.
+
+### 17.3 Regression checks (`e4e23ae`)
+
+- **System:** with no cookie it follows an emulated OS dark preference, and a live flip to light, without a reload.
+- **First paint with JavaScript off:** Dark cookie with OS light → dark; Light cookie with OS dark → light; no cookie with OS dark → `system`, dark. No flash.
+- **Keyboard:** 7 Tab stops reach the switch; the focused segment shows a 2 px solid outline; ArrowRight moves Light → System → Dark, each writing the cookie and the theme-color at once; a reload keeps Dark.
+- **Forced colours:** the selected segment is filled with the system Highlight colour with HighlightText text, in both app themes.
+- **Sign-in:** Dark chosen at 375 before signing in carries into the inbox.
+- **Drawer at 375 and 768:** Dark chosen in the drawer applies to both switches, survives a client navigation to Stats and a reload.
+- **Double rewrite:** after a refresh both switches agree, and only one set of theme-color tags is written; the effective colour per scheme is right in every row above.
+- **Page errors:** none in any run.
+
+### 17.4 axe (`e4e23ae`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice: **0 violations on 12 scans** (inbox, the money ticket and sign-in, at 375 and 1440, light and dark). The change is logic only; it adds no markup or styles, so the full matrix of section 16 was not repeated.
+
+### 17.5 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| X-1 | Optional | Any page with two tabs, both themes | Edge case (a): a tab can take the cookie's theme on an unrelated client re-render (opening the drawer), not only on a refresh. It always lands on the user's latest choice, and DESIGN 12.5 documents it. | None needed. If it ever feels abrupt, apply `follow` only when the server value changed or after a refresh. |
+| X-2 | Optional | Any page, rare race, both themes | Edge case (b) after the fix: the stale theme is painted for about 40 ms before the switch undoes it, because the undo runs in `useEffect` after paint. | Run the `reassert` step in `useLayoutEffect`, so it happens before the browser paints. |
+| X-3 | Minor (pre-existing, not part of this change) | Ticket, any width, both themes; also on the public demo | A seeded `demo` ticket says "Demo ticket. Replies are never emailed." in its notice, but the decision bar's helper says "Test ticket: the reply will not be emailed." and the toast says "Approved. Test ticket, nothing was emailed." `sendMode` maps every non-n8n source to `test`, as DESIGN 14.7 specifies. On the live demo every seeded ticket is a `demo` ticket. | Architect decision: name the source in the helper and toast ("Demo ticket: the reply will not be emailed.", "Approved. Demo ticket, nothing was emailed."), like the notice. |
+
+R2-1 (section 16) is closed: the known gap is fixed, and the client-navigation behaviour is documented in 12.5. T-6 and T-7 remain optional.
+
+### 17.6 Screenshots
+
+- **Before (`10bf34c`):** `before/theme-cross-tab-local-switch-1440` (scenario B: the radios and canvas stay Dark after another tab chose Light and this tab refreshed) and `before/theme-cross-tab-stale-refresh-1440` (edge case b: Dark canvas under a Light switch).
+- **After (`e4e23ae`):** `after/theme-cross-tab-local-switch-1440` (Light), `after/theme-cross-tab-stale-refresh-1440` (Light, consistent) and `after/theme-cross-tab-drawer-reopen-375` (edge case a: the drawer reopened on the cookie's Light).
+- These captures show test tickets created for the scenarios (subjects tagged `[xr …]`); the README images below use only seeded demo tickets.
+- **README (`docs/screenshots/readme/`, from the same `e4e23ae` build, on the freshly seeded database):**
+  - `inbox-light-1440`: Light, 1440×900, orientation note dismissed. The "Refund for the Linen Overshirt (#1055)" ticket is selected from the queue, so the right pane shows its money slip, order facts and the customer email. The queue shows Money and Security badges, and the sidebar shows the theme switch on Light.
+  - `ticket-dark-1440`: Dark, 1440×900. "Chipped mug in my order #1047" held for approval: the Money and Draft checks reasons, the order facts line, the customer email and the decision bar.
+  - Both show 33 tickets needing approval and no test subjects. I chose a money ticket for the light image because a non-money ticket shows the X-3 helper text in its decision bar. The older images in `readme/` are unchanged.
+  - **README alt text:** the dark image's alt text matches. The light image's alt text ("Inbox with the approval queue, reason badges and the theme switch") is true but no longer mentions the open ticket; suggested: "Inbox in the light theme: the approval queue with Money and Security badges, a refund request open beside it, and the theme switch".
+
+### 17.7 Not tested, and limits
+
+- Chromium only, emulated OS preference and forced colours, no real screen reader or phone, as in 16.7.
+- The stale-refresh race was produced by holding the server action's response in Playwright and choosing the theme from script; I could not reach the switch with the pointer while the approve dialog was pending.
+- The 40 ms stale frame was measured with `requestAnimationFrame` in headless Chromium; real timing depends on the device.
+- I did not run the engineer's Playwright suite; their reported results (vitest 299, Playwright normal 63/9/0, demo 65/7/0) are theirs.
+
+### 17.8 Verdict
+
+The D-76 gap is fixed: a tab that switched locally now follows another tab's choice after a refresh, in both directions and for System, and a stale refresh no longer leaves the canvas disagreeing with the switch. Nothing regressed in System, first paint, keyboard, forced colours, sign-in or the drawer, and axe is clean. No critical or major issues remain. X-3 is minor and outside this change; X-1 and X-2 are optional.
+
+Reviewed commit: e4e23ae78d07e9c806c7f2d8db1e124a8d8d60dd
 
 Verdict: APPROVED

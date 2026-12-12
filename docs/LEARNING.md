@@ -458,7 +458,7 @@ A: Don't publish its port. Docker writes its own iptables rules for published po
 
 ### What broke and how it was fixed
 
-The first design review approved the build but found five problems, the biggest being that phones still looked all white; each was decided by the architect, built and re-reviewed. The code review then found that removing React's theme-color tags could crash a later navigation. It could not be reproduced, but the fix (never detach a tag) is safe either way and has a test that walks through several switches and navigations. A smaller cross-tab gap is recorded under D-76 with a planned fix. Automated browser tests had been writing junk tickets into the shared local database; test runs now use a throwaway database.
+The first design review approved the build but found five problems, the biggest being that phones still looked all white; each was decided by the architect, built and re-reviewed. The code review then found that removing React's theme-color tags could crash a later navigation. It could not be reproduced, but the fix (never detach a tag) is safe either way and has a test that walks through several switches and navigations. A smaller cross-tab gap, recorded under D-76, was fixed in a follow-up PR. Automated browser tests had been writing junk tickets into the shared local database; test runs now use a throwaway database.
 
 ### Interview practice
 
