@@ -435,3 +435,32 @@ The first choice of cloud region refused new customers and the cheapest sizes we
 
 **Q: How do you keep a database private when everything runs in Docker on one public VM?**
 A: Don't publish its port. Docker writes its own iptables rules for published ports, ahead of ufw, so a firewall rule gives false comfort. Only the reverse proxy publishes anything; the API and the database are reachable only on the Compose network, and a check after deployment confirms that only 22, 80 and 443 listen.
+
+## The modern theme: light, system and dark
+
+### What was built
+
+- **Design system v2** (`docs/DESIGN.md`, D-53 to D-76): a muted sage-slate frame and sidebar with white (light) or charcoal (dark) work panels on top, petrol as the only accent, Instrument Sans, softer radius and depth. Every colour is one `light-dark()` token pair, checked for WCAG AA in both themes.
+- **A Light / System / Dark switch** in the sidebar, the mobile drawer and the sign-in page: three native radios in a fieldset, remembered in a cookie that the server reads, so the first paint is already the right theme with no script. System follows the operating system live.
+- **The muted frame on phones too**: below 1024 px the header sits on the frame and the work sits in an inset panel, because the first review found the light theme still read "mostly white" on a phone.
+
+### The key concepts, in plain words
+
+- **Let the server pick the theme.** A theme stored only in the browser makes the page flash the wrong colours before a script fixes it. A cookie the server reads puts `data-theme` in the HTML itself, and CSS `color-scheme` does the rest.
+- **Tokens, not colours.** Components name a role (`surface`, `muted`, `fg-muted`); the token decides the colour per theme. That is what made dark mode possible without touching every component's logic.
+- **Don't fight the framework for the DOM.** React and Next own the `<meta name="theme-color">` tags. Deleting them by hand can make React crash later when it removes a node that is already gone, so the switch moves them aside instead and puts its own first.
+
+### Read these, in this order
+
+1. `docs/DESIGN.md` sections 6 (palette and contrast), 11 (tokens) and 12.5 (the theme switch).
+2. `web/lib/theme.ts` and `web/components/shell/theme-switch.tsx`.
+3. `docs/design-review.md` sections 15 and 16.
+
+### What broke and how it was fixed
+
+The first design review approved the build but found five problems, the biggest being that phones still looked all white; each was decided by the architect, built and re-reviewed. The code review then found that removing React's theme-color tags could crash a later navigation. It could not be reproduced, but the fix (never detach a tag) is safe either way and has a test that walks through several switches and navigations. A smaller cross-tab gap is recorded under D-76 with a planned fix. Automated browser tests had been writing junk tickets into the shared local database; test runs now use a throwaway database.
+
+### Interview practice
+
+**Q: How would you add dark mode to an existing app without a flash of the wrong theme?**
+A: Store the choice where the server can read it, a cookie, and render the theme attribute into the HTML. Keep "system" as a real option that defers to `prefers-color-scheme` through CSS `color-scheme`, so no script is needed for the first paint. Define every colour as a semantic token with a light and a dark value, check contrast for both, and make components use tokens only, so the switch changes one attribute and nothing else.
