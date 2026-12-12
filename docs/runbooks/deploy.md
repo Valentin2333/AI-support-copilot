@@ -2,7 +2,7 @@
 
 From a fresh Azure VM to a running public demo with a real model, and how to run it afterwards. Why it is built this way: [ADR 0010](../adr/0010-single-vm-deployment.md). The demo's safeguards (no email, daily reset, daily LLM budget): [demo runbook](demo.md) and [ADR 0009](../adr/0009-public-demo-safeguards.md).
 
-Status: this runbook has not been run yet. The demo is not deployed.
+Status: run on 2026-12-12; the demo is live at https://support-copilot-demo.westus2.cloudapp.azure.com.
 
 ## What you end up with
 
@@ -109,7 +109,7 @@ bash deploy/make-env.sh
 `make-env.sh` asks for:
 
 - the public host name (Enter accepts `support-copilot-demo.westus2.cloudapp.azure.com`);
-- your OpenRouter API key, without showing it. Create a key just for this demo in OpenRouter and, if your account allows it, give the key its own credit limit as a second cap next to `LLM_DAILY_BUDGET_USD`;
+- your OpenRouter API key, without showing it. Create a key just for this demo in OpenRouter and, if your account allows it, give the key its own credit limit as a second cap next to `LLM_DAILY_BUDGET_USD`. The account also needs purchased credits: a key limit is only a cap, and with a zero balance OpenRouter refuses every call that does not set a small output limit ("This request's maximum cost exceeds your available credits"), so the agent's calls fail while the preflight's tiny call still succeeds;
 - the dashboard password, without showing it, or Enter to generate a readable one. In demo mode the sign-in page shows this password to everyone, so it is an access gate that keeps bots out, not a secret.
 
 It generates `POSTGRES_PASSWORD`, `WEBHOOK_SECRET`, `OUTBOX_SECRET`, `DASHBOARD_API_TOKEN`, `TEST_FORM_SECRET` and `SESSION_SECRET` with `openssl rand -hex 32` (64 characters each, all different), writes the demo settings and `SITE_ADDRESS`, and writes `.env` with mode 600. It prints no secret and refuses to run if `.env` already exists.

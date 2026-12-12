@@ -429,7 +429,7 @@ A: They can disagree. If the API is in demo mode and the dashboard is not, nothi
 
 ### What broke and how it was fixed
 
-The first choice of cloud region refused new customers and the cheapest sizes were unavailable in most others, so the VM moved region and size. An OpenRouter key was pasted into a chat; it was never used, and a new key was created for the server, typed only into the server's `.env`. Whether OpenRouter serves the embedding model was not known in advance, so the runbook checks one embedding and one chat call before the first start.
+The first choice of cloud region refused new customers and the cheapest sizes were unavailable in most others, so the VM moved region and size. An OpenRouter key was pasted into a chat; it was never used, and a new key was created for the server, typed only into the server's `.env`. Whether OpenRouter serves the embedding model was not known in advance, so the runbook checks one embedding and one chat call before the first start; both passed. Then all ten demo tickets failed at the first step: the OpenRouter account had a key limit but no purchased credits. The preflight's call set a five-token output limit, so OpenRouter could reserve its cost; the agent's calls set none, so OpenRouter reserved the model's maximum and refused. After a $5 top-up all ten processed, at about $0.0007 a ticket. Lesson: a check is only as good as its resemblance to the real call.
 
 ### Interview practice
 

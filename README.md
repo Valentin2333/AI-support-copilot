@@ -2,7 +2,7 @@
 
 Support Copilot is an AI support assistant for a small online store. A customer email arrives through a signed webhook from n8n. A LangGraph agent classifies it, looks up the order, retrieves the relevant store policies with pgvector and drafts a reply that cites the policy chunks it used. A deterministic policy gate, written in plain code and not left to the model, decides whether a person must approve the reply. Anything involving money always waits for an operator in the dashboard. Approved replies go back out through an at-most-once outbox that n8n sends. Every LLM call is logged with tokens, cost, latency and errors.
 
-This is a portfolio project. It runs locally with Docker Compose, and CI runs it end to end without an API key. A [deployment runbook](docs/runbooks/deploy.md) for a public demo on one VM is available; it is not yet deployed.
+This is a portfolio project. It runs locally with Docker Compose, and CI runs it end to end without an API key. **Live demo: [support-copilot-demo.westus2.cloudapp.azure.com](https://support-copilot-demo.westus2.cloudapp.azure.com)** (the password is on the sign-in page). It runs with a real model behind a daily spend cap; nothing is ever emailed, and the data resets every day at 03:00 UTC.
 
 | Inbox: the approval queue | Ticket: a refund request held for approval |
 |---|---|
@@ -212,7 +212,7 @@ The project is built to run as a public demo, where anyone with the demo passwor
 - **Daily LLM budget.** `LLM_DAILY_BUDGET_USD` (1.00 by default) applies in every mode. Before each real model call the API sums today's logged cost; once the budget is reached no real call is made and the ticket fails with a visible, retryable reason. Calls with an unknown price count conservatively.
 - **Rate limits.** The test form has hourly and daily caps on agent runs, kept in the database. The dashboard limits sign-in, decisions and test emails per client address behind a trusted proxy (`TRUSTED_PROXY_HOPS`), and as overall caps otherwise. Nothing unauthenticated can start an agent run.
 
-**Deployment runbook available; not yet deployed.** [docs/runbooks/deploy.md](docs/runbooks/deploy.md) takes one VM from a fresh Ubuntu install to the running demo: Docker Compose with a production override (`deploy/compose.prod.yml`) and Caddy for automatic HTTPS as the only public entry point, the API and the database unpublished, and a script that generates the secrets on the server (`deploy/make-env.sh`). Why one VM: [ADR 0010](docs/adr/0010-single-vm-deployment.md).
+**Deployed** at [support-copilot-demo.westus2.cloudapp.azure.com](https://support-copilot-demo.westus2.cloudapp.azure.com) on one Azure VM, with a real model (Claude Haiku through OpenRouter). Measured on the first day: about $0.0007 of model spend per ticket, so the $1 daily budget covers well over a thousand tickets. [docs/runbooks/deploy.md](docs/runbooks/deploy.md) takes one VM from a fresh Ubuntu install to the running demo: Docker Compose with a production override (`deploy/compose.prod.yml`) and Caddy for automatic HTTPS as the only public entry point, the API and the database unpublished, and a script that generates the secrets on the server (`deploy/make-env.sh`). Why one VM: [ADR 0010](docs/adr/0010-single-vm-deployment.md).
 
 ## Known limits and roadmap
 
@@ -223,7 +223,7 @@ The project is built to run as a public demo, where anyone with the demo passwor
 - **No Content-Security-Policy yet.** Next.js's inline scripts need per-request nonces. The other security headers are set.
 - **Single-instance assumptions.** The dashboard's rate limits are in memory, sessions cannot be revoked before they expire (12 hours) except by rotating `SESSION_SECRET`, and operators share one password with self-declared names. Per-user accounts (OIDC) would replace the sign-in.
 - **Operational gaps.** A ticket left in `processing` by a hard kill is reset by hand (runbook). LangGraph checkpoints are never pruned. SPF, DKIM and DMARC results are not checked; the reply always goes to the From address, so a forged sender gets nothing back. There is no circuit breaker for a provider outage.
-- **Not yet deployed.** The [deployment runbook](docs/runbooks/deploy.md) and its files (Caddy as the one trusted proxy for `TRUSTED_PROXY_HOPS=1`, the API on the Compose network only; [ADR 0010](docs/adr/0010-single-vm-deployment.md)) are ready but have not been run. The spend cap and the demo safeguards are built ([ADR 0009](docs/adr/0009-public-demo-safeguards.md)). The first real-model run will also be the first time the agent meets a live model.
+- **One small VM, no redundancy.** The demo runs on a single VM on free cloud credit ([ADR 0010](docs/adr/0010-single-vm-deployment.md)): no failover, no managed database, backups by hand ([runbook](docs/runbooks/deploy.md)). The model calls set no output-token limit yet, so the provider reserves the model's maximum per call; a nearly empty provider balance rejects calls even when the real cost would be tiny.
 
 ## Further reading
 
