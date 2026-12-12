@@ -56,7 +56,7 @@ export function DataTable<Row>({
                 scope="col"
                 aria-sort={column.sort}
                 className={cn(
-                  "sticky top-0 h-row border-line-strong border-b bg-surface px-3 py-2 font-medium text-caption text-fg-secondary whitespace-nowrap",
+                  "sticky top-0 h-row border-line border-b bg-surface-sunken px-3 py-2 font-medium text-caption text-fg-secondary whitespace-nowrap",
                   column.align === "right" ? "text-right" : "text-left",
                   index === 0 && "left-0 z-(--z-sticky)",
                 )}

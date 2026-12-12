@@ -26,7 +26,10 @@ export function KpiStrip({
   return (
     <Wrapper
       aria-label={standalone ? title : undefined}
-      className={cn("overflow-hidden rounded-lg border border-line bg-surface", className)}
+      className={cn(
+        "overflow-hidden rounded-lg border border-line bg-surface shadow-xs",
+        className,
+      )}
     >
       {standalone ? <h2 className="sr-only">{title}</h2> : null}
       <dl className="-mt-px -ml-px grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
@@ -34,7 +37,7 @@ export function KpiStrip({
           <div
             key={item.label}
             data-testid={item.testId}
-            className="min-w-0 space-y-1 border-line border-t border-l px-4 py-3"
+            className="min-w-0 space-y-1 border-line border-t border-l p-4 xl:p-5"
           >
             <dt className="text-small text-fg-secondary">{item.label}</dt>
             <dd className="tabular text-fg text-metric">

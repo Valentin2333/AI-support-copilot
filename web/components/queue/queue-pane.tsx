@@ -18,6 +18,7 @@ import { cn } from "@/components/ui/cn";
 import { Select, TextInput } from "@/components/ui/fields";
 import { Kbd } from "@/components/ui/kbd";
 import { Notice } from "@/components/ui/notice";
+import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { queueBudgetCopy } from "@/lib/budget-copy";
@@ -92,7 +93,7 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
     <section
       aria-label="Ticket queue"
       data-queue-scroll
-      className="relative flex min-h-0 flex-col bg-surface xl:h-app xl:overflow-y-auto"
+      className="relative flex min-h-0 flex-col bg-surface xl:h-full xl:overflow-y-auto"
     >
       <div className="space-y-3 border-line border-b bg-surface px-4 pt-4 pb-3 md:px-6 xl:sticky xl:top-0 xl:z-(--z-sticky) xl:px-4">
         <div className="flex items-center justify-between gap-2">
@@ -182,22 +183,17 @@ function ViewTabs({
         </Select>
       </div>
       <nav aria-label="Queue views" className="hidden md:block">
-        <ul className="flex flex-wrap gap-1">
+        <ul className={cn("inline-flex max-w-full flex-wrap", segmentTrackClasses)}>
           {VIEWS.map((view) => {
             const current = view === filters.view;
             return (
-              <li key={view}>
+              <li key={view} className="flex">
                 <Link
                   href={`${pathname}${filtersToQuery({ ...filters, view })}`}
                   replace
                   scroll={false}
                   aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "color-motion inline-flex h-control-sm items-center rounded-md border px-2 text-small pointer-coarse:min-h-touch",
-                    current
-                      ? "border-accent-muted bg-accent-muted font-medium text-fg-on-accent-subtle"
-                      : "border-transparent text-fg-secondary hover:bg-surface-hover hover:text-fg",
-                  )}
+                  className={segmentClasses(current)}
                 >
                   {VIEW_META[view].label}
                 </Link>

@@ -28,7 +28,10 @@ export function Panel({
     <section
       aria-labelledby={id}
       data-testid={testId}
-      className={cn("min-w-0 space-y-3 rounded-lg border border-line bg-surface p-4", className)}
+      className={cn(
+        "min-w-0 space-y-3 rounded-lg border border-line bg-surface p-4 shadow-xs",
+        className,
+      )}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">

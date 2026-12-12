@@ -7,7 +7,7 @@ import { cn } from "./cn";
  * 32 px on fine pointers, 44 px on coarse ones, 16 px text below 768 px (no iOS zoom).
  */
 export const controlClasses = cn(
-  "color-motion block w-full min-w-0 rounded-md border border-line-control bg-surface px-3 text-prose text-fg md:text-body",
+  "color-motion block w-full min-w-0 rounded-md border border-line-control bg-field px-3 text-prose text-fg md:text-body",
   "placeholder:text-fg-tertiary hover:border-fg-tertiary",
   "aria-invalid:border-danger-icon disabled:border-line disabled:text-fg-disabled",
   "pointer-coarse:min-h-touch",

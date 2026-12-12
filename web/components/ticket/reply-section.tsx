@@ -56,7 +56,7 @@ export function ReplyView({
 
 function ReplyCard({ to, subject, text }: { to: string; subject: string; text: string }) {
   return (
-    <div className="max-w-reading overflow-hidden rounded-lg border border-line bg-surface">
+    <div className="max-w-reading overflow-hidden rounded-lg border border-line bg-surface shadow-xs">
       <p className="border-line border-b px-4 py-2 text-small text-fg-secondary wrap-anywhere">
         To {to} · Re: {subject || "(no subject)"}
       </p>

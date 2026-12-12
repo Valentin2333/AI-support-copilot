@@ -14,17 +14,17 @@ export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-fg-inverse hover:bg-accent-hover active:bg-accent-pressed disabled:bg-skeleton disabled:text-fg-disabled",
+    "bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed disabled:bg-skeleton disabled:text-fg-disabled",
   secondary:
-    "border border-line-control bg-surface text-fg hover:bg-surface-hover active:bg-surface-hover-canvas disabled:border-line disabled:text-fg-disabled",
+    "border border-line-strong bg-muted text-fg hover:bg-muted-hover active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled",
   ghost:
     "text-fg-secondary hover:bg-surface-hover hover:text-fg active:bg-surface-hover-canvas disabled:text-fg-disabled",
   "ghost-canvas":
     "text-fg-secondary hover:bg-surface-hover-canvas hover:text-fg disabled:text-fg-disabled",
   danger:
-    "bg-danger-solid text-fg-inverse hover:bg-danger-solid-hover disabled:bg-skeleton disabled:text-fg-disabled",
+    "bg-danger-solid text-fg-on-danger hover:bg-danger-solid-hover disabled:bg-skeleton disabled:text-fg-disabled",
   "danger-secondary":
-    "border border-line-control bg-surface text-danger-fg hover:bg-danger-bg disabled:border-line disabled:text-fg-disabled",
+    "border border-line-strong bg-muted text-danger-fg hover:bg-muted-hover active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled",
 };
 
 const SIZES: Record<ButtonSize, string> = {

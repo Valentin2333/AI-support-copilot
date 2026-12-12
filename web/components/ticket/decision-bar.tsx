@@ -63,7 +63,7 @@ export function DecisionBar({
           aria-keyshortcuts={editing ? "Control+Enter" : "a"}
           trailing={
             editing ? null : (
-              <Kbd className="ml-1 border-accent-hover bg-accent-hover text-fg-inverse">a</Kbd>
+              <Kbd className="ml-1 border-accent-hover bg-accent-hover text-fg-on-accent">a</Kbd>
             )
           }
         >

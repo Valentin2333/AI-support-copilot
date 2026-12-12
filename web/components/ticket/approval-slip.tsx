@@ -25,10 +25,14 @@ const RULE: Record<ReturnType<typeof highestRisk>, string> = {
   attention: "border-l-attention-rule",
 };
 
+// The header band takes the same risk tone as the rule (DESIGN 14.6, D-64).
+const BAND_TONE = { security: "danger", money: "money", attention: "attention" } as const;
+
 /**
- * The approval slip (DESIGN 14.6), the product's signature: a heavy risk-colored rule, a
- * plain-language lead, and every reason a person is needed, grouped Security, Money, Draft
- * checks, Context. Reads in order for screen readers: heading, lead, groups as lists.
+ * The approval slip (DESIGN 14.6), the product's signature: a heavy risk-colored rule, a header
+ * band tinted in the same risk tone with the heading and a plain-language lead, and every
+ * reason a person is needed, grouped Security, Money, Draft checks, Context, on the surface
+ * below. Reads in order for screen readers: heading, lead, groups as lists.
  */
 export function ApprovalSlip({
   ticket,
@@ -47,44 +51,68 @@ export function ApprovalSlip({
   const groups = groupReasons(ticket.approval_reasons);
   const Heading = headingLevel === 3 ? "h3" : "h2";
   const showMoneyFacts = order && groups.some((group) => group.group === "money");
+  const band = TONE_CLASSES[BAND_TONE[risk]];
+  const hasBody = showMoneyFacts || groups.length > 0;
 
   return (
     <div
       data-testid="approval-slip"
       data-risk={risk}
-      className={cn("rounded-lg border border-line border-l-4 bg-surface p-4 xl:p-6", RULE[risk])}
+      className={cn(
+        "overflow-hidden rounded-lg border border-line border-l-4 bg-surface shadow-xs",
+        RULE[risk],
+      )}
     >
-      {title ? <Heading className="text-heading">{title}</Heading> : null}
-      <p className={cn("text-body text-fg", title && "mt-1")}>{LEAD[risk]}</p>
-      {showMoneyFacts ? <MoneyFacts order={order} className="mt-3" /> : null}
-      {groups.length > 0 ? (
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {groups.map(({ group, reasons }) => {
-            const meta = REASON_GROUPS[group];
-            const tone = TONE_CLASSES[meta.tone];
-            return (
-              <div key={group} className="min-w-0">
-                <p className={cn("flex items-center gap-1.5 font-semibold text-small", tone.fg)}>
-                  <StateIcon name={meta.icon} size={16} className={tone.icon} />
-                  {meta.label}
-                </p>
-                <ul className="mt-1.5 space-y-2" aria-label={meta.label}>
-                  {reasons.map((reason) => (
-                    <li key={reason}>
-                      <p className="font-medium text-body text-fg">
-                        {APPROVAL_REASON[reason].label}
-                      </p>
-                      <p className="text-small text-fg-secondary">
-                        {reasonExplanation(reason, thresholdPercent)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
+      <div
+        data-testid="approval-slip-band"
+        className={cn("px-4 py-3 xl:px-6 xl:py-4", band.bg, hasBody && cn("border-b", band.line))}
+      >
+        {title ? <Heading className="text-heading text-fg">{title}</Heading> : null}
+        <p className={cn("text-body text-fg", title && "mt-1")}>{LEAD[risk]}</p>
+      </div>
+      {hasBody ? (
+        <div className="space-y-4 p-4 xl:p-6">
+          {showMoneyFacts ? <MoneyFacts order={order} /> : null}
+          {groups.length > 0 ? (
+            <ReasonGroups groups={groups} thresholdPercent={thresholdPercent} />
+          ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ReasonGroups({
+  groups,
+  thresholdPercent,
+}: {
+  groups: ReturnType<typeof groupReasons>;
+  thresholdPercent: number;
+}) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {groups.map(({ group, reasons }) => {
+        const meta = REASON_GROUPS[group];
+        const tone = TONE_CLASSES[meta.tone];
+        return (
+          <div key={group} className="min-w-0">
+            <p className={cn("flex items-center gap-1.5 font-semibold text-small", tone.fg)}>
+              <StateIcon name={meta.icon} size={16} className={tone.icon} />
+              {meta.label}
+            </p>
+            <ul className="mt-1.5 space-y-2" aria-label={meta.label}>
+              {reasons.map((reason) => (
+                <li key={reason}>
+                  <p className="font-medium text-body text-fg">{APPROVAL_REASON[reason].label}</p>
+                  <p className="text-small text-fg-secondary">
+                    {reasonExplanation(reason, thresholdPercent)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </div>
   );
 }

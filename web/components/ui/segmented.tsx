@@ -3,17 +3,26 @@
 import Link from "next/link";
 import { cn } from "./cn";
 
-/** Segmented control (DESIGN 14.15). */
-const FRAME = "inline-flex rounded-md border border-line-control bg-surface";
-function segmentClasses(selected: boolean) {
+/**
+ * Segmented control (DESIGN 14.15, D-60): a `muted` track with 2 px padding holding the
+ * segments; the selected one is a raised thumb with a 3:1 `line-control` border, so selection
+ * is a boundary and a weight, not a tint. Shared by every segmented control in the app.
+ */
+export const segmentTrackClasses = "gap-0.5 rounded-md border border-line bg-muted p-0.5";
+
+/** `fill`: segments share the track's width equally (the theme switch in a 200 px footer). */
+export function segmentClasses(selected: boolean, { fill = false }: { fill?: boolean } = {}) {
   return cn(
-    "color-motion inline-flex h-control-sm items-center px-3 text-small whitespace-nowrap first:rounded-l-md last:rounded-r-md pointer-coarse:min-h-touch",
-    "not-first:border-line-control not-first:border-l",
+    "color-motion inline-flex min-h-6 items-center justify-center rounded-sm border text-small whitespace-nowrap pointer-coarse:min-h-touch",
+    fill ? "min-w-0 flex-1 px-2" : "px-3",
+    "focus-visible:-outline-offset-2",
     selected
-      ? "bg-accent-muted font-medium text-fg-on-accent-subtle"
-      : "text-fg-secondary hover:bg-surface-hover",
+      ? "border-line-control bg-surface-raised font-medium text-fg shadow-xs"
+      : "border-transparent text-fg-secondary hover:bg-muted-hover hover:text-fg",
   );
 }
+
+const FRAME = cn("inline-flex", segmentTrackClasses);
 
 /** Links that change the URL (e.g. the stats window); the current one has aria-current. */
 export function SegmentedLinks({

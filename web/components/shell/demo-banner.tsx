@@ -7,9 +7,10 @@ import type { BannerCopy } from "@/lib/demo-copy";
 
 /**
  * Demo banner (DESIGN 12.1, D-28, D-49): only with DEMO_MODE=true; its copy comes from what the
- * API confirms (lib/demo-copy.ts `bannerCopy`). At least 32 px high; when the
- * text wraps it grows, and `--banner-height` on the shell follows its real height so the
- * full-height panes (`h-app`) and sticky bars (`top-app`) stay below it.
+ * API confirms (lib/demo-copy.ts `bannerCopy`). A quiet dark strip in both themes (D-63); the
+ * misconfigured state keeps the attention tone, so the two never look alike. At least 32 px
+ * high; when the text wraps it grows, and `--banner-height` on the shell follows its real
+ * height so the full-height panes (`h-app`) and sticky bars (`top-app`) stay below it.
  */
 export function DemoBanner({ copy }: { copy: BannerCopy }) {
   const ref = useRef<HTMLElement>(null);
@@ -36,7 +37,7 @@ export function DemoBanner({ copy }: { copy: BannerCopy }) {
         "sticky top-0 z-(--z-topbar) flex min-h-8 items-center justify-center gap-2 border-b px-4 py-1.5 text-center text-small",
         warning
           ? "border-attention-line bg-attention-bg text-attention-fg"
-          : "border-line bg-neutral-bg text-fg-secondary",
+          : "border-banner-bg bg-banner-bg font-medium text-banner-fg",
       )}
     >
       {warning ? (

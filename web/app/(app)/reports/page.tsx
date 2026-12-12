@@ -57,7 +57,7 @@ export default async function ReportsPage() {
         </EmptyState>
       ) : (
         <>
-          <div className="hidden rounded-lg border border-line bg-surface md:block">
+          <div className="hidden rounded-lg border border-line bg-surface shadow-xs md:block">
             <DataTable
               caption="Weekly reports"
               rows={reports}
@@ -82,7 +82,7 @@ export default async function ReportsPage() {
           </div>
           <ul
             aria-label="Weekly reports"
-            className="divide-y divide-line rounded-lg border border-line bg-surface md:hidden"
+            className="divide-y divide-line rounded-lg border border-line bg-surface shadow-xs md:hidden"
           >
             {reports.map((report) => (
               <li key={report.week_start} className="space-y-1 px-4 py-3">

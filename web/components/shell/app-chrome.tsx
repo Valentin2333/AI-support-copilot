@@ -5,25 +5,32 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
+import type { Theme } from "@/lib/theme";
 import { AccountBlock, NavList, Wordmark } from "./nav";
+import { ThemeSwitch } from "./theme-switch";
 
-/** Fixed left sidebar at >= 1024 px (DESIGN 12.1). */
-export function Sidebar({ name, needsApproval }: { name: string; needsApproval: number | null }) {
+type ShellProps = { name: string; needsApproval: number | null; theme: Theme };
+
+/**
+ * Fixed left sidebar at >= 1024 px (DESIGN 12.1, D-58): part of the sage frame, so it has no
+ * right border; the inset work panel's own border and shadow separate the two.
+ */
+export function Sidebar({ name, needsApproval, theme }: ShellProps) {
   return (
-    <aside className="sticky top-app hidden h-app w-sidebar shrink-0 flex-col border-line border-r bg-canvas px-3 py-4 lg:flex">
+    <aside className="sticky top-app hidden h-app w-sidebar shrink-0 flex-col bg-sidebar px-3 py-4 lg:flex">
       <div className="px-3 pb-6">
         <Wordmark />
       </div>
       <nav aria-label="Main" className="flex-1">
         <NavList initialNeedsApproval={needsApproval} />
       </nav>
-      <AccountBlock name={name} />
+      <ShellFooter name={name} theme={theme} />
     </aside>
   );
 }
 
 /** Sticky top bar with a menu drawer below 1024 px (DESIGN 12.1). */
-export function TopBar({ name, needsApproval }: { name: string; needsApproval: number | null }) {
+export function TopBar({ name, needsApproval, theme }: ShellProps) {
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -41,14 +48,14 @@ export function TopBar({ name, needsApproval }: { name: string; needsApproval: n
   useEffect(() => setOpen(false), [pathname]);
 
   return (
-    <header className="sticky top-app z-(--z-topbar) flex h-topbar items-center gap-2 border-line border-b bg-surface px-2 lg:hidden">
+    <header className="sticky top-app z-(--z-topbar) flex h-topbar items-center gap-2 border-line border-b bg-sidebar px-2 lg:hidden">
       <button
         ref={menuButton}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="color-motion inline-flex h-control items-center gap-2 rounded-md px-2 text-body text-fg-secondary hover:bg-surface-hover pointer-coarse:min-h-touch"
+        className="color-motion inline-flex h-control items-center gap-2 rounded-md px-2 text-body text-fg-secondary hover:bg-surface-hover-canvas pointer-coarse:min-h-touch"
       >
         <List size={20} aria-hidden="true" />
         Menu
@@ -69,7 +76,7 @@ export function TopBar({ name, needsApproval }: { name: string; needsApproval: n
           if (event.target === drawer.current) setOpen(false);
         }}
         onClose={() => menuButton.current?.focus()}
-        className="drawer-motion drawer-size m-0 bg-canvas p-0 shadow-dialog open:flex open:flex-col"
+        className="drawer-motion drawer-size m-0 border-line border-r bg-sidebar p-0 text-fg shadow-dialog open:flex open:flex-col"
       >
         <div className="flex h-topbar items-center justify-between border-line border-b px-4">
           <Wordmark />
@@ -88,7 +95,7 @@ export function TopBar({ name, needsApproval }: { name: string; needsApproval: n
           <NavList initialNeedsApproval={needsApproval} onNavigate={() => setOpen(false)} />
         </nav>
         <div className="px-3 pb-4">
-          <AccountBlock name={name} />
+          <ShellFooter name={name} theme={theme} />
         </div>
       </dialog>
     </header>
@@ -104,7 +111,7 @@ function TopBarBackLink() {
   return (
     <Link
       href={`/inbox${query ? `?${query}` : ""}`}
-      className="color-motion ml-auto inline-flex h-control items-center gap-1.5 rounded-md px-2 text-body text-fg-accent hover:bg-surface-hover pointer-coarse:min-h-touch"
+      className="color-motion ml-auto inline-flex h-control items-center gap-1.5 rounded-md px-2 text-body text-fg-accent hover:bg-surface-hover-canvas pointer-coarse:min-h-touch"
     >
       <ArrowLeft size={16} aria-hidden="true" />
       Inbox
@@ -116,9 +123,22 @@ export function SkipLink({ href, children }: { href: string; children: React.Rea
   return (
     <a
       href={href}
-      className="sr-only rounded-md bg-surface px-3 py-2 font-medium text-body text-fg-accent shadow-popover focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-skiplink)"
+      className="sr-only rounded-md border border-line bg-surface-raised px-3 py-2 font-medium text-body text-fg-accent shadow-popover focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--z-skiplink)"
     >
       {children}
     </a>
+  );
+}
+
+/**
+ * The bottom of the sidebar and the drawer (DESIGN 12.1, 12.5): the theme switch, then a
+ * divider, the display name and "Sign out", kept apart from the navigation.
+ */
+function ShellFooter({ name, theme }: { name: string; theme: Theme }) {
+  return (
+    <div className="space-y-4">
+      <ThemeSwitch initial={theme} inset />
+      <AccountBlock name={name} />
+    </div>
   );
 }

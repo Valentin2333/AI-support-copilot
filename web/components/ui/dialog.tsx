@@ -85,12 +85,12 @@ export function Dialog({
         }
       }}
       className={cn(
-        "dialog-motion m-auto max-w-none overflow-hidden rounded-lg bg-surface p-0 text-fg shadow-dialog",
+        "dialog-motion m-auto max-w-none overflow-hidden rounded-xl border border-line bg-surface-raised p-0 text-fg shadow-dialog",
         "open:flex open:flex-col",
         size === "sm" ? "dialog-size-sm" : "dialog-size-md",
       )}
     >
-      <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
+      <div className="flex items-start justify-between gap-4 px-4 pt-5 pb-3 md:px-6">
         <h2 ref={titleRef} id={titleId} tabIndex={-1} className="text-title">
           {title}
         </h2>
@@ -99,7 +99,7 @@ export function Dialog({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="color-motion -mt-1 -mr-2 inline-flex size-8 items-center justify-center rounded-md text-icon hover:bg-surface-hover hover:text-fg pointer-coarse:size-touch"
+            className="color-motion -mt-1 -mr-2 inline-flex size-8 items-center justify-center rounded-md text-icon hover:bg-muted hover:text-fg pointer-coarse:size-touch"
           >
             <X size={16} aria-hidden="true" />
           </button>
@@ -107,11 +107,13 @@ export function Dialog({
       </div>
       <div
         id={bodyId}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-2 text-body text-fg-secondary"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 text-body text-fg-secondary md:px-6"
       >
         {children}
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2 px-6 pt-4 pb-5">{footer}</div>
+      <div className="flex flex-wrap items-center justify-end gap-2 border-line border-t px-4 pt-4 pb-5 md:px-6">
+        {footer}
+      </div>
     </dialog>
   );
 }

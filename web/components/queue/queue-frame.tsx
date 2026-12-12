@@ -15,6 +15,12 @@ import { QueuePane } from "./queue-pane";
  * and up both sit side by side, each its own scroll container. The frame clips at 1280 px
  * and up and each scroll container is positioned, so visually hidden (absolutely positioned)
  * text inside them can never make the page itself scroll (DESIGN 12.2).
+ *
+ * At 1024 px and up both live in one inset work panel on the sage frame (DESIGN 12.1, D-58):
+ * an 8 px frame gap on the top, right and bottom (the sidebar is the left side), a 1 px line,
+ * radius-lg and a resting shadow. Below 1280 px the panel grows with its content and the page
+ * scrolls; `overflow-clip` rounds its corners without becoming a scroll container, so the
+ * sticky decision bar still sticks to the viewport.
  */
 export function QueueFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -23,43 +29,48 @@ export function QueueFrame({ children }: { children: ReactNode }) {
   const hideQueue = onTicket && collapsed;
 
   return (
-    <div className="xl:relative xl:flex xl:h-app xl:overflow-hidden">
+    <div className="lg:flex lg:min-h-app lg:flex-col lg:pt-2 lg:pr-2 lg:pb-2 xl:relative xl:h-app">
       <SkipLink href="#ticket">Skip to ticket</SkipLink>
       <div
-        className={cn(
-          "border-line xl:block xl:w-queue xl:shrink-0 xl:border-r 2xl:w-queue-wide",
-          onTicket ? "hidden" : "block",
-          hideQueue && "xl:hidden",
-        )}
+        data-testid="work-panel"
+        className="bg-surface lg:flex-1 lg:overflow-clip lg:rounded-lg lg:border lg:border-line lg:shadow-xs xl:relative xl:flex xl:min-h-0 xl:overflow-hidden"
       >
-        <QueuePane onTicketRoute={onTicket} />
-      </div>
-      {hideQueue ? (
-        <div className="hidden shrink-0 border-line border-r bg-surface p-1 xl:block">
-          <Tooltip content="Show queue" shortcut="[" side="bottom">
-            <button
-              type="button"
-              aria-label="Show queue"
-              aria-expanded={false}
-              aria-keyshortcuts="["
-              onClick={() => setCollapsed(false)}
-              className="color-motion inline-flex size-control items-center justify-center rounded-md text-icon hover:bg-surface-hover hover:text-fg"
-            >
-              <SidebarSimple size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+        <div
+          className={cn(
+            "border-line xl:block xl:w-queue xl:shrink-0 xl:border-r 2xl:w-queue-wide",
+            onTicket ? "hidden" : "block",
+            hideQueue && "xl:hidden",
+          )}
+        >
+          <QueuePane onTicketRoute={onTicket} />
         </div>
-      ) : null}
-      <div
-        id="ticket"
-        tabIndex={-1}
-        data-detail-scroll
-        className={cn(
-          "relative min-w-0 bg-surface outline-none xl:h-app xl:flex-1 xl:overflow-y-auto",
-          onTicket ? "block" : "hidden xl:block",
-        )}
-      >
-        {children}
+        {hideQueue ? (
+          <div className="hidden shrink-0 border-line border-r bg-surface p-1 xl:block">
+            <Tooltip content="Show queue" shortcut="[" side="bottom">
+              <button
+                type="button"
+                aria-label="Show queue"
+                aria-expanded={false}
+                aria-keyshortcuts="["
+                onClick={() => setCollapsed(false)}
+                className="color-motion inline-flex size-control items-center justify-center rounded-md text-icon hover:bg-surface-hover hover:text-fg"
+              >
+                <SidebarSimple size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+        ) : null}
+        <div
+          id="ticket"
+          tabIndex={-1}
+          data-detail-scroll
+          className={cn(
+            "relative min-w-0 bg-surface outline-none xl:h-full xl:flex-1 xl:overflow-y-auto",
+            onTicket ? "block" : "hidden xl:block",
+          )}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

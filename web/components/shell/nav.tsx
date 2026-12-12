@@ -15,7 +15,11 @@ const ITEMS = [
   { href: "/test-email", label: "Test email", Icon: PaperPlaneTilt, match: ["/test-email"] },
 ] as const;
 
-/** Primary navigation (DESIGN 12.1), shared by the sidebar and the mobile drawer. */
+/**
+ * Primary navigation (DESIGN 12.1), shared by the sidebar and the mobile drawer. The current
+ * item is a raised surface on the frame with a 2 px indicator bar (D-58), so selection is
+ * never colour alone.
+ */
 export function NavList({
   initialNeedsApproval,
   onNavigate,
@@ -39,14 +43,14 @@ export function NavList({
               className={cn(
                 "color-motion flex h-row items-center gap-3 rounded-md border-l-2 px-3 text-body pointer-coarse:min-h-touch",
                 current
-                  ? "border-l-accent bg-surface-selected font-medium text-fg-on-accent-subtle"
+                  ? "border-l-indicator bg-surface-raised font-medium text-fg shadow-xs"
                   : "border-l-transparent text-fg-secondary hover:bg-surface-hover-canvas hover:text-fg",
               )}
             >
               <Icon
                 size={20}
                 aria-hidden="true"
-                className={current ? "text-accent" : "text-icon"}
+                className={current ? "text-indicator" : "text-icon"}
               />
               <span className="flex-1">{label}</span>
               {href === "/inbox" ? <InboxCount initial={initialNeedsApproval} /> : null}

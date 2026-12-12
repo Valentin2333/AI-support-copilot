@@ -3,11 +3,11 @@ import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 
 function StripSkeleton({ cells }: { cells: number }) {
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-xs">
       <div className="-mt-px -ml-px grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: cells }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-          <div key={index} className="space-y-2 border-line border-t border-l px-4 py-3">
+          <div key={index} className="space-y-2 border-line border-t border-l p-4 xl:p-5">
             <SkeletonBlock className="h-4 w-1/2" />
             <SkeletonBlock className="h-8 w-1/3" />
             <SkeletonBlock className="h-4 w-2/3" />
@@ -33,8 +33,11 @@ export default function StatsLoading() {
         </div>
         <div className="grid gap-4 xl:grid-cols-2">
           {Array.from({ length: 4 }, (_, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-            <div key={index} className="space-y-3 rounded-lg border border-line bg-surface p-4">
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+              key={index}
+              className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-xs"
+            >
               <SkeletonBlock className="h-5 w-1/3" />
               <SkeletonBlock className="h-4 w-2/3" />
               <div className="flex h-(--size-chart) items-end gap-2">
