@@ -109,7 +109,7 @@ bash deploy/make-env.sh
 `make-env.sh` asks for:
 
 - the public host name (Enter accepts `support-copilot-demo.westus2.cloudapp.azure.com`);
-- your OpenRouter API key, without showing it. Create a key just for this demo in OpenRouter and, if your account allows it, give the key its own credit limit as a second cap next to `LLM_DAILY_BUDGET_USD`. The account also needs purchased credits: a key limit is only a cap, and with a zero balance OpenRouter refuses every call that does not set a small output limit ("This request's maximum cost exceeds your available credits"), so the agent's calls fail while the preflight's tiny call still succeeds;
+- your OpenRouter API key, without showing it. Create a key just for this demo in OpenRouter and, if your account allows it, give the key its own credit limit as a second cap next to `LLM_DAILY_BUDGET_USD`. The account also needs purchased credits: a key limit is only a cap, not money (see section 6);
 - the dashboard password, without showing it, or Enter to generate a readable one. In demo mode the sign-in page shows this password to everyone, so it is an access gate that keeps bots out, not a secret.
 
 It generates `POSTGRES_PASSWORD`, `WEBHOOK_SECRET`, `OUTBOX_SECRET`, `DASHBOARD_API_TOKEN`, `TEST_FORM_SECRET` and `SESSION_SECRET` with `openssl rand -hex 32` (64 characters each, all different), writes the demo settings and `SITE_ADDRESS`, and writes `.env` with mode 600. It prints no secret and refuses to run if `.env` already exists.
@@ -153,13 +153,14 @@ chat = litellm.completion(
             },
         },
     },
-    max_tokens=20,
     api_key=key,
     timeout=30,
 )
 print("chat ok:", settings.llm_model, "->", (chat.choices[0].message.content or "").strip()[:20])
 EOF
 ```
+
+The chat call sets no output limit, like the agent's calls, so OpenRouter reserves the model's maximum output cost against your balance. With no purchased credits it fails with "This request's maximum cost exceeds your available credits"; buy credits and run it again. You pay only for what is generated, a fraction of a cent.
 
 Both lines must say `ok`, and the chat line should show a small JSON object (the model accepted the structured-output format the agent uses). If the embedding call fails, OpenRouter may not serve that embedding model for your account: pick one it lists and set `EMBEDDING_MODEL` in `.env` (any dimension works; the vector column is untyped). If the chat call fails with a model error, check that the model name in `LLM_MODEL` (default `openrouter/anthropic/claude-haiku-5.5`) exists on OpenRouter; without a key you can list the names with `curl -s https://openrouter.ai/api/v1/models | grep -o '"id":"anthropic/[^"]*"'`.
 
@@ -209,7 +210,7 @@ In a browser, at `https://support-copilot-demo.westus2.cloudapp.azure.com`:
    docker compose exec web node -e "fetch(process.env.DASHBOARD_API_URL + '/dashboard/config', {headers: {Authorization: 'Bearer ' + process.env.DASHBOARD_API_TOKEN}}).then(r => r.text()).then(console.log)"
    ```
 
-   Look for `"demo_mode":true`, `"llm_mock":false` and `llm_budget` (`daily_budget_usd` 1.0, `spent_today_usd` a few cents, `reached` false).
+   Look for `"demo_mode":true`, `"llm_mock":false` and `llm_budget` (`daily_budget_usd` 1.0, `spent_today_usd` under a cent after the seed, `reached` false).
 
 And which calls were made, with their cost (`cost_source` `provider` means OpenRouter reported it; a null cost is counted at $0.01 by the budget):
 
@@ -217,9 +218,9 @@ And which calls were made, with their cost (`cost_source` `provider` means OpenR
 docker compose exec db psql -U copilot copilot -c "SELECT purpose, model_requested, status, cost_usd, cost_source, latency_ms FROM llm_calls WHERE NOT is_mock ORDER BY created_at DESC LIMIT 20;"
 ```
 
-## 9. The first real-model run: what to expect
+## 9. Running with a real model
 
-- **Untested with a real model.** Every committed eval and classifier number in this repository is from mock mode (`evals/README.md`, README "Known limits"). The real-mode path is tested against a fake LiteLLM, not a live provider. How the real model classifies, how well retrieval works with real embeddings and how good the drafts are has not been measured.
+- **What is and is not measured.** The demo has run against a live model since 2026-12-12, and its cost per ticket was measured (about $0.0007 per seeded demo ticket). Every committed eval and classifier number is still from mock mode (`evals/README.md`, README "Known limits"): how well the real model classifies, retrieves and drafts has not been measured with an eval run.
 - **What still holds regardless.** Money-related replies (refunds, discounts) are held for a person by the deterministic policy gate in application code, not by the model's classification or confidence. Ticket text cannot change the agent's instructions or approve a refund. In demo mode nothing is emailed. Spend stops at the daily budget.
 - **Watch the first day.** Read a few drafts, check `llm_calls` for errors (`status`, `error_type`) and for unpriced calls (`cost_usd` null), and note what each ticket costs. If something looks wrong, switch the demo to mock mode (section 10) while you look into it.
 - **A real-model eval run** is a separate, deliberate step (`evals/README.md`, `--allow-real-llm`), run from a development machine, not this server.
@@ -311,8 +312,8 @@ Leave 80 and 443 open to everyone; that is the demo.
 
 ## 14. Cost
 
-- **VM:** a `B2s` in West US 2 costs roughly $30 to $35 a month pay-as-you-go, plus a few dollars for the OS disk and the static public IP. Check the Azure pricing calculator for current prices. Stopping (deallocating) the VM stops the compute charge, but not the disk and IP, and takes the demo offline.
-- **LLM:** at most about $1.00 a day by `LLM_DAILY_BUDGET_USD` (a soft cap that can go a few cents over, ADR 0009), so at most about $30 a month, and much less with little traffic. The daily demo reset with the real model spends a few cents of it. A credit limit on the OpenRouter key is a second cap.
+- **VM:** the demo runs on a `B2als_v2` (2 vCPU, 4 GiB) in West US 2, started on Azure's free trial credit. Pay-as-you-go, a VM of this class costs roughly $25 to $35 a month, plus a few dollars for the OS disk and the static public IP. Check the Azure pricing calculator for current prices. Stopping (deallocating) the VM stops the compute charge, but not the disk and IP, and takes the demo offline.
+- **LLM:** at most about $1.00 a day by `LLM_DAILY_BUDGET_USD` (a soft cap that can go a few cents over, ADR 0009), so at most about $30 a month, and much less with little traffic. The daily demo reset with the real model spends under a cent of it (measured: $0.0072 for the ten demo tickets). A credit limit on the OpenRouter key is a second cap.
 - **Everything else** (Caddy, Let's Encrypt, Docker) is free.
 
 ## 15. Teardown

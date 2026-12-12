@@ -166,7 +166,7 @@ The runner has a real-model mode that runs the same classify node against `LLM_M
 LLM_MOCK=false OPENROUTER_API_KEY=... uv run --project api python -m evals.compare_classifiers --allow-real-llm
 ```
 
-It has not been run: no API key is configured for this project and it costs money. At the eval README's estimate of about 650 input and 60 output tokens per classify call, the 104 cases come to about 68k input and 6k output tokens, roughly one US cent with Haiku 5.5 at its list prices (an estimate, not a measurement). Until it runs, nothing here describes the quality of a real model.
+It has not been run with a real model yet (it costs money, and the demo server's key is not used for evals). At the eval README's estimate of about 650 input and 60 output tokens per classify call, the 104 cases come to about 68k input and 6k output tokens, roughly one US cent with Haiku 5.5 at its list prices (an estimate, not a measurement). Until it runs, nothing here describes the quality of a real model.
 
 ## Limits
 
