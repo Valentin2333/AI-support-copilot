@@ -333,10 +333,7 @@ test.describe("browser chrome colour (D-72)", () => {
 
     // Approving refreshes the server components, which re-renders the viewport tags. React may
     // re-add its own tag beside ours (D-74), so check the colour each scheme gets, not a count.
-    await page.locator("#ticket-subject").focus();
-    await page.keyboard.press("a");
-    await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByTestId("decision-record")).toBeVisible();
+    await approveFromKeyboard(page);
     expect(errors).toEqual([]);
     const tags = await liveThemeColors(page);
     expect(effectiveColor(tags, "light")).toBe("#e9f1ee");
@@ -360,16 +357,54 @@ test("a theme changed in another tab shows here after a refresh, toolbar colour 
   await other.close();
 
   // Approving refreshes this tab's server components with the new cookie.
-  await page.locator("#ticket-subject").focus();
-  await page.keyboard.press("a");
-  await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByTestId("decision-record")).toBeVisible();
+  await approveFromKeyboard(page);
   await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
   expect(await canvas(page)).toBe(DARK_CANVAS);
   await expect
     .poll(async () => effectiveColor(await liveThemeColors(page), "light"))
     .toBe("#131917");
 });
+
+test("another tab choosing the theme this tab was served shows here after a refresh (D-76)", async ({
+  page,
+}) => {
+  const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-other-tab-back");
+  expect((await waitUntilProcessed(created.id)).status).toBe("awaiting_approval");
+  // This tab is served Light, then switches to Dark locally.
+  const url = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
+  await page
+    .context()
+    .addCookies([{ name: "sc-theme", value: "light", domain: url.hostname, path: "/" }]);
+  await openTicket(page, created.id);
+  const theme = page.getByRole("group", { name: "Theme" });
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  await theme.getByText("Dark", { exact: true }).click();
+  expect(await canvas(page)).toBe(DARK_CANVAS);
+
+  // The other tab picks Light: the value this tab's server render already had.
+  const other = await page.context().newPage();
+  await other.goto("/stats");
+  await other.getByRole("group", { name: "Theme" }).getByText("Light", { exact: true }).click();
+  await other.close();
+
+  // The refresh renders Light again; this tab must follow the cookie, not keep its local Dark.
+  await approveFromKeyboard(page);
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  expect(await themeAttribute(page)).toBe("light");
+  expect(await canvas(page)).toBe(LIGHT_CANVAS);
+  const tags = await liveThemeColors(page);
+  expect(effectiveColor(tags, "light")).toBe("#e9f1ee");
+  expect(effectiveColor(tags, "dark")).toBe("#e9f1ee");
+  expect((await themeCookie(page))?.value).toBe("light");
+});
+
+/** Approves the open ticket with the "a" shortcut; the server action refreshes the page. */
+async function approveFromKeyboard(page: Page) {
+  await page.locator("#ticket-subject").focus();
+  await page.keyboard.press("a");
+  await page.getByTestId("quick-approve-dialog").getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByTestId("decision-record")).toBeVisible();
+}
 
 /**
  * The colour a browser shows for a scheme: the first theme-color tag in tree order whose media

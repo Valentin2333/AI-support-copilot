@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import { cn } from "@/components/ui/cn";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import {
@@ -8,6 +8,7 @@ import {
   cookieTheme,
   documentThemeTarget,
   parseTheme,
+  shouldFollowServerTheme,
   showTheme,
   THEME_LABEL,
   THEMES,
@@ -29,19 +30,25 @@ function themeOnPage(): Theme {
   return parseTheme(document.documentElement.dataset.theme);
 }
 
+/** The theme whose theme-color tags a switch last wrote; null while the server's are in use. */
+let colorsWritten: Theme | null = null;
+
 function chooseTheme(theme: Theme) {
   applyTheme(theme, documentThemeTarget());
+  colorsWritten = theme;
   for (const listener of listeners) listener();
 }
 
 /**
- * The server rendered a different theme than before (another tab changed the cookie, then this
- * one refreshed): show it, theme-color tags included, and update every switch. A render that
- * disagrees with the cookie is stale (it was requested before a switch here) and is ignored.
+ * Shows a server-rendered theme another tab chose (D-76): data-theme, theme-color tags and
+ * every switch. The sidebar and drawer copies both get here after the same refresh; the second
+ * finds the theme already shown and only notifies, so the tags are not rewritten twice.
  */
 function followServerTheme(theme: Theme) {
-  if (cookieTheme(document.cookie) !== theme) return;
-  showTheme(theme, documentThemeTarget());
+  if (themeOnPage() !== theme || colorsWritten !== theme) {
+    showTheme(theme, documentThemeTarget());
+    colorsWritten = theme;
+  }
   for (const listener of listeners) listener();
 }
 
@@ -63,12 +70,16 @@ export function ThemeSwitch({
 }) {
   const theme = useSyncExternalStore(subscribe, themeOnPage, () => initial);
   const name = useId();
-  const rendered = useRef(initial);
+  // After every render, not only when `initial` changes (D-76): a refresh can bring back the
+  // same server value after a local switch, and the page must still follow the cookie. The
+  // comparison is with `theme`, the theme this render showed: React itself writes a changed
+  // server value to <html data-theme> during the commit, so the attribute alone can already
+  // agree while the radios and theme-color tags do not.
   useEffect(() => {
-    if (rendered.current === initial) return;
-    rendered.current = initial;
-    followServerTheme(initial);
-  }, [initial]);
+    if (shouldFollowServerTheme(initial, theme, cookieTheme(document.cookie))) {
+      followServerTheme(initial);
+    }
+  });
 
   return (
     <fieldset data-testid="theme-switch" className={cn("min-w-0", className)}>

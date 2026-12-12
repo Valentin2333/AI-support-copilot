@@ -137,6 +137,21 @@ export function cookieTheme(cookies: string): Theme | null {
   return null;
 }
 
+/**
+ * Whether a tab should show the theme its server render carries (D-76). The comparison is with
+ * the theme shown, not with the previous render: a tab that switched locally and then gets
+ * back its old server value from another tab must still follow it. The cookie decides: a
+ * render it disagrees with is stale (requested before a switch here, or the re-render right
+ * after one) and is ignored.
+ */
+export function shouldFollowServerTheme(
+  server: Theme,
+  shown: Theme,
+  cookie: Theme | null,
+): boolean {
+  return server !== shown && server === cookie;
+}
+
 let parkedTags: DocumentFragment | null = null;
 
 /** The browser's document as a ThemeTarget. */

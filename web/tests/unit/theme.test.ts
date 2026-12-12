@@ -4,6 +4,7 @@ import {
   cookieTheme,
   parseTheme,
   replaceThemeColorTags,
+  shouldFollowServerTheme,
   showTheme,
   THEME_COLOR,
   THEME_COOKIE,
@@ -46,6 +47,31 @@ describe("cookieTheme", () => {
     expect(cookieTheme("")).toBeNull();
     expect(cookieTheme("not-sc-theme=dark")).toBeNull();
     expect(cookieTheme("sc-theme=purple")).toBe("system");
+  });
+});
+
+// D-76: a server render is shown when it differs from the page and the cookie confirms it.
+describe("shouldFollowServerTheme", () => {
+  it("follows a render another tab confirmed through the cookie", () => {
+    expect(shouldFollowServerTheme("dark", "light", "dark")).toBe(true);
+  });
+
+  it("follows the tab's old server value after a local switch, once the cookie holds it again", () => {
+    // Served Light, switched to Dark here, another tab picked Light, then a refresh.
+    expect(shouldFollowServerTheme("light", "dark", "light")).toBe(true);
+  });
+
+  it("ignores the re-render right after a local switch (the cookie holds the new choice)", () => {
+    expect(shouldFollowServerTheme("light", "dark", "dark")).toBe(false);
+  });
+
+  it("ignores a stale render the cookie disagrees with, and a missing cookie", () => {
+    expect(shouldFollowServerTheme("system", "dark", "light")).toBe(false);
+    expect(shouldFollowServerTheme("system", "dark", null)).toBe(false);
+  });
+
+  it("does nothing when the switch already shows the server's theme", () => {
+    expect(shouldFollowServerTheme("dark", "dark", "dark")).toBe(false);
   });
 });
 
