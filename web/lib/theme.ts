@@ -137,19 +137,36 @@ export function cookieTheme(cookies: string): Theme | null {
   return null;
 }
 
+/** What a theme switch does after a render (D-76). */
+export type ServerThemeStep = "follow" | "reassert" | "none";
+
 /**
- * Whether a tab should show the theme its server render carries (D-76). The comparison is with
- * the theme shown, not with the previous render: a tab that switched locally and then gets
- * back its old server value from another tab must still follow it. The cookie decides: a
- * render it disagrees with is stale (requested before a switch here, or the re-render right
- * after one) and is ignored.
+ * Decides what a theme switch does after a render (D-76). The cookie is the source of truth.
+ *
+ * - `follow`: the server rendered a theme other than the one the radios show, and the cookie
+ *   holds it (another tab chose it). Compared with the theme shown, not the previous render, so
+ *   a tab that switched locally still follows another tab that picks its old server value.
+ * - `reassert`: the render is stale (requested before a switch here) and React has already
+ *   written its value to <html data-theme>; put back the theme the radios and the cookie hold.
+ * - `none`: anything else, including the re-render right after a local switch, and a click
+ *   that landed after the render (the cookie then holds the new choice, not the radios' one).
+ *
+ * `shown` is the theme the radios rendered; `onPage` is <html data-theme> now.
  */
-export function shouldFollowServerTheme(
-  server: Theme,
-  shown: Theme,
-  cookie: Theme | null,
-): boolean {
-  return server !== shown && server === cookie;
+export function serverThemeStep({
+  server,
+  shown,
+  onPage,
+  cookie,
+}: {
+  server: Theme;
+  shown: Theme;
+  onPage: Theme;
+  cookie: Theme | null;
+}): ServerThemeStep {
+  if (server !== shown && server === cookie) return "follow";
+  if (onPage !== shown && shown === cookie) return "reassert";
+  return "none";
 }
 
 let parkedTags: DocumentFragment | null = null;

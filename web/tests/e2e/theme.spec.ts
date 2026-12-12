@@ -1,5 +1,5 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
-import { createTestFormTicket, EMAILS, openTicket, waitUntilProcessed } from "./support";
+import { createTestFormTicket, EMAILS, openTicket, runSql, waitUntilProcessed } from "./support";
 
 /**
  * Light / System / Dark (DESIGN 12.5, D-53, D-61, D-65). The canvas colour of each theme is the
@@ -159,6 +159,8 @@ test.describe("theme switch", () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/inbox");
+    // Hydrated first: a click on the server-rendered Menu button does nothing before that.
+    await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Menu" }).click();
     const drawer = page.getByRole("dialog", { name: "Menu" });
     await drawer.getByRole("group", { name: "Theme" }).getByText("Dark", { exact: true }).click();
@@ -371,10 +373,7 @@ test("another tab choosing the theme this tab was served shows here after a refr
   const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-other-tab-back");
   expect((await waitUntilProcessed(created.id)).status).toBe("awaiting_approval");
   // This tab is served Light, then switches to Dark locally.
-  const url = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
-  await page
-    .context()
-    .addCookies([{ name: "sc-theme", value: "light", domain: url.hostname, path: "/" }]);
+  await serveTheme(page, "light");
   await openTicket(page, created.id);
   const theme = page.getByRole("group", { name: "Theme" });
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
@@ -397,6 +396,86 @@ test("another tab choosing the theme this tab was served shows here after a refr
   expect(effectiveColor(tags, "dark")).toBe("#e9f1ee");
   expect((await themeCookie(page))?.value).toBe("light");
 });
+
+test("a refresh that lands after switching back does not leave the page in the old theme (D-76)", async ({
+  page,
+}) => {
+  const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-stale-refresh");
+  await waitUntilProcessed(created.id);
+  // Test setup only: back to "received", so the ticket page refreshes itself every 2 s.
+  runSql(
+    `UPDATE tickets SET status = 'received', draft_reply = NULL, decision_action = NULL, created_at = now() WHERE id = '${created.id}' AND status = 'awaiting_approval'`,
+  );
+
+  // Hold the first refresh requested after the switch to Dark. Its server render is fetched at
+  // once with the Dark cookie and delivered only after the switch back to Light. Later
+  // refreshes stay pending, so that one stale render is the whole scenario.
+  let armed = false;
+  let held = false;
+  let captured!: () => void;
+  const capturedRefresh = new Promise<void>((resolve) => {
+    captured = resolve;
+  });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/tickets/${created.id}**`, async (route) => {
+    const request = route.request();
+    const headers = request.headers();
+    const refresh =
+      request.method() === "GET" && headers.rsc === "1" && !headers["next-router-prefetch"];
+    if (!armed || !refresh) return route.fallback();
+    if (held) return;
+    held = true;
+    const cookie = (await page.context().cookies())
+      .map(({ name, value }) => `${name}=${value}`)
+      .join("; ");
+    const response = await route.fetch({ headers: { ...headers, cookie } });
+    captured();
+    await released;
+    await route.fulfill({ response });
+  });
+
+  await serveTheme(page, "light");
+  await openTicket(page, created.id);
+  const theme = page.getByRole("group", { name: "Theme" });
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  await theme.getByText("Dark", { exact: true }).click();
+  expect(await canvas(page)).toBe(DARK_CANVAS);
+  armed = true;
+  await capturedRefresh;
+
+  await theme.getByText("Light", { exact: true }).click();
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  // Record every data-theme value from here on, to know when the stale render has landed.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { themesSeen: string[] }).themesSeen = seen;
+    new MutationObserver(() => seen.push(document.documentElement.dataset.theme ?? "")).observe(
+      document.documentElement,
+      { attributeFilter: ["data-theme"] },
+    );
+  });
+  release();
+  // React writes the stale render's data-theme="dark" to <html> itself; the switch puts back
+  // the theme its radios and the cookie hold.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { themesSeen: string[] }).themesSeen))
+    .toContain("dark");
+  await expect.poll(() => themeAttribute(page)).toBe("light");
+  expect(await canvas(page)).toBe(LIGHT_CANVAS);
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  expect(effectiveColor(await liveThemeColors(page), "dark")).toBe("#e9f1ee");
+  expect((await themeCookie(page))?.value).toBe("light");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+/** Serves this context the given theme from its next request on, as a stored cookie would. */
+async function serveTheme(page: Page, value: string) {
+  const url = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
+  await page.context().addCookies([{ name: "sc-theme", value, domain: url.hostname, path: "/" }]);
+}
 
 /** Approves the open ticket with the "a" shortcut; the server action refreshes the page. */
 async function approveFromKeyboard(page: Page) {
