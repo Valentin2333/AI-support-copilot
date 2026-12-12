@@ -503,14 +503,15 @@ async def test_an_answer_cut_off_at_the_output_cap_is_marked_invalid_and_tried_o
     first, second = sink.by_attempt()
     assert (first.status, first.error_type) == ("error", INVALID_OUTPUT_ERROR)
     assert second.status == "ok"
-    assert "classify: the answer was cut off at the output cap (400 tokens)" in caplog.text
+    expected = "classify: the answer stopped early (finish_reason 'length'; output cap 400 tokens)"
+    assert expected in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_two_answers_cut_off_at_the_output_cap_fail_with_a_clear_error(
     litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
 ) -> None:
-    with pytest.raises(LLMError, match=r"cut off at the output cap \(400 tokens\)$"):
+    with pytest.raises(LLMError, match=r"output cap 400 tokens\)$"):
         await classify(litellm, monkeypatch, [Truncated(VALID[:30]), Truncated(VALID)], FakeClock())
 
     assert sink.invalid == {row.id for row in sink.calls}

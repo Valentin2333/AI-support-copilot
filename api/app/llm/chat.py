@@ -84,6 +84,10 @@ ATTEMPT_GRACE_S = 1.0
 # - judge_reply (evals JudgeVerdict): 4 scores, each with a justification <= 300
 #   chars: ~650 at most.
 # A task without its own entry gets the default, so no call is ever uncapped.
+# The caps assume a model that answers without reasoning first (the default Haiku does).
+# A model that reasons by default spends reasoning tokens from the same cap, so switching
+# LLM_MODEL, LLM_FALLBACK_MODEL or JUDGE_MODEL to one means raising these caps too.
+# test_every_chat_task_has_its_own_cap keeps the keys in step with the callers.
 MAX_OUTPUT_TOKENS: dict[str, int] = {
     "classify": 400,
     "draft_reply": 3000,
@@ -453,7 +457,9 @@ def reject_truncated_answer(task: str, response: Any) -> None:
         return  # no finish reason to go by; parsing decides
     if finish_reason == "length":
         cap = max_output_tokens(task)
-        raise LLMError(f"{task}: the answer was cut off at the output cap ({cap} tokens)")
+        raise LLMError(
+            f"{task}: the answer stopped early (finish_reason 'length'; output cap {cap} tokens)"
+        )
 
 
 def first_message_content(task: str, response: Any) -> str:

@@ -215,7 +215,33 @@ async def test_an_answer_cut_off_at_the_output_cap_fails_and_says_so(
     monkeypatch.setattr(litellm, "acompletion", fake)
 
     with pytest.raises(
-        LLMError, match=r"^classify: the answer was cut off at the output cap \(400 tokens\)$"
+        LLMError,
+        match=(
+            r"^classify: the answer stopped early "
+            r"\(finish_reason 'length'; output cap 400 tokens\)$"
+        ),
     ):
         await classify(REAL_SETTINGS)
     assert len(fake.calls) == 2  # one more try, like any other invalid answer
+
+
+def test_every_chat_task_has_its_own_cap() -> None:
+    """Every task name passed to the chat client has an entry in MAX_OUTPUT_TOKENS.
+
+    A renamed task would otherwise fall back to the default cap silently, which is
+    below the draft's worst case.
+    """
+    import re
+    from pathlib import Path
+
+    from app.llm.chat import MAX_OUTPUT_TOKENS
+
+    repo_root = Path(__file__).resolve().parents[2]
+    callers = [repo_root / "api" / "app" / "agent" / "nodes.py", repo_root / "evals" / "judge.py"]
+    tasks = {
+        task
+        for path in callers
+        for task in re.findall(r'\btask="([a-z_]+)"', path.read_text(encoding="utf-8"))
+    }
+    assert tasks == {"classify", "draft_reply", "judge_reply"}
+    assert tasks <= MAX_OUTPUT_TOKENS.keys()
