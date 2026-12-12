@@ -571,6 +571,7 @@ Base unit 4 px (`--spacing: 0.25rem`, Tailwind's default multiplier). The dense 
 |---|---|---|
 | `h-app` | `calc(100dvh - var(--banner-height, 0px))` | Height of the app below the demo banner (split pane at >= 1280 px) |
 | `top-app` | `top: var(--banner-height, 0px)` | Sticky elements that sit below the demo banner |
+| `min-h-app` | `min-height: calc(100dvh - var(--banner-height, 0px))` | Frame of the inset work panel at 1024 to 1279 px, so the panel never ends above the frame while it grows with its content (12.1, 12.2). Added by the frontend engineer on `feat/modern-theme`: without it the "minimum height of `h-app` minus the frame gap" in 12.2 needs an arbitrary `calc` |
 | `grid-cols-hbar` | `minmax(0, 2fr) minmax(0, 3fr) auto` | Horizontal bar rows: label, bar, value (19) |
 | `grid-cols-aside` | `minmax(0, 1fr) var(--size-aside)` | Main column + aside (test email at >= 1280 px) |
 | `short:` | `@media (max-height: 30rem)` (480 px) | Decision bar stops being sticky (13) |
@@ -938,6 +939,8 @@ This is the specification of `web/app/globals.css` tokens, written as CSS for ex
 3. Opacity modifiers on a `light-dark()` token (for example `bg-surface/80`) compile to `color-mix()`, which accepts `light-dark()`; none are used today, and none should be added without a reason.
 4. With the OS in dark mode and no cookie, the first paint of `/sign-in` and `/inbox` is dark (no white flash), and native `<select>` popups and scrollbars are dark.
 
+**Verification results** (frontend engineer, `feat/modern-theme`, Tailwind 4.3.5, Next 16.5.0): (1) `border-transparent` and `border-l-transparent` compile to `#0000`; no `current` or `inherit` colour utility is used. (2) Passes, no fallback needed: `shadow-xs` compiles to `--tw-shadow: 0 1px 2px var(--tw-shadow-color, var(--elev-key))`, so the theme colour survives. (3) No opacity modifier is used. (4) Proven by Playwright with script disabled (`tests/e2e/theme.spec.ts`). Note on `light-dark()` inside `@theme` (open question 2): it works, but not natively. The build's Lightning CSS step polyfills it: every `light-dark(a, b)` becomes `var(--lightningcss-light, a) var(--lightningcss-dark, b)`, and each `color-scheme` declaration above (including the `@media (prefers-color-scheme: dark)` and `@media print` cases) also sets those two switch variables. Behaviour is identical for this design, because the theme is only ever set on `<html>`; a subtree with its own `color-scheme` would not switch its tokens. No change to the token block was needed.
+
 ### 11.2 Migration from the current `globals.css` (v1 → v2)
 
 **Primitives.** `--p-neutral-0 … --p-neutral-900` are removed. Every use was through a semantic token, so nothing else references them. `--p-petrol-*`, the light tone primitives and the light viz primitives keep their names and values. New: `--p-sage-*`, `--p-ink-*`, `--p-petrol-150/-300/-550/-950`, `--p-{green,amber,orange,red,blue}-dk-*`, `--p-red-dk-solid(-hover)`, `--p-viz-dk-1…6`, `--elev-*`.
@@ -1273,6 +1276,8 @@ Page- or section-level message: `{tone}-bg`, 1 px `{tone}-line` border, 4 px lef
 ### 14.15 Segmented control
 
 For small exclusive choices that change the page (stats window, chart/table toggle, view tabs at 768 px and up, the theme switch). v2 (D-60) supersedes v1's look (a `line-control` outline with an `accent-muted` selected fill): a **track** in `muted` with a 1 px `line` border, `radius-md`, 2 px padding, 28 to 32 px high, holding buttons (or links when they change the URL, or native radios for the theme switch). Unselected segments: transparent, `fg-secondary`, hover `muted-hover`. Selected segment (the **thumb**): `surface-raised` fill, 1 px `line-control` border (3:1 against the track in both themes, 6.3), `shadow-xs`, `radius-sm`, `fg` text at weight 500, plus `aria-pressed="true"` (buttons), `aria-current="page"` (links) or `checked` (radios). Selection is therefore shown by a 3:1 boundary, weight and the attribute, not by colour. The thumb does not slide; it changes with a 120 ms colour transition (23).
+
+**Implementation note** (frontend engineer, `feat/modern-theme`): every segment, including the theme switch's options, is at least 24 px high (`min-h-6`; 44 px on coarse pointers), so a track is 30 px (24 + 2 x 2 px padding + 2 x 1 px border). A 28 px track (12.5) would leave 22 px segments, below the 24 px minimum target of section 8 and WCAG 2.5.8; accessibility outranks the 2 px. The architect may revisit (for example a 32 px track with 26 px segments).
 
 ### 14.16 Skeleton
 
