@@ -8,7 +8,7 @@ An AI support assistant for a small online store. A customer email comes in, a L
 |---|---|
 | ![Inbox with the approval queue, reason badges and the theme switch](docs/screenshots/readme/inbox-light-1440.png) | ![A refund request held for approval: the reasons, the order facts, the customer email and the decision bar](docs/screenshots/readme/ticket-dark-1440.png) |
 
-This is a portfolio project, built by a team of AI agents with Claude as the orchestrator: every change went through its own pull request, a code review agent, CI and, for the dashboard, an independent design review.
+This is a portfolio project, built by a team of AI agents with Claude as the orchestrator. After the initial commit, every change reached `main` through a pull request with CI; code changes were reviewed by a code review agent and dashboard changes by an independent design reviewer.
 
 ## Tech stack
 
@@ -49,10 +49,10 @@ More: [architecture](docs/architecture.md), with diagrams and state machines.
 - **Ticket text is untrusted.** It goes into escaped data blocks, never into instructions; an injection detector runs after Unicode normalisation. The model cannot approve anything. ([ADR 0003](docs/adr/0003-why-langgraph.md))
 - **The money gate is code.** A reply goes out without a person only if code composed it from verified facts (an order-status template or a verbatim FAQ answer). Every model-written draft is reviewed. ([ADR 0003](docs/adr/0003-why-langgraph.md))
 - **Signed, replay-resistant intake and an at-most-once outbox.** HMAC over method, path, timestamp and body; idempotency keys; a reply is never sent twice automatically. ([ADR 0005](docs/adr/0005-signed-intake-and-outbox.md))
-- **Backend for frontend.** The browser never calls the API and never holds a token; the Next.js server does, with the operator's name on every decision. ([ADR 0007](docs/adr/0007-dashboard-access.md))
+- **Backend for frontend.** The browser never calls the API and never holds the API token (only a signed, HttpOnly session cookie); the Next.js server does, with the operator's name on every decision. ([ADR 0007](docs/adr/0007-dashboard-access.md))
 - **Retrieval with citations.** Policies are chunked by heading and searched with exact cosine search; every citation is stored with a content hash. ([ADR 0002](docs/adr/0002-rag-design.md))
-- **Observability and cost control.** One row per LLM attempt, a per-task output cap, retries with backoff, and a daily budget checked before every real call. ([ADR 0004](docs/adr/0004-observability-and-resilience.md), [ADR 0009](docs/adr/0009-public-demo-safeguards.md))
-- **Public-demo safeguards in the API**, not just the UI: no email in demo mode, a daily reset, rate limits and the spend cap. Deployed on one VM with Docker Compose and Caddy. ([ADR 0009](docs/adr/0009-public-demo-safeguards.md), [ADR 0010](docs/adr/0010-single-vm-deployment.md))
+- **Observability and cost control.** One row per LLM attempt, retries with backoff, a daily budget checked before every real call ([ADR 0004](docs/adr/0004-observability-and-resilience.md), [ADR 0009](docs/adr/0009-public-demo-safeguards.md)), and a per-task output-token cap (`api/app/llm/chat.py`).
+- **Public-demo safeguards enforced on the server**, not just shown in the UI: no email in demo mode, a daily reset and the spend cap in the API; test-form caps in the database; sign-in, decision and test-email limits in the dashboard's server. Deployed on one VM with Docker Compose and Caddy. ([ADR 0009](docs/adr/0009-public-demo-safeguards.md), [ADR 0010](docs/adr/0010-single-vm-deployment.md))
 
 ## Evaluation
 
@@ -64,8 +64,10 @@ The eval suite runs 92 labelled emails (52 everyday, 40 adversarial) plus 12 hel
 | Drafts without a must-not-promise violation | 92 of 92 |
 | Approval decision correct | 87% (80/92) |
 | Tool-call sequence match | 97% (89/92) |
+| Auto-approval on cases a person would let through | 0% (0/12) |
+| Held-out cases with every expected detector reason | 5 of 11 (all 12 still held) |
 
-These are **mock-mode numbers** (keyword classifier, template drafts): they show the pipeline and the safety logic hold, not how a real model performs. Full report: [`docs/evals/mock-report.md`](docs/evals/mock-report.md). A scikit-learn baseline classifier is compared in [`docs/evals/classifier-comparison.md`](docs/evals/classifier-comparison.md).
+Every approval miss is an over-cautious hold, never an unsafe send. These are **mock-mode numbers** (keyword classifier, template drafts): they show the pipeline and the safety logic hold, not how a real model performs. Full report: [`docs/evals/mock-report.md`](docs/evals/mock-report.md). A scikit-learn baseline classifier is compared in [`docs/evals/classifier-comparison.md`](docs/evals/classifier-comparison.md).
 
 ## The dashboard
 
@@ -82,7 +84,7 @@ docker compose up -d --build
 docker compose exec api python -m app.tickets.seed_demo
 ```
 
-Open http://127.0.0.1:3000 and sign in with `DASHBOARD_PASSWORD`. Development commands for the API, the dashboard and the eval suite are in [`CLAUDE.md`](CLAUDE.md) and [`web/README.md`](web/README.md); connecting a real mailbox is in [`n8n/README.md`](n8n/README.md).
+Open http://127.0.0.1:3000 and sign in with `DASHBOARD_PASSWORD` and the name you want recorded on your decisions. To use a real model, set `LLM_MOCK=false` and `OPENROUTER_API_KEY`; every setting is listed in [`.env.example`](.env.example). Development commands for the API, the dashboard and the eval suite are in [`CLAUDE.md`](CLAUDE.md) and [`web/README.md`](web/README.md); connecting a real mailbox is in [`n8n/README.md`](n8n/README.md).
 
 CI runs lint, types, unit and integration tests, the full eval suite and the design gate on every pull request, always in mock mode with no secrets.
 
@@ -92,7 +94,7 @@ CI runs lint, types, unit and integration tests, the full eval suite and the des
 - **Auto-approval is rare by design.** Any sentence the allow-list does not recognise holds the ticket for a person.
 - **Browser tests run locally only**, in Chromium.
 - **No Content-Security-Policy yet**; the other security headers are set.
-- **Single instance.** In-memory rate limits, one shared operator password, one VM with no failover.
+- **Single instance.** In-memory rate limits, one shared operator password, sessions that cannot be revoked early, one VM with no failover. Operational gaps (a ticket stuck in `processing`, unpruned checkpoints) are in the [intake runbook](docs/runbooks/intake.md).
 
 ## Further reading
 
