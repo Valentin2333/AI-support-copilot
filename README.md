@@ -94,7 +94,7 @@ CI runs lint, types, unit and integration tests, the full eval suite and the des
 - **Auto-approval is rare by design.** Any sentence the allow-list does not recognise holds the ticket for a person.
 - **Browser tests run locally only**, in Chromium.
 - **No Content-Security-Policy yet**; the other security headers are set.
-- **Single instance.** In-memory rate limits, one shared operator password, sessions that cannot be revoked early, one VM with no failover. Operational gaps (a ticket stuck in `processing`, unpruned checkpoints) are in the [intake runbook](docs/runbooks/intake.md).
+- **Single instance.** In-memory rate limits, one shared operator password, sessions that cannot be revoked early, one VM with no failover. A ticket stuck in `processing` after a hard kill is reset by hand ([intake runbook](docs/runbooks/intake.md)), and LangGraph checkpoints are never pruned.
 
 ## Further reading
 
