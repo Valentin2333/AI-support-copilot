@@ -6,7 +6,7 @@ Status: run on 2026-12-12; the demo is live at https://support-copilot-demo.west
 
 ## What you end up with
 
-- One Ubuntu 24.04 VM (x86_64, 2 vCPU, 4 GiB, for example Azure `B2s`) with the public name `support-copilot-demo.westus2.cloudapp.azure.com`.
+- One Ubuntu 24.04 VM (x86_64, 2 vCPU, 4 GiB, for example Azure `B2als_v2`, the size the demo uses, or `B2s`) with the public name `support-copilot-demo.westus2.cloudapp.azure.com`.
 - Docker Compose running `db`, `api`, `web` and `caddy` from this repository, with `deploy/compose.prod.yml` on top of `docker-compose.yml`. n8n does not run.
 - Caddy on ports 80 and 443 with an automatic Let's Encrypt certificate, proxying to the dashboard only. The API and the database have no published port.
 - The demo with a real model through OpenRouter: `LLM_MOCK=false`, `DEMO_MODE=true`, `DEMO_RESET_ALLOW_REAL_LLM=true`, `LLM_DAILY_BUDGET_USD=1.00`, `TRUSTED_PROXY_HOPS=1`.
@@ -16,7 +16,7 @@ Every command below runs on the VM, in your own SSH session, unless it says "fro
 ## 1. The VM in the Azure portal
 
 1. Create a resource group for the demo only (for example `support-copilot-demo-rg` in West US 2), so teardown is one deletion.
-2. Create the VM in it: image Ubuntu Server 24.04 LTS x64, size `B2s` (2 vCPU, 4 GiB), SSH public key authentication, a Standard SSD OS disk of 30 GiB or more. Under "Inbound port rules" allow SSH (22), HTTP (80) and HTTPS (443). This creates a network security group (NSG) with those rules.
+2. Create the VM in it: image Ubuntu Server 24.04 LTS x64, size `B2als_v2` (2 vCPU, 4 GiB; `B2s` works too, but was not offered in the region for a new account). If no B size is offered, set "Availability options" to "No infrastructure redundancy required" and "Security type" to "Standard". SSH public key authentication, a Standard SSD OS disk of 30 GiB or more. Under "Inbound port rules" allow SSH (22), HTTP (80) and HTTPS (443). This creates a network security group (NSG) with those rules.
 3. Give the public IP its DNS name: open the VM's public IP address resource, "Configuration", set "DNS name label" to `support-copilot-demo` and save. The full name becomes `support-copilot-demo.westus2.cloudapp.azure.com`. Check that the IP assignment is static (Standard SKU IPs are).
 4. Lock SSH to your own address (section 13) now or right after the first login.
 
