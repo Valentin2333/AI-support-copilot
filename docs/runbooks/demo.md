@@ -13,7 +13,7 @@ Use demo mode only with a database that holds demo data: the daily reset deletes
 | `DEMO_RESET_ALLOW_REAL_LLM` | `false` | With `LLM_MOCK=false`, the scheduled reset re-seeds the demo only if this is `true` (the seed then spends from the budget). Otherwise it deletes and leaves the demo empty, with a warning in the log. |
 | `LLM_DAILY_BUDGET_USD` | 1.00 | Spend limit per UTC day for real LLM calls, in every mode, not only the demo. `0` allows no real call. Mock calls cost nothing and are never refused. |
 
-Check what the API is running with (the dashboard's server does the same):
+Check what the API is running with (the dashboard's server does the same). On the deployed VM the API is not published; use the `docker compose exec web` check in the [deployment runbook](deploy.md), section 8, instead:
 
 ```
 curl -s http://127.0.0.1:8000/dashboard/config -H "Authorization: Bearer $DASHBOARD_API_TOKEN"
