@@ -1,7 +1,9 @@
 # Support Copilot: design system and screen spec
 
-**Status:** v1, written 2026-12-12 for milestone 8 (`feat/dashboard`), before any screen exists.
+**Status:** v2 ("modern theme"), 2026-12-12, branch `feat/modern-theme`. v1 was written for milestone 8 (`feat/dashboard`) before any screen existed. v2 adds light, dark and system themes, a muted sage-slate secondary colour, a new UI typeface and a softer, layered surface model (decisions D-53 to D-65). Superseded v1 text is marked in place, never silently deleted.
 **Owner:** `ui-ux-architect` (skill: UI/UX Pro Max). Changes go through the owner; conflicts are recorded in section 27 and every change in section 28.
+
+**What v2 keeps unchanged** (the things earlier decisions protect): WCAG 2.2 AA everywhere; the approval and money semantics (sections 14.6, 14.7, 15.6, 16); the meaning of every status tone (success, attention, money, danger, info, neutral); the density of an operator tool (section 8 sizes, 14 px UI text, 32 px controls); keyboard shortcuts (22.4); the demo banner's copy and rules (12.1, D-49, D-51); all copy in sections 20 and 24. Token **names** are kept wherever the role is unchanged, so components keep compiling; their **values** now depend on the theme.
 
 This file is the single source of truth for the dashboard in `web/`. Read it before building or changing any UI. If code and this file disagree, this file wins until it is changed here first. If this file is silent, ask the owner instead of inventing a one-off; the answer gets added here.
 
@@ -73,7 +75,33 @@ UI/UX Pro Max was run from `~/.claude/skills/ui-ux-pro-max/scripts/search.py` on
 | `chart` "KPI single metric" | Gauge or bullet chart against a target. | Not used: the API exposes no targets. KPIs are plain numbers with context text. |
 | `icons` "decorative icon aria hidden", "inbox mail", "warning alert" | Library guideline: **Phosphor (`@phosphor-icons/react`) primary**, Heroicons fallback; context rules for decorative, meaningful and interactive icons. Icons: `Envelope`, `Warning`, `WarningCircle`. | Phosphor as the only icon library (section 10); the context rules verbatim in spirit. |
 | `--stack nextjs` "next/font self-host fonts", "loading.tsx suspense streaming", "server components data fetching", "error boundary error.tsx", "server actions forms", "middleware auth redirect" | Use `next/font`; prefer variable fonts; `loading.tsx` and Suspense streaming; fetch in Server Components, keep components server by default; `error.tsx` with reset; Server Actions for mutations and `updateTag` for read-your-own-writes; Next 16 `proxy.ts` (not `middleware.ts`) for auth redirects. | All of it, in sections 7, 20 and 21. |
-| `--stack html-tailwind` "theme css variables @theme"; `--stack shadcn` "color tokens dark mode" | Declare semantic color namespaces in `@theme`, use generated utilities (`bg-primary`), never `bg-[var(--x)]`; define complete light and dark semantic schemes when dark mode exists; `@theme inline` for variables that point at other variables. | Section 11. Dark mode is deferred (D-6), but the token structure is ready for it. |
+| `--stack html-tailwind` "theme css variables @theme"; `--stack shadcn` "color tokens dark mode" | Declare semantic color namespaces in `@theme`, use generated utilities (`bg-primary`), never `bg-[var(--x)]`; define complete light and dark semantic schemes when dark mode exists; `@theme inline` for variables that point at other variables. | Section 11. Dark mode is deferred (D-6), but the token structure is ready for it. (v2: dark mode now exists, see 1.3.) |
+
+### 1.3 v2 searches ("modern theme", 2026-12-12)
+
+Run from the same script on Windows with `python`. Everything below was actually run; results are named whether used or not.
+
+| Command | What came back | Used | Not used, and why |
+|---|---|---|---|
+| `"B2B SaaS support operations dashboard modern muted dark mode" --design-system -p "Support Copilot" --density 7 --variance 4 --motion 3 -f markdown` | Style **Glassmorphism** (light and dark supported, a11y "conditional"); palette trust blue `#2563EB` + orange CTA on a dark slate background; type Plus Jakarta Sans; GSAP scroll reveal; anti-pattern "excessive animation". | Dial settings (variance 4 "balanced / modern", motion 3 "subtle"), the checklist (150 to 300 ms hover transitions, visible focus, reduced motion, 375/768/1024/1440). | Glassmorphism (D-1 still stands: blur hurts contrast and is banned by the brief). Blue + orange (orange is money, D-2). Plus Jakarta Sans (see D-55). GSAP (D-4). |
+| `"internal operations console data-dense productivity tool" --design-system -p "Support Copilot" --density 8 --variance 4 --motion 3 -f markdown` | Style **Flat Design** ("no gradients/shadows, simple hover, 150 to 200 ms"); palette Productivity Tool teal `#0D9488` + orange, muted `#E8F1F4`. | Teal/blue-green accent family again confirms petrol; the muted tinted neutral idea (`#E8F1F4` is a blue-green tint, the same family as the chosen sage-slate). | Pure flat (no depth at all) does not read "modern" to the owner; the depth model comes from Soft UI Evolution below. |
+| `"dark mode" --domain style` | **Dark Mode (OLED)**: deep black `#000000`/`#121212`, neon accents, "minimal glow", text 7:1+. | `color-scheme: dark`; high text contrast (our dark body text is 14.6:1). | Pure black and neon/glow (anti-pattern 1). Dark surfaces here are tinted charcoal (OKLCH L 0.21 to 0.25), not black, so elevation can be shown by lightness. |
+| `"soft modern minimal saas" --domain style` | **Minimalism & Swiss Style** (light and dark supported, a11y risk low). | Still the base style (D-1). | — |
+| `"soft ui evolution" --domain style` | **Soft UI Evolution**: "subtle depth, softer multi-layer shadows (0 2px 4px), border-radius 8 to 12 px, focus outline 2 to 3 px, 200 to 300 ms, contrast 4.5:1+", light and dark supported, a11y risk low. | The depth model of v2: radius 8/12 (D-57), soft two-layer shadows in light mode, resting `shadow-xs` on panels. | Pastel backgrounds ("improved contrast pastels"): surfaces stay neutral; colour is for signals. |
+| `"muted sage neutral calm" --domain color` | Row "**Sage neutral + calm teal**": background `#F5F5F0`, secondary stone `#78716C`, accent teal `#0891B2`, muted foreground `#475569`. | The direction of the secondary: a desaturated sage neutral with a calm blue-green accent (our petrol). | Its exact values: `#0891B2` needs black text; `#F5F5F0` is the warm paper of v1. Values were rebuilt in OKLCH (section 6.1). |
+| `"slate dusty blue professional" --domain color` | Inventory (industrial slate `#334155` + green), **B2B Service** (navy `#0F172A`, accent `#0369A1`, muted `#E8ECF1`), Real Estate (teal `#0F766E` + blue). | Confirms a tinted-slate muted surface for B2B tools. | Dusty blue as the secondary: it sits next to the info tone (blue, hue 257) and makes "In progress" badges blend into the chrome; sage-slate does not (D-54). |
+| `"productivity tool teal" --domain color` | Productivity Tool: teal `#0D9488` (black text), muted `#E8F1F4`. | Same as v1 (D-2). | — |
+| `"modern saas dashboard geometric" --domain typography`; `"technical precise modern" --domain typography` | Enterprise SaaS (Plus Jakarta Sans), Dashboard Data (Fira Code + Fira Sans), Geometric Modern (Outfit + Work Sans), Developer Mono (JetBrains Mono + IBM Plex Sans), Modern Dark Cinema (Inter). | The "Dashboard Data" principle stays: one sans for UI, one mono for evidence. | The named faces, for the reasons in D-55. |
+| `--domain google-fonts` for "Geist", "Inter Tight", "IBM Plex Sans", "Hanken Grotesk", and the dataset rows for Instrument Sans, Onest, Figtree, Schibsted Grotesk, Manrope, Albert Sans, Public Sans | Families, styles, variable axes (Instrument Sans: `wdth 75..100`, `wght 400..700`, latin + latin-ext). | Instrument Sans (D-55). | The dataset has no OpenType feature data, so tabular figures and widths were **measured** from the Google Fonts source files (D-55), not taken from the search. |
+| `"dark mode contrast" --domain ux` | Contrast readability; color contrast 4.5:1; focus appearance (AAA, 2 px perimeter, 3:1 state contrast). | Every pair in 6.3 is checked in both themes; focus ring stays 2 px. | — |
+| `"theme toggle system preference" --domain ux`; retry `"color scheme flash" --domain ux` | Gesture conflicts; color-only; color contrast. **No verified match** for a theme switch. | — | The theme switch (12.5) uses the Quick Reference rules `dark-mode-pairing`, `color-dark-mode`, `state-clarity`, `form-labels`, `keyboard-nav` and WCAG, labelled as general guidance. |
+| `"dark mode theme flash cookie" --stack nextjs`; retry `"next-themes color scheme" --stack nextjs` | **No matches** (the script says so). | — | Cookie + server-rendered attribute (12.5) is general Next.js guidance, labelled as such. |
+| `"cookies server component" --stack nextjs` | Push client components down; `'use client'` only when needed; validate Server Action input. | The theme switch is the only client part; the root layout reads the cookie on the server (12.5). | — |
+| `"dark mode variant" --stack html-tailwind` | "Support dark mode with `dark:` prefix (`dark:bg-gray-900`)". | — | Rejected for components: per-component `dark:` colours are one-off values. Tokens switch instead (D-61). |
+| `"dark mode theme" --stack shadcn` | "Override semantic OKLCH variables under `.dark` for every custom theme token; define complete `:root` and `.dark` semantic schemes; `@theme inline` mappings." | Complete semantic schemes for both themes; semantic tokens mapped in Tailwind; primitives designed in OKLCH. | The `.dark` class block: v2 uses `light-dark()` with `color-scheme` instead, so System follows the OS live with no script and no duplicated media-query block (D-61). |
+| `"segmented control radio group" --domain ux` | Auto-rotating content; cancellable state transitions. Off-topic. | — | No verified match; the theme switch uses native radios (12.5). |
+| `"dark theme chart colors" --domain chart`; retry `"accessible series colors" --domain chart` | First: gauge and candlestick (off-topic). Retry: line chart "distinct colors + distinct line styles", "never distinguish series by hue alone". | Dark viz colours keep the v1 rule: single-series by default, direct labels, table view (19). | — |
+| `"sun moon theme monitor" --domain icons` | `monitor` (Device), `pulse`. | — | The theme switch is text-only (labels "Light", "System", "Dark"); icons would be decoration (section 10). |
 
 ---
 
@@ -83,18 +111,21 @@ UI/UX Pro Max was run from `~/.claude/skills/ui-ux-pro-max/scripts/search.py` on
 
 **Personality:** precise, calm, accountable. It should feel like a well-kept ledger rather than a chat app: every AI claim points to evidence (an order, a policy chunk id, a reason code), and money never moves without a named person.
 
-**Visual idea, in four rules**
+**Visual idea, in five rules** (v2; rule 1 of v1, "Paper and ink: warm yellow-grey neutrals, structure from lines not shadows", is superseded by D-54 and D-57)
 
-1. **Paper and ink.** Warm, slightly yellow-grey neutrals (not the cool slate every Tailwind dashboard uses) and near-black ink text. Structure comes from 1 px lines and typography, not from shadows or tinted cards.
-2. **One accent, used for action and focus only.** Petrol (#136B78): primary buttons, links, focus rings, the selected row. It never decorates.
-3. **Warm colors are signals.** Amber means "a person is needed", orange means "money", red means "security risk or failure". Because the accent is cool, these signals are never confused with branding.
+1. **A sage-slate frame, white work surfaces.** The app background and the sidebar are a muted, desaturated sage-slate (`#E9F1EE` light, `#131917` dark). The things you work on (the queue, the ticket, panels, dialogs) are clean surfaces placed on that frame, with a hairline border and, in light mode, a soft shadow. The interface is never "only white", and never a wash of tinted cards either: the tint is the room, not the furniture.
+2. **One accent, used for action, selection and focus only.** Petrol (`#136B78` light; `#147684` fill and `#78CDDC` text/focus in dark): primary buttons, links, focus rings, the selection indicator. It never decorates.
+3. **Warm colors are signals.** Amber means "a person is needed", orange means "money", red means "security risk or failure". The frame is cool and almost grey and the accent is cool, so these signals are never confused with branding, in either theme.
 4. **Evidence is set in mono.** Chunk ids, order numbers, tracking numbers, model names and message ids use IBM Plex Mono. Numbers everywhere use tabular figures.
+5. **Two themes designed together.** Light and dark are one design with two value sets (D-53), checked pair by pair (6.3). Dark is a tinted charcoal, not black, and not an inversion.
 
-**Where the boldness goes:** the approval slip (section 14.6), the one place with a heavy colored rule, a plain-language list of why a person is needed, and the decision. Everything else is quiet so that this moment stands out.
+**Where the boldness goes:** the approval slip (section 14.6), the one place with a heavy colored rule and a tone-tinted header band, a plain-language list of why a person is needed, and the decision. Everything else is quiet so that this moment stands out.
 
-**Wordmark:** the text "Support Copilot" in IBM Plex Sans 600 at 15 to 16 px, color `fg`. No logo symbol, no sparkles, no robot. Favicon: a 32 px petrol square (radius 6) with "SC" in white Plex Mono 500.
+**Wordmark:** the text "Support Copilot" in the UI face (Instrument Sans, D-55) 600 at 16 px, letter-spacing -0.01em, color `fg`. No logo symbol, no sparkles, no robot. Favicon: a 32 px petrol square (radius 8) with "SC" in white Plex Mono 500; it reads on light and dark browser chrome alike.
 
-**Not this:** gradients, glows, glass, neon, purple-to-blue AI branding, sparkle icons for AI, pill-shaped everything, avatars of a "bot persona", hero illustrations, KPI card mosaics.
+**Not this:** gradients, glows, glass, neon, purple-to-blue AI branding, sparkle icons for AI, pill-shaped everything, avatars of a "bot persona", hero illustrations, KPI card mosaics, pure-black OLED dark mode, inverted-colour dark mode.
+
+**"Modern" in this product means** (D-53 to D-65): a tinted frame with floating work surfaces; soft two-layer shadows instead of heavy borders; 8 px controls and 12 px panels (never pills); a contemporary grotesk with tight display tracking; larger, calmer page titles and KPI numbers; segmented controls with a raised "thumb"; three themes that follow the operating system live; and motion that is short and purposeful. It does not mean more colour, more animation or more decoration.
 
 ---
 
@@ -176,154 +207,190 @@ not-found, error            global and per-route
 
 ## 6. Color
 
-Light mode only in v1 (D-6). All semantic tokens are CSS variables, so a dark scheme can later override them under `[data-theme="dark"]` without touching components.
+Two themes, light and dark, plus "System", which follows the operating system live (D-53). v1's "light mode only" (D-6) is superseded. Every semantic token below has a light and a dark value and is written once, as `light-dark(<light>, <dark>)` (section 11, D-61), so components never branch on the theme.
+
+**v1 values.** v1's warm "paper" neutrals (`--p-neutral-*`, `#F6F6F3` canvas and so on) are retired by D-54. Their old values are listed next to their replacements in the migration table in 11.2, and the full v1 table is in git history (`docs/DESIGN.md` at c4b526b). The petrol accent, the five tone hues (green, amber, orange, red, blue) and the six data-visualisation hues are unchanged in light mode.
 
 ### 6.1 Primitives
 
-Primitives are plain CSS variables named `--p-*`. **Components never use primitives directly**; they use the semantic tokens in 6.2. Primitives are deliberately not registered in `@theme`, so Tailwind generates no utilities for them.
+Primitives are plain CSS variables named `--p-*`. **Components never use primitives directly**; they use the semantic tokens in 6.2. Primitives are not registered in `@theme`, so Tailwind generates no utilities for them. The new neutral scales were built in OKLCH (hue 172, chroma 0.005 to 0.013) and converted to sRGB hex; the hex is normative.
 
-| Variable | Hex | Notes |
+**Sage-slate (light-theme neutrals), `--p-sage-*`.** The muted secondary colour (D-54): a desaturated grey-green that sits between sage and slate.
+
+| Variable | Hex | OKLCH (L C h) | Role in light theme |
+|---|---|---|---|
+| `--p-sage-0` | `#FFFFFF` | 1.000 0 – | surfaces, fields, raised |
+| `--p-sage-50` | `#F1F6F5` | 0.969 0.005 183 | sunken, hover on surface |
+| `--p-sage-100` | `#E9F1EE` | 0.951 0.009 172 | canvas (frame), sidebar |
+| `--p-sage-150` | `#E1EAE7` | 0.929 0.010 174 | muted fill, frame hover, skeleton, neutral tone bg |
+| `--p-sage-200` | `#D7E1DD` | 0.901 0.012 170 | lines, muted hover, chart grid, confidence track |
+| `--p-sage-300` | `#C7D2CE` | 0.854 0.013 172 | strong lines, muted pressed |
+| `--p-sage-400` | `#9BA6A2` | 0.715 0.014 172 | disabled text only |
+| `--p-sage-450` | `#79837F` | 0.600 0.013 172 | control borders (3:1) |
+| `--p-sage-500` | `#6C7672` | 0.556 0.013 170 | icons, chart axis |
+| `--p-sage-600` | `#57605D` | 0.480 0.012 174 | tertiary text |
+| `--p-sage-700` | `#414A47` | 0.400 0.013 174 | secondary text |
+| `--p-sage-800` | `#2A3230` | 0.309 0.012 179 | demo banner |
+| `--p-sage-900` | `#171D1B` | 0.224 0.010 173 | primary text, tooltip fill |
+
+**Ink (dark-theme neutrals), `--p-ink-*`.** The same hue as sage, at low lightness: a tinted charcoal, never black.
+
+| Variable | Hex | OKLCH (L C h) | Role in dark theme |
+|---|---|---|---|
+| `--p-ink-900` | `#131917` | 0.206 0.010 173 | canvas (frame), sidebar, sunken, fields |
+| `--p-ink-850` | `#181E1C` | 0.228 0.010 173 | surfaces, frame hover |
+| `--p-ink-800` | `#1D2421` | 0.252 0.012 168 | raised (dialogs, popovers, toasts), hover on surface |
+| `--p-ink-750` | `#242A28` | 0.278 0.009 174 | muted fill, skeleton, neutral tone bg |
+| `--p-ink-700` | `#2A312E` | 0.305 0.011 168 | lines, muted hover, chart grid, demo banner |
+| `--p-ink-650` | `#333A37` | 0.341 0.011 168 | muted pressed, confidence track, neutral tone line |
+| `--p-ink-600` | `#404744` | 0.390 0.010 168 | strong lines |
+| `--p-ink-500` | `#6F7572` | 0.556 0.009 165 | control borders (3:1), disabled text |
+| `--p-ink-400` | `#8E9491` | 0.661 0.008 165 | icons, chart axis, confidence medium |
+| `--p-ink-300` | `#A6ACAA` | 0.739 0.007 174 | tertiary text |
+| `--p-ink-200` | `#C2C9C7` | 0.830 0.008 177 | secondary text |
+| `--p-ink-100` | `#E9F0EE` | 0.949 0.008 177 | primary text, tooltip fill |
+
+**Petrol (accent).** Unchanged v1 steps plus four steps for dark mode.
+
+| Variable | Hex | Use |
 |---|---|---|
-| `--p-neutral-0` | `#FFFFFF` | |
-| `--p-neutral-25` | `#FAFAF8` | |
-| `--p-neutral-50` | `#F6F6F3` | |
-| `--p-neutral-100` | `#EEEEEA` | |
-| `--p-neutral-200` | `#DEDDD7` | |
-| `--p-neutral-300` | `#C9C7C0` | |
-| `--p-neutral-400` | `#A3A098` | disabled text only |
-| `--p-neutral-450` | `#8C8981` | control borders (3.49:1 on white) |
-| `--p-neutral-500` | `#7A776F` | icons |
-| `--p-neutral-600` | `#605D56` | |
-| `--p-neutral-700` | `#4A4843` | |
-| `--p-neutral-800` | `#2E2D2A` | |
-| `--p-neutral-900` | `#1C1B19` | |
-| `--p-petrol-50` | `#EEF6F7` | |
-| `--p-petrol-100` | `#D5EAEC` | |
-| `--p-petrol-200` | `#A9D3D8` | |
-| `--p-petrol-600` | `#136B78` | accent |
-| `--p-petrol-700` | `#0E5762` | |
-| `--p-petrol-800` | `#0B4650` | |
-| `--p-green-50` | `#EDF7EF` | |
-| `--p-green-200` | `#B7DFC0` | |
-| `--p-green-600` | `#23813F` | |
-| `--p-green-700` | `#1D6B34` | |
-| `--p-amber-50` | `#FDF5E3` | |
-| `--p-amber-200` | `#F0D592` | |
-| `--p-amber-700` | `#9A6407` | |
-| `--p-amber-800` | `#7A4E05` | |
-| `--p-orange-50` | `#FDF0E8` | |
-| `--p-orange-200` | `#F3C4A6` | |
-| `--p-orange-600` | `#C2521A` | |
-| `--p-orange-800` | `#8A3510` | |
-| `--p-red-50` | `#FCEDEC` | |
-| `--p-red-200` | `#F1BDB8` | |
-| `--p-red-600` | `#C0362C` | |
-| `--p-red-700` | `#A3231B` | |
-| `--p-red-800` | `#86190F` | |
-| `--p-blue-50` | `#EDF3FB` | |
-| `--p-blue-200` | `#BCD3F0` | |
-| `--p-blue-600` | `#2F62A8` | |
-| `--p-blue-700` | `#1F4F8F` | |
-| `--p-ochre-600` | `#A86A12` | data viz |
-| `--p-plum-600` | `#7B4B94` | data viz |
-| `--p-steel-600` | `#3F6BA6` | data viz |
-| `--p-olive-600` | `#5F7425` | data viz |
-| `--p-terracotta-600` | `#B04A35` | data viz |
+| `--p-petrol-50` | `#EEF6F7` | light: selected row, accent-subtle |
+| `--p-petrol-100` | `#D5EAEC` | light: accent-muted (text selection) |
+| `--p-petrol-150` | `#B2E1EA` | **new**, dark: text on accent-subtle/-muted |
+| `--p-petrol-200` | `#A9D3D8` | (reserve) |
+| `--p-petrol-300` | `#78CDDC` | **new**, dark: links, focus ring, selection indicator |
+| `--p-petrol-550` | `#147684` | **new**, dark: primary button fill |
+| `--p-petrol-600` | `#136B78` | light: accent, focus, indicator; dark: accent hover |
+| `--p-petrol-700` | `#0E5762` | light: links, accent hover; dark: accent pressed |
+| `--p-petrol-800` | `#0B4650` | light: text on accent-subtle; dark: accent-muted |
+| `--p-petrol-950` | `#113339` | **new**, dark: selected row, accent-subtle |
+
+**Tones, light** (unchanged from v1): green `50 #EDF7EF`, `200 #B7DFC0`, `600 #23813F`, `700 #1D6B34`; amber `50 #FDF5E3`, `200 #F0D592`, `700 #9A6407`, `800 #7A4E05`; orange `50 #FDF0E8`, `200 #F3C4A6`, `600 #C2521A`, `800 #8A3510`; red `50 #FCEDEC`, `200 #F1BDB8`, `600 #C0362C`, `700 #A3231B`, `800 #86190F`; blue `50 #EDF3FB`, `200 #BCD3F0`, `600 #2F62A8`, `700 #1F4F8F`.
+
+**Tones, dark** (new). Each hue keeps its v1 OKLCH hue (green 149, amber 72, orange 45, red 27, blue 257); the four roles are fixed lightness steps: `bg` L 0.285, `line` L 0.42, `icon` L 0.76, `fg` L 0.86. Named by role because they are tuned per role, not as a general scale.
+
+| Variable | green | amber | orange | red | blue |
+|---|---|---|---|---|---|
+| `--p-{hue}-dk-bg` | `#19301E` | `#38260F` | `#3D2317` | `#3E211E` | `#1B2B40` |
+| `--p-{hue}-dk-line` | `#305838` | `#65461D` | `#6D402C` | `#6E3D38` | `#344E73` |
+| `--p-{hue}-dk-icon` | `#78C687` | `#E0A454` | `#F0986F` | `#F49287` | `#7FB3FD` |
+| `--p-{hue}-dk-fg` | `#ADE0B5` | `#F2C997` | `#FEC1A6` | `#FEBFB7` | `#B5D3FE` |
+
+Plus `--p-red-dk-solid` `#B6322D` and `--p-red-dk-solid-hover` `#A12623` (danger button fill in dark; white text).
+
+**Data visualisation.** Light (unchanged): ochre `#A86A12`, plum `#7B4B94`, steel `#3F6BA6`, olive `#5F7425`, terracotta `#B04A35` (`--p-{name}-600`), series 1 is petrol-600. Dark (new, OKLCH L 0.72 at each hue): `--p-viz-dk-1` `#58B4C4` (petrol), `--p-viz-dk-2` `#D39747` (ochre), `--p-viz-dk-3` `#BC91D0` (plum), `--p-viz-dk-4` `#79A7E2` (steel), `--p-viz-dk-5` `#95B162` (olive), `--p-viz-dk-6` `#E58870` (terracotta).
 
 ### 6.2 Semantic tokens
 
-Registered in `@theme` as `--color-*`, so `bg-surface`, `text-fg-secondary`, `border-line` and so on exist. Default Tailwind colors are removed (`--color-*: initial`), so `bg-blue-500` does not compile into anything; this is how "no one-off colors" is enforced.
+Registered in `@theme` as `--color-*` (so `bg-surface`, `text-fg-secondary`, `border-line` and so on exist), each defined as `light-dark(<light>, <dark>)`. Default Tailwind colors stay removed (`--color-*: initial`), so `bg-blue-500` compiles into nothing; this is still how "no one-off colors" is enforced. **New** marks a token added in v2; **changed** marks a token whose role changed.
 
-**Surfaces**
+**Surfaces.** The frame-and-surface model (D-58): `canvas` and `sidebar` are the tinted frame; `surface` is where work happens; `surface-raised` floats above it.
 
-| Token | Value | Use |
-|---|---|---|
-| `--color-canvas` | neutral-50 `#F6F6F3` | App background, sidebar, page backgrounds for stats and reports |
-| `--color-surface` | neutral-0 `#FFFFFF` | Queue list, detail pane, panels, inputs, dialogs |
-| `--color-surface-sunken` | neutral-50 `#F6F6F3` | Customer email body, policy excerpts, code-like blocks inside a white surface |
-| `--color-surface-hover` | neutral-50 `#F6F6F3` | Row and ghost-button hover on white |
-| `--color-surface-hover-canvas` | neutral-100 `#EEEEEA` | Hover on canvas (sidebar items) |
-| `--color-surface-selected` | petrol-50 `#EEF6F7` | Selected queue row, current nav item |
-| `--color-surface-inverse` | neutral-900 `#1C1B19` | Tooltips |
-| `--color-skeleton` | neutral-100 `#EEEEEA` | Skeleton blocks |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-canvas` | sage-100 `#E9F1EE` | ink-900 `#131917` | App frame: page background, gutter around the inset panel, stats/reports/test-email/sign-in pages |
+| `--color-sidebar` **new** | sage-100 `#E9F1EE` | ink-900 `#131917` | Sidebar, mobile drawer, top bar below 1024 px. Equal to canvas today; a separate token so the two can be tuned apart without touching components |
+| `--color-surface` | `#FFFFFF` | ink-850 `#181E1C` | Inset work panel (queue and ticket), panels, cards, KPI strip, tables, decision bar, sign-in panel |
+| `--color-surface-raised` **new** | `#FFFFFF` | ink-800 `#1D2421` | Things above a surface: dialogs, drawer content, popovers, menus, toasts, the current nav item, the selected segment ("thumb") |
+| `--color-surface-sunken` | sage-50 `#F1F6F5` | ink-900 `#131917` | Inside a surface: customer email body, policy text, raw markdown and other code-like blocks, table header row |
+| `--color-field` **new** | `#FFFFFF` | ink-900 `#131917` | Input, select and textarea backgrounds (dark fields sit lower than their panel) |
+| `--color-muted` **new** | sage-150 `#E1EAE7` | ink-750 `#242A28` | The secondary colour as a fill: secondary buttons, segmented-control track, `Kbd`, neutral tags that need a fill |
+| `--color-muted-hover` **new** | sage-200 `#D7E1DD` | ink-700 `#2A312E` | Hover on `muted` fills |
+| `--color-muted-pressed` **new** | sage-300 `#C7D2CE` | ink-650 `#333A37` | Pressed `muted` fills |
+| `--color-surface-hover` | sage-50 `#F1F6F5` | ink-800 `#1D2421` | Row and ghost-button hover on a surface |
+| `--color-surface-hover-canvas` | sage-150 `#E1EAE7` | ink-850 `#181E1C` | Hover on the frame (sidebar and drawer items) |
+| `--color-surface-selected` | petrol-50 `#EEF6F7` | petrol-950 `#113339` | Selected queue row (always with the `indicator` bar) |
+| `--color-surface-inverse` | sage-900 `#171D1B` | ink-100 `#E9F0EE` | Tooltips (dark chip in light mode, light chip in dark mode) |
+| `--color-skeleton` | sage-150 `#E1EAE7` | ink-750 `#242A28` | Skeleton blocks |
+| `--color-scrim` | `rgb(23 29 27 / 0.40)` | `rgb(0 0 0 / 0.60)` | Behind dialogs and the drawer |
 
-**Text**
+**Text and icons**
 
-| Token | Value | Use |
-|---|---|---|
-| `--color-fg` | neutral-900 `#1C1B19` | Primary text, headings, values |
-| `--color-fg-secondary` | neutral-700 `#4A4843` | Labels, secondary text, table headers |
-| `--color-fg-tertiary` | neutral-600 `#605D56` | Metadata, timestamps, helper text. The lightest color allowed for text. |
-| `--color-fg-disabled` | neutral-400 `#A3A098` | Disabled control text only (exempt from contrast; always paired with the disabled attribute) |
-| `--color-fg-inverse` | neutral-0 `#FFFFFF` | Text on inverse and on accent/danger fills |
-| `--color-fg-accent` | petrol-700 `#0E5762` | Links, text buttons |
-| `--color-icon` | neutral-500 `#7A776F` | Default icon color (non-text, 3:1 minimum) |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-fg` | sage-900 `#171D1B` | ink-100 `#E9F0EE` | Primary text, headings, values |
+| `--color-fg-secondary` | sage-700 `#414A47` | ink-200 `#C2C9C7` | Labels, secondary text, table headers |
+| `--color-fg-tertiary` | sage-600 `#57605D` | ink-300 `#A6ACAA` | Metadata, timestamps, helper text, placeholders. The lightest colour allowed for text |
+| `--color-fg-disabled` | sage-400 `#9BA6A2` | ink-500 `#6F7572` | Disabled control text only (exempt; always with the disabled attribute) |
+| `--color-fg-inverse` **changed** | `#FFFFFF` | sage-900 `#171D1B` | Text on `surface-inverse` (tooltips) **only**. No longer used on accent or danger fills |
+| `--color-fg-on-accent` **new** | `#FFFFFF` | `#FFFFFF` | Text and icons on `accent` fills (primary button, favicon) |
+| `--color-fg-on-danger` **new** | `#FFFFFF` | `#FFFFFF` | Text and icons on `danger-solid` |
+| `--color-fg-accent` | petrol-700 `#0E5762` | petrol-300 `#78CDDC` | Links, text buttons |
+| `--color-fg-on-accent-subtle` | petrol-800 `#0B4650` | petrol-150 `#B2E1EA` | Text on `accent-subtle` and `accent-muted` |
+| `--color-icon` | sage-500 `#6C7672` | ink-400 `#8E9491` | Default icon colour (non-text, 3:1 minimum) |
 
-**Lines**
+**Lines and focus**
 
-| Token | Value | Use |
-|---|---|---|
-| `--color-line` | neutral-200 `#DEDDD7` | Dividers, panel and table borders (decorative, structure only) |
-| `--color-line-strong` | neutral-300 `#C9C7C0` | Table header underline, hovered panel border |
-| `--color-line-control` | neutral-450 `#8C8981` | Borders of inputs, selects, checkboxes, secondary buttons (non-text contrast 3:1 on white and canvas) |
-| `--color-focus` | petrol-600 `#136B78` | Focus outline |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-line` | sage-200 `#D7E1DD` | ink-700 `#2A312E` | Dividers, panel, card and table borders (decorative structure) |
+| `--color-line-strong` | sage-300 `#C7D2CE` | ink-600 `#404744` | Customer-email quote rule, hovered panel border, secondary-button border, `Kbd` border |
+| `--color-line-control` | sage-450 `#79837F` | ink-500 `#6F7572` | Borders of inputs, selects, checkboxes, radios and the selected segment (3:1 non-text contrast) |
+| `--color-focus` | petrol-600 `#136B78` | petrol-300 `#78CDDC` | Focus outline |
 
 **Accent**
 
-| Token | Value | Use |
-|---|---|---|
-| `--color-accent` | petrol-600 `#136B78` | Primary button fill, selected-row bar, active nav bar, chart series 1 |
-| `--color-accent-hover` | petrol-700 `#0E5762` | Primary hover |
-| `--color-accent-pressed` | petrol-800 `#0B4650` | Primary pressed |
-| `--color-accent-subtle` | petrol-50 `#EEF6F7` | Same as surface-selected |
-| `--color-accent-muted` | petrol-100 `#D5EAEC` | Selected segment in a segmented control |
-| `--color-fg-on-accent-subtle` | petrol-800 `#0B4650` | Text on accent-subtle and accent-muted |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-accent` | petrol-600 `#136B78` | petrol-550 `#147684` | Primary button fill (charts use `viz-*`, not this token) |
+| `--color-accent-hover` | petrol-700 `#0E5762` | petrol-600 `#136B78` | Primary hover |
+| `--color-accent-pressed` | petrol-800 `#0B4650` | petrol-700 `#0E5762` | Primary pressed |
+| `--color-accent-subtle` | petrol-50 `#EEF6F7` | petrol-950 `#113339` | Same as `surface-selected` |
+| `--color-accent-muted` **changed** | petrol-100 `#D5EAEC` | petrol-800 `#0B4650` | Text selection highlight (`::selection`). No longer the selected segment (D-60) |
+| `--color-indicator` **new** | petrol-600 `#136B78` | petrol-300 `#78CDDC` | The 2 px selection bar: selected queue row, current nav item. A separate token because the dark accent fill (`#147684`) is only 2.54:1 on the dark selected row; the indicator must be 3:1 against it (6.3) |
 
-**Tones.** Every tone has four roles: `-fg` (text), `-icon`, `-bg` (tint), `-line` (border of a tinted element).
+**Tones.** Every tone has four roles: `-fg` (text), `-icon`, `-bg` (tint), `-line` (border of a tinted element). Meanings are unchanged from v1.
 
-| Tone | `-fg` | `-icon` | `-bg` | `-line` | Meaning |
+| Tone | `-fg` light / dark | `-icon` light / dark | `-bg` light / dark | `-line` light / dark | Meaning |
 |---|---|---|---|---|---|
-| `success` | green-700 `#1D6B34` | green-600 `#23813F` | green-50 `#EDF7EF` | green-200 `#B7DFC0` | Reply approved or sent |
-| `attention` | amber-800 `#7A4E05` | amber-700 `#9A6407` | amber-50 `#FDF5E3` | amber-200 `#F0D592` | A person is needed; stale or changed data |
-| `money` | orange-800 `#8A3510` | orange-600 `#C2521A` | orange-50 `#FDF0E8` | orange-200 `#F3C4A6` | Money is involved |
-| `danger` | red-700 `#A3231B` | red-600 `#C0362C` | red-50 `#FCEDEC` | red-200 `#F1BDB8` | Security risk, failure, destructive action |
-| `info` | blue-700 `#1F4F8F` | blue-600 `#2F62A8` | blue-50 `#EDF3FB` | blue-200 `#BCD3F0` | In progress, neutral information |
-| `neutral` | neutral-700 `#4A4843` | neutral-500 `#7A776F` | neutral-100 `#EEEEEA` | neutral-200 `#DEDDD7` | Closed, inactive, labels |
+| `success` | `#1D6B34` / `#ADE0B5` | `#23813F` / `#78C687` | `#EDF7EF` / `#19301E` | `#B7DFC0` / `#305838` | Reply approved or sent |
+| `attention` | `#7A4E05` / `#F2C997` | `#9A6407` / `#E0A454` | `#FDF5E3` / `#38260F` | `#F0D592` / `#65461D` | A person is needed; stale or changed data |
+| `money` | `#8A3510` / `#FEC1A6` | `#C2521A` / `#F0986F` | `#FDF0E8` / `#3D2317` | `#F3C4A6` / `#6D402C` | Money is involved |
+| `danger` | `#A3231B` / `#FEBFB7` | `#C0362C` / `#F49287` | `#FCEDEC` / `#3E211E` | `#F1BDB8` / `#6E3D38` | Security risk, failure, destructive action |
+| `info` | `#1F4F8F` / `#B5D3FE` | `#2F62A8` / `#7FB3FD` | `#EDF3FB` / `#1B2B40` | `#BCD3F0` / `#344E73` | In progress, neutral information |
+| `neutral` **changed** | sage-700 `#414A47` / ink-200 `#C2C9C7` | sage-500 `#6C7672` / ink-400 `#8E9491` | sage-150 `#E1EAE7` / ink-750 `#242A28` | sage-200 `#D7E1DD` / ink-650 `#333A37` | Closed, inactive, labels |
 
-Token names: `--color-success-fg`, `--color-success-icon`, `--color-success-bg`, `--color-success-line`, and the same for `attention`, `money`, `danger`, `info`, `neutral`. Extra solids for filled buttons and rules:
+Token names: `--color-success-fg`, `--color-success-icon`, `--color-success-bg`, `--color-success-line`, and the same for `attention`, `money`, `danger`, `info`, `neutral`. Solids and rules:
 
-| Token | Value | Use |
-|---|---|---|
-| `--color-danger-solid` | red-700 `#A3231B` | Danger button fill (white text) |
-| `--color-danger-solid-hover` | red-800 `#86190F` | Danger button hover |
-| `--color-money-rule` | orange-600 `#C2521A` | 4 px left rule of the approval slip for money |
-| `--color-danger-rule` | red-600 `#C0362C` | 4 px left rule for security |
-| `--color-attention-rule` | amber-700 `#9A6407` | 4 px left rule otherwise |
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-danger-solid` | red-700 `#A3231B` | `#B6322D` | Danger button fill (`fg-on-danger` text) |
+| `--color-danger-solid-hover` | red-800 `#86190F` | `#A12623` | Danger button hover |
+| `--color-money-rule` | orange-600 `#C2521A` | orange-dk-icon `#F0986F` | 4 px left rule of the approval slip for money |
+| `--color-danger-rule` | red-600 `#C0362C` | red-dk-icon `#F49287` | 4 px left rule for security |
+| `--color-attention-rule` | amber-700 `#9A6407` | amber-dk-icon `#E0A454` | 4 px left rule otherwise |
+
+**Demo banner** (new tokens, D-63; the attention variant of 12.1 keeps using the attention tone)
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-banner-bg` | sage-800 `#2A3230` | ink-700 `#2A312E` | Demo banner strip |
+| `--color-banner-fg` | sage-50 `#F1F6F5` | ink-100 `#E9F0EE` | Demo banner text |
 
 **Confidence** (section 17)
 
-| Token | Value |
-|---|---|
-| `--color-confidence-high` | petrol-600 `#136B78` |
-| `--color-confidence-medium` | neutral-600 `#605D56` |
-| `--color-confidence-low` | amber-700 `#9A6407` |
-| `--color-confidence-track` | neutral-200 `#DEDDD7` |
-| `--color-confidence-threshold` | neutral-900 `#1C1B19` |
+| Token | Light | Dark |
+|---|---|---|
+| `--color-confidence-high` | petrol-600 `#136B78` | viz-dk-1 `#58B4C4` |
+| `--color-confidence-medium` | sage-600 `#57605D` | ink-400 `#8E9491` |
+| `--color-confidence-low` | amber-700 `#9A6407` | amber-dk-icon `#E0A454` |
+| `--color-confidence-track` | sage-200 `#D7E1DD` | ink-650 `#333A37` |
+| `--color-confidence-threshold` | sage-900 `#171D1B` | ink-100 `#E9F0EE` |
 
 **Data visualisation** (section 19)
 
-| Token | Value | Default meaning |
-|---|---|---|
-| `--color-viz-1` | petrol-600 `#136B78` | single-series default |
-| `--color-viz-2` | ochre-600 `#A86A12` | |
-| `--color-viz-3` | plum-600 `#7B4B94` | |
-| `--color-viz-4` | steel-600 `#3F6BA6` | |
-| `--color-viz-5` | olive-600 `#5F7425` | |
-| `--color-viz-6` | terracotta-600 `#B04A35` | |
-| `--color-viz-grid` | neutral-200 `#DEDDD7` | gridlines |
-| `--color-viz-axis` | neutral-500 `#7A776F` | baseline (zero line) |
+| Token | Light | Dark | Default meaning |
+|---|---|---|---|
+| `--color-viz-1` | petrol-600 `#136B78` | `#58B4C4` | single-series default |
+| `--color-viz-2` | ochre-600 `#A86A12` | `#D39747` | |
+| `--color-viz-3` | plum-600 `#7B4B94` | `#BC91D0` | |
+| `--color-viz-4` | steel-600 `#3F6BA6` | `#79A7E2` | |
+| `--color-viz-5` | olive-600 `#5F7425` | `#95B162` | |
+| `--color-viz-6` | terracotta-600 `#B04A35` | `#E58870` | |
+| `--color-viz-grid` | sage-200 `#D7E1DD` | ink-700 `#2A312E` | gridlines |
+| `--color-viz-axis` | sage-500 `#6C7672` | ink-400 `#8E9491` | baseline (zero line) |
 
-**Categories.** Categories are **text only** in lists and detail (no colored chips; a category is not a state). Colors exist only for charts that must tell categories apart:
+**Categories.** Categories are **text only** in lists and detail (D-20, unchanged). Colours exist only for charts that must tell categories apart; each `--color-cat-*` points at a viz token, so it switches with the theme:
 
 | Token | Maps to | Category |
 |---|---|---|
@@ -332,42 +399,73 @@ Token names: `--color-success-fg`, `--color-success-icon`, `--color-success-bg`,
 | `--color-cat-return` | viz-2 ochre | `return` |
 | `--color-cat-product-question` | viz-1 petrol | `product_question` |
 | `--color-cat-complaint` | viz-3 plum | `complaint` |
-| `--color-cat-other` | neutral-500 | `other` |
-| `--color-cat-unclassified` | neutral-500, hatched | `unclassified` |
+| `--color-cat-other` | `icon` | `other` |
+| `--color-cat-unclassified` | `icon`, hatched | `unclassified` |
 
 Ticket statuses, reply statuses and approval reasons map to tones; the mappings are in section 16 (one source of truth, no separate status variables).
 
-### 6.3 Contrast (checked)
+**Where the muted secondary appears** (so it is used deliberately, not everywhere): the frame (`canvas`, `sidebar`), `muted` fills (secondary buttons, segmented tracks, `Kbd`, neutral badges), `surface-sunken` blocks inside panels (customer email, policy text, table header row) and hover states. It is never used for text, for status or for the primary action.
 
-Ratios computed with the WCAG 2.x relative-luminance formula on 2026-12-12. AA needs 4.5:1 for normal text, 3:1 for large text, icons, focus indicators and control boundaries.
+### 6.3 Contrast (checked in both themes)
 
-| Pair | Ratio | Requirement |
-|---|---|---|
-| fg on surface / on canvas | 17.21 / 15.90 | text 4.5 ✔ |
-| fg-secondary on surface / canvas / neutral-100 | 9.13 / 8.44 / 7.85 | text 4.5 ✔ |
-| fg-tertiary on surface / canvas / neutral-100 / surface-selected | 6.57 / 6.07 / 5.65 / 5.99 | text 4.5 ✔ |
-| icon on surface / canvas | 4.47 / 4.13 | non-text 3 ✔ |
-| line-control on surface / canvas | 3.49 / 3.23 | non-text 3 ✔ |
-| white on accent / accent-hover | 6.17 / 8.21 | text 4.5 ✔ |
-| fg-accent (links) on surface | 8.21 | text 4.5 ✔ |
-| accent on canvas (links on canvas, if ever) | 5.70 | text 4.5 ✔ |
-| focus outline on surface / canvas / neutral-100 | 6.17 / 5.70 / 5.31 | non-text 3 ✔ |
-| fg-on-accent-subtle on accent-subtle / accent-muted | 9.55 / 8.38 | text 4.5 ✔ |
-| success fg on success bg; icon | 5.98; 4.47 | ✔ |
-| attention fg on attention bg; icon | 6.63; 4.61 | ✔ |
-| money fg on money bg; icon on bg; rule on surface | 7.24; 4.16; 4.65 | ✔ |
-| danger fg on danger bg; icon on bg; fg on surface | 6.56; 4.85; 7.46 | ✔ |
-| white on danger-solid | 7.46 | ✔ |
-| info fg on info bg | 7.31 | ✔ |
-| neutral fg on neutral bg | 7.85 | ✔ |
-| confidence high / medium / low fill on track | 4.54 / 4.83 / 3.67 | non-text 3 ✔ |
-| threshold tick on track | 12.65 | ✔ |
-| viz-1 to viz-6 on surface | 6.17, 4.43, 6.41, 5.43, 5.24, 5.42 | non-text 3 ✔ |
-| white on surface-inverse (tooltip) | 17.21 | ✔ |
-| line (`#DEDDD7`) on surface | 1.36 | decorative only: never the only boundary of a control |
-| fg-disabled on surface | 2.61 | exempt (disabled); never used for meaningful text |
+Ratios computed on 2026-12-12 with the WCAG 2.x relative-luminance formula from the hex values above (a script in the architect's scratchpad, not committed; any reviewer can recompute with any WCAG checker). AA needs 4.5:1 for normal text, 3:1 for large text, icons, focus indicators, control boundaries and state indicators. Every pair passes in both themes; the lowest values are called out.
 
-Any new pair must be checked and added here before it ships.
+**Text**
+
+| Pair | Light | Dark | Need |
+|---|---|---|---|
+| fg on surface / canvas / raised / muted / field | 17.10 / 14.89 / 17.10 / 13.95 / 17.10 | 14.63 / 15.40 / 13.69 / 12.64 / 15.40 | 4.5 ✔ |
+| fg on surface-selected | 15.60 | 11.67 | 4.5 ✔ |
+| fg-secondary on surface / canvas / sunken / muted / frame hover | 9.15 / 7.96 / 8.38 / 7.46 / 7.46 | 10.05 / 10.58 / 10.58 / 8.68 / 10.05 | 4.5 ✔ |
+| fg-tertiary on surface / canvas / raised / sunken | 6.49 / 5.65 / 6.49 / 5.95 | 7.33 / 7.72 / 6.86 / 7.72 | 4.5 ✔ |
+| fg-tertiary on muted / frame hover / surface-selected (lowest text pairs) | 5.29 / 5.29 / 5.92 | 6.34 / 7.33 / 5.85 | 4.5 ✔ |
+| fg-accent (links) on surface / canvas / raised / sunken / selected / muted | 8.21 / 7.15 / 8.21 / 7.52 / 7.49 / 6.69 | 9.32 / 9.81 / 8.72 / 9.81 / 7.43 / 8.05 | 4.5 ✔ |
+| fg-on-accent on accent / accent-hover / accent-pressed | 6.17 / 8.21 / 10.47 | 5.31 / 6.17 / 8.21 | 4.5 ✔ |
+| fg-on-danger on danger-solid / hover | 7.46 / 9.72 | 6.03 / 7.45 | 4.5 ✔ |
+| fg-on-accent-subtle on accent-subtle / accent-muted | 9.55 / 8.38 | 9.54 / 7.40 | 4.5 ✔ |
+| fg on accent-muted (`::selection`) | 13.69 | 9.05 | 4.5 ✔ |
+| fg-inverse on surface-inverse (tooltip) | 17.10 | 14.79 | 4.5 ✔ |
+| banner-fg on banner-bg | 12.05 | 11.52 | 4.5 ✔ |
+| success fg on bg / on surface | 5.98 / 6.55 | 9.51 / 11.36 | 4.5 ✔ |
+| attention fg on bg / on surface / on canvas | 6.63 / 7.19 / 6.26 | 9.35 / 10.94 / 11.51 | 4.5 ✔ |
+| money fg on bg (slip band) / on surface | 7.24 / 8.09 | 9.23 / 10.79 | 4.5 ✔ |
+| danger fg on bg / on surface / on canvas | 6.56 / 7.46 / 6.50 | 9.26 / 10.75 / 11.32 | 4.5 ✔ |
+| info fg on bg | 7.31 | 9.35 | 4.5 ✔ |
+| neutral fg on bg | 7.46 | 8.68 | 4.5 ✔ |
+| fg on tone bg (slip header band: danger / money / attention) | 15.04 / 15.31 / 15.75 | 12.60 / 12.52 / 12.51 | 4.5 ✔ |
+| fg-secondary on tone bg (danger / money / attention) | 8.04 / 8.19 / 8.43 | 8.66 / 8.60 / 8.59 | 4.5 ✔ |
+
+**Non-text (icons, control boundaries, focus, indicators, data)**
+
+| Pair | Light | Dark | Need |
+|---|---|---|---|
+| icon on surface / canvas / raised | 4.70 / 4.09 / 4.70 | 5.47 / 5.76 / 5.12 | 3 ✔ |
+| icon on muted / frame hover (lowest) | 3.83 / 3.83 | 4.73 / 5.47 | 3 ✔ |
+| line-control on surface / field / raised | 3.91 / 3.91 / 3.91 | 3.60 / 3.79 / 3.36 | 3 ✔ |
+| line-control on canvas / muted (lowest: selected segment on its track) | 3.41 / 3.19 | 3.79 / 3.11 | 3 ✔ |
+| focus on surface / canvas / raised / muted / selected | 6.17 / 5.37 / 6.17 / 5.03 / 5.63 | 9.32 / 9.81 / 8.72 / 8.05 / 7.43 | 3 ✔ |
+| indicator on surface-selected / on raised (nav item) | 5.63 / 6.17 | 7.43 / 8.72 | 3 ✔ |
+| tone icon on tone bg (success / attention / money / danger / info / neutral) | 4.47 / 4.61 / 4.16 / 4.85 / 5.48 / 3.83 | 6.90 / 6.62 / 6.50 / 6.46 / 6.66 / 4.73 | 3 ✔ |
+| slip rules on surface (money / danger / attention) | 4.65 / 5.52 / 5.00 | 7.59 / 7.50 / 7.74 | 3 ✔ |
+| error border (danger-icon) on field | 5.52 | 7.89 | 3 ✔ |
+| confidence high / medium / low fill on track | 4.62 / 4.85 / 3.74 | 4.85 / 3.77 / 5.33 | 3 ✔ |
+| threshold tick on track | 12.79 | 10.08 | 3 ✔ |
+| viz-1 to viz-6 on surface | 6.17, 4.43, 6.41, 5.43, 5.24, 5.42 | 7.04, 6.68, 6.52, 6.80, 7.04, 6.52 | 3 ✔ |
+| viz-axis on surface | 4.70 | 5.47 | 3 ✔ |
+
+**Decorative or exempt (never the only signal)**
+
+| Pair | Light | Dark | Note |
+|---|---|---|---|
+| line on surface | 1.34 | 1.27 | structure only; never the only boundary of a control |
+| line-strong on surface | 1.55 | 1.77 | structure only |
+| muted fill vs surface | 1.23 | 1.16 | secondary buttons are identified by their text label (D-59); not a state indicator |
+| surface-selected vs surface | 1.10 | 1.25 | selection is carried by the `indicator` bar and `aria-current`, not the tint |
+| accent fill vs surface | 6.17 | 3.19 | primary buttons are identified by their label; reported for information |
+| viz-grid on surface | 1.34 | 1.27 | gridlines are deliberately faint (skill `gridline-subtle`) |
+| fg-disabled on surface | 2.51 | 3.60 | exempt (disabled); never used for meaningful text |
+
+Any new pair must be checked in **both** themes and added here before it ships.
 
 ---
 
@@ -375,32 +473,40 @@ Any new pair must be checked and added here before it ships.
 
 ### 7.1 Families
 
-- **IBM Plex Sans** (UI and reading text). Weights 400, 500, 600. No 700, no italic in v1 (emphasis is weight 500 or 600).
-- **IBM Plex Mono** (evidence: chunk ids, order numbers, tracking numbers, message ids, model names, keyboard keys, raw markdown). Weights 400, 500.
+v2 (D-55): the UI face changes from IBM Plex Sans to **Instrument Sans**; the evidence face stays IBM Plex Mono. v1's "IBM Plex Sans (UI and reading text)" is superseded.
 
-Both are free (SIL Open Font License) and self-hosted through `next/font/google` (`IBM_Plex_Sans`, `IBM_Plex_Mono`) with `subsets: ['latin', 'latin-ext']`, `display: 'swap'`, exposed as CSS variables `--font-plex-sans` and `--font-plex-mono`. Per the Next.js stack search: no `<link>` to Google Fonts; if `next/font` serves the family as a variable font, load the single variable file instead of separate weights. Preload only Plex Sans (Plex Mono is not above the fold on most screens).
+- **Instrument Sans** (UI and reading text). Variable font, axes `wght` 400 to 700 and `wdth` 75 to 100; we use `wdth` 100 only and weights 400, 500, 600. No 700, no italic (emphasis is weight 500 or 600). A contemporary grotesk (2023) with crisp, slightly condensed forms: modern without being the default face of every AI dashboard (Inter, Plus Jakarta Sans) or another product's signature (Geist, Söhne).
+- **IBM Plex Mono** (evidence: chunk ids, order numbers, tracking numbers, message ids, model names, keyboard keys, raw markdown). Weights 400, 500. Unchanged.
+
+Both are free (SIL Open Font License) and self-hosted through `next/font/google` (`Instrument_Sans`, `IBM_Plex_Mono`) with `subsets: ['latin', 'latin-ext']`, `display: 'swap'`, exposed as CSS variables `--font-instrument` and `--font-plex-mono`. No `<link>` to Google Fonts and no CDN. Load Instrument Sans as the single variable file (no `weight` list) and preload it; Plex Mono is not preloaded (not above the fold on most screens).
+
+**Measured, not assumed** (from the Google Fonts source files, 2026-12-12): Instrument Sans has a `tnum` (tabular figures) feature, but its **default figures are proportional** (Plex's default figures were tabular). Hence the global rule in 7.3. Set at 14 px, the sample string "Daily AI budget used up until 00:00 UTC. Needs approval Refund policy" is 456 px in Instrument Sans and 446 px in Plex Sans (+2.3%); x-height 0.51 em (Plex 0.52 em), so 14 px UI text reads the same size.
+
+**Scripts.** Instrument Sans covers Latin and Latin Extended only. Cyrillic or Greek in a customer email falls back to the system UI face through the fallback stack (Plex Sans covered both). Homoglyph text ("Mixed alphabets", 16.3) is still flagged by the API reason, which the slip names; the fallback does not hide it.
 
 Fallback stacks: `ui-sans-serif, system-ui, sans-serif` and `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`.
 
 ### 7.2 Type scale
 
-Role-based names. Tailwind defaults are removed (`--text-*: initial`), so only these exist.
+Role-based names. Tailwind defaults are removed (`--text-*: initial`), so only these exist. v2 (D-56) enlarges the three display roles and tightens their tracking; body sizes, and so the density of the tool, are unchanged.
 
-| Token | Size / line height | Weight | Tracking | Use |
-|---|---|---|---|---|
-| `--text-caption` | 12 / 16 px | 400 or 500 | 0 | Table headers, badges, chart ticks, timestamps in dense rows. Never for sentences. |
-| `--text-small` | 13 / 18 px | 400 | 0 | Secondary row text, helper text, citation meta |
-| `--text-body` | 14 / 20 px | 400 | 0 | Default UI text, buttons, inputs (pointer: fine), table cells |
-| `--text-prose` | 16 / 26 px | 400 | 0 | Customer email, draft and final reply, policy text, report prose; all inputs below 768 px (prevents iOS zoom) |
-| `--text-heading` | 16 / 24 px | 600 | 0 | Section headings (h2), panel titles, h3 outside panels |
-| `--text-title` | 18 / 26 px | 600 | -0.005em | Ticket subject (h1 on the ticket), dialog titles |
-| `--text-page` | 20 / 28 px | 600 | -0.01em | Page titles (h1) |
-| `--text-metric` | 24 / 32 px | 500 | -0.01em | KPI values |
+| Token | Size / line height | Weight | Tracking | Use | v1 |
+|---|---|---|---|---|---|
+| `--text-caption` | 12 / 16 px | 400 or 500 | 0 | Table headers, badges, chart ticks, timestamps in dense rows. Never for sentences. | same |
+| `--text-small` | 13 / 18 px | 400 | 0 | Secondary row text, helper text, citation meta | same |
+| `--text-body` | 14 / 20 px | 400 | 0 | Default UI text, buttons, inputs (pointer: fine), table cells | same |
+| `--text-prose` | 16 / 26 px | 400 | 0 | Customer email, draft and final reply, policy text, report prose; all inputs below 768 px (prevents iOS zoom) | same |
+| `--text-heading` | 16 / 24 px | 600 | -0.005em | Section headings (h2), panel titles, h3 outside panels | tracking was 0 |
+| `--text-title` | 20 / 28 px | 600 | -0.01em | Ticket subject (h1 on the ticket), dialog titles | 18 / 26, -0.005em |
+| `--text-page` | 24 / 32 px | 600 | -0.015em | Page titles (h1) | 20 / 28, -0.01em |
+| `--text-metric` | 28 / 36 px | 600 | -0.02em | KPI values | 24 / 32, weight 500 |
+
+Below 768 px `--text-page` stays 24 px; the ticket subject (`text-title`) stays 20 px and wraps (never truncates).
 
 ### 7.3 Rules
 
 - **Sub-headings (h3) inside a section or panel** (for example "Line items", "Shipments", "Refunds" in the Order section) use `text-body` at weight 600 (14 / 20 px), never anything smaller than body text (D-36). No new size is added. This applies to sub-headings within a panel's content only; a panel's own title (for example a chart panel's title, even when it is an h3 under a page h2) stays `text-heading` (D-42).
-- **Tabular figures** (`font-variant-numeric: tabular-nums`) on every number in tables, KPIs, money, confidence, times and counts.
+- **Tabular figures** (`font-variant-numeric: tabular-nums`) on every number in tables, KPIs, money, confidence, times and counts. v2 (D-55): because Instrument Sans defaults to proportional figures, `body` sets `tabular-nums` globally, and only running prose switches back to `proportional-nums` (the `.plain-text` blocks: customer email, draft, final reply, policy text, report prose). The `.tabular` utility stays for clarity but is no longer the only safeguard.
 - Numbers in tables are right-aligned; text is left-aligned.
 - Line length: reading blocks (email, draft, policy text) max `--container-reading` (42rem, about 70 to 75 characters at 16 px).
 - Headings use `text-wrap: balance`; prose uses `text-wrap: pretty` where supported.
@@ -429,6 +535,8 @@ Base unit 4 px (`--spacing: 0.25rem`, Tailwind's default multiplier). The dense 
 | Panel padding | 16 px (24 px at >= 1280 for reading panels) |
 | Between sections in a pane | 24 px; 32 px between major page sections |
 | Page gutter | 16 px (< 768), 24 px (768 to 1279), 32 px (>= 1280) |
+| Frame gap around the inset work panel (v2, D-58) | 8 px on the top, right and bottom at >= 1024 px (the sidebar is the left side of the frame); 0 below 1024 px |
+| Card and KPI cell padding (v2) | 16 px; 20 px for KPI cells at >= 1280 px |
 
 **Named layout sizes** (registered in `@theme` so they become `w-sidebar`, `h-topbar` and so on):
 
@@ -489,37 +597,42 @@ New sizes, utilities or variants follow the same path: add them here first, then
 
 ### 9.1 Borders
 
-- 1 px `line` for panels, tables, dividers and the sidebar edge.
-- 1 px `line-control` for inputs, selects, checkboxes and secondary buttons.
+- 1 px `line` for panels, cards, tables and dividers. v2 (D-58): the sidebar has **no** right border; it is part of the frame, and the inset work panel's own border and shadow separate it.
+- 1 px `line-control` for inputs, selects, checkboxes, radios and the selected segment of a segmented control (3:1). v2 (D-59): secondary buttons use 1 px `line-strong` on a `muted` fill instead (v1's `line-control` on secondary buttons is superseded).
 - 4 px left rule (risk tone) only on the approval slip and on page-level error/notice banners.
-- 2 px left bar (accent) on the selected queue row and the current nav item, in addition to the selected background, so selection is not color-only. Implement it as a real `border-left` (unselected items carry a 2 px transparent left border so nothing shifts), not a box-shadow or pseudo-element background: borders survive Windows forced-colors mode, shadows and backgrounds do not.
+- 2 px left bar in `indicator` (v1 said "accent"; D-62) on the selected queue row and the current nav item, in addition to the selected background, so selection is not color-only. Implement it as a real `border-left` (unselected items carry a 2 px transparent left border so nothing shifts), not a box-shadow or pseudo-element background: borders survive Windows forced-colors mode, shadows and backgrounds do not.
+- Dark theme: every floating element (dialog, drawer, popover, menu, toast, tooltip excepted) has a 1 px `line` border, because shadows are weak on dark backgrounds; light theme keeps the same border (one rule for both).
 
 ### 9.2 Radius
 
-Tailwind defaults removed (`--radius-*: initial`).
+Tailwind defaults removed (`--radius-*: initial`). v2 (D-57) raises `md` and `lg` and adds `xl`; names are unchanged, so existing `rounded-md` / `rounded-lg` classes pick up the new values.
 
-| Token | Value | Use |
-|---|---|---|
-| `--radius-xs` | 2px | Chart bars (top corners), keyboard keys |
-| `--radius-sm` | 4px | Badges, tags, checkboxes, tooltips |
-| `--radius-md` | 6px | Buttons, inputs, selects, segmented controls |
-| `--radius-lg` | 8px | Panels, dialogs, popovers, toasts, the approval slip |
-| `--radius-full` | 9999px | Status dots and the confidence meter ends only |
+| Token | Value | Use | v1 |
+|---|---|---|---|
+| `--radius-xs` | 2px | Chart bars (top corners) | same (v1 also used it for keys) |
+| `--radius-sm` | 4px | Badges, tags, checkboxes, tooltips, `Kbd`, the selected segment inside a track | same |
+| `--radius-md` | 8px | Buttons, inputs, selects, segmented-control tracks, nav items, queue-row focus ring, the money facts band | 6px |
+| `--radius-lg` | 12px | Panels, cards, KPI strip, the inset work panel, popovers, toasts, the approval slip, tables in a bordered container | 8px |
+| `--radius-xl` **new** | 16px | Dialogs, the sign-in panel | — |
+| `--radius-full` | 9999px | Status dots and the confidence meter ends only | same |
 
-No pills: badges and buttons are never fully rounded.
+No pills: badges, buttons, inputs and segmented controls are never fully rounded. Nested corners stay concentric where it is cheap (a 4 px segment inside an 8 px track with 2 px padding is the accepted approximation).
 
 ### 9.3 Elevation
 
-The interface is flat. Structure comes from borders. Shadows exist only for things that float above content. Tailwind default shadows removed (`--shadow-*: initial`).
+v2 (D-57) supersedes v1's "the interface is flat; shadows only for floating things". Structure still comes first from borders and the frame; light mode adds a soft resting shadow to work surfaces so they read as objects on the frame ("Soft UI Evolution" depth, section 1.3). Dark mode shows elevation mainly by **lightness** (`canvas` < `surface` < `surface-raised`) plus the 1 px border; its shadows are darker and serve only to separate floating layers. Tailwind default shadows removed (`--shadow-*: initial`).
 
-| Level | Token | Value | Use |
-|---|---|---|---|
-| 0 | none | border only | Everything in the page flow |
-| 1 | none | 1 px border on the edge that touches scrolling content | Sticky table headers, sticky decision bar, sticky top bar |
-| 2 | `--shadow-popover` | `0 1px 2px rgb(28 27 25 / 0.06), 0 4px 12px rgb(28 27 25 / 0.10)` | Menus, popovers, tooltips, toasts |
-| 3 | `--shadow-dialog` | `0 2px 4px rgb(28 27 25 / 0.06), 0 16px 40px rgb(28 27 25 / 0.18)` | Dialogs, the mobile nav drawer |
+Shadow geometry is the same in both themes; only the colours are theme variables (section 11), so one token works in both:
 
-Scrim behind dialogs and the drawer: `--color-scrim: rgb(28 27 25 / 0.40)`. No backdrop blur.
+| Level | Token | Light value | Dark value | Use |
+|---|---|---|---|---|
+| 0 | none | border only | border only | Everything inside a surface: sections, rows, table cells, the evidence rail |
+| 1 | `--shadow-xs` **new** | `0 1px 2px rgb(23 29 27 / 0.06)` | `0 1px 2px rgb(0 0 0 / 0.40)` | Resting work surfaces on the frame: the inset panel, cards, KPI strip, chart panels, the approval slip, the sign-in panel; the current nav item; the selected segment |
+| 1b | none | 1 px border on the edge that touches scrolling content | same | Sticky table headers, sticky decision bar, sticky top bar |
+| 2 | `--shadow-popover` | `0 1px 2px rgb(23 29 27 / 0.06), 0 6px 16px rgb(23 29 27 / 0.10)` | `0 1px 2px rgb(0 0 0 / 0.40), 0 6px 16px rgb(0 0 0 / 0.45)` | Menus, popovers, tooltips, toasts |
+| 3 | `--shadow-dialog` | `0 2px 4px rgb(23 29 27 / 0.06), 0 20px 48px rgb(23 29 27 / 0.18)` | `0 2px 4px rgb(0 0 0 / 0.45), 0 20px 48px rgb(0 0 0 / 0.60)` | Dialogs, the mobile nav drawer |
+
+Rules: no coloured or glowing shadows; no inner shadows; hover never adds elevation to rows or cards (rows change background only); shadows never carry meaning on their own (forced-colors mode drops them). Scrim behind dialogs and the drawer: `--color-scrim` (6.2). No backdrop blur in either theme.
 
 ### 9.4 Z-index
 
@@ -600,40 +713,80 @@ If an icon name above does not exist in the installed Phosphor version, pick the
 
 ## 11. Tailwind 4 token block (reference)
 
-This is the specification of `web/app/globals.css` tokens, written as CSS for exactness. The frontend engineer transcribes it; values must match this file. Verify after transcription that `transparent`, `current` and `inherit` still work after `--color-*: initial` (they should; they are not theme colors).
+This is the specification of `web/app/globals.css` tokens, written as CSS for exactness. The frontend engineer transcribes it; values must match this file. v2 (D-61) replaces v1's block: semantic colours are now `light-dark()` pairs, the theme is chosen by `color-scheme` on `<html>`, and primitives are the sage, ink and extended petrol scales of 6.1. Non-colour tokens that v2 does not mention (layers, sizes, spacing, containers, breakpoints, easing, durations, custom variants and utilities of section 8) are unchanged and stay exactly as in the current `globals.css`.
+
+### 11.1 How theming works
+
+1. The server renders `<html data-theme="light|dark|system">` from the `sc-theme` cookie (12.5). Missing or invalid cookie: `system`.
+2. CSS maps the attribute to `color-scheme`: `light`, `dark`, or `light dark` for system. With `light dark` the browser follows `prefers-color-scheme`, live, with no script.
+3. Every semantic colour is `light-dark(<light>, <dark>)`. The browser resolves it against the element's used colour scheme, so the right value is there on the first paint (no flash) and native controls (scrollbars, select popups, date pickers, autofill) follow too.
+4. Components use only the semantic utilities (`bg-surface`, `text-fg`, `border-line-control` …). They never use `dark:` for colours and never read the theme in JavaScript. The `dark:` variant below exists only for the rare non-colour exception (for example swapping a raster image), and each use needs a line in this file first.
+
+`light-dark()` is Baseline since May 2024 (Chrome 123, Safari 17.5, Firefox 120). Older browsers are not supported by this dashboard (an internal operator tool); this is recorded in D-61.
 
 ```css
 @import "tailwindcss";
 
-:root {
-  color-scheme: light;
+/* ---- theme selection (12.5) ------------------------------------------------------- */
+:root { color-scheme: light dark; }                  /* "system", and the default */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+@media print { :root, :root[data-theme] { color-scheme: light; } }
 
+/* The rare non-colour exception only (11.1 rule 4); never for colours. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="system"], [data-theme="system"] *) { @slot; }
+  }
+}
+
+/* No colour transitions while the user switches theme (12.5, D-61). */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after { transition: none !important; }
+
+:root {
   /* primitives: never referenced from components */
-  --p-neutral-0: #FFFFFF;   --p-neutral-25: #FAFAF8;  --p-neutral-50: #F6F6F3;
-  --p-neutral-100: #EEEEEA; --p-neutral-200: #DEDDD7; --p-neutral-300: #C9C7C0;
-  --p-neutral-400: #A3A098; --p-neutral-450: #8C8981; --p-neutral-500: #7A776F;
-  --p-neutral-600: #605D56; --p-neutral-700: #4A4843; --p-neutral-800: #2E2D2A;
-  --p-neutral-900: #1C1B19;
-  --p-petrol-50: #EEF6F7; --p-petrol-100: #D5EAEC; --p-petrol-200: #A9D3D8;
-  --p-petrol-600: #136B78; --p-petrol-700: #0E5762; --p-petrol-800: #0B4650;
+  /* sage-slate, light neutrals */
+  --p-sage-0: #FFFFFF;   --p-sage-50: #F1F6F5;  --p-sage-100: #E9F1EE; --p-sage-150: #E1EAE7;
+  --p-sage-200: #D7E1DD; --p-sage-300: #C7D2CE; --p-sage-400: #9BA6A2; --p-sage-450: #79837F;
+  --p-sage-500: #6C7672; --p-sage-600: #57605D; --p-sage-700: #414A47; --p-sage-800: #2A3230;
+  --p-sage-900: #171D1B;
+  /* ink, dark neutrals */
+  --p-ink-900: #131917; --p-ink-850: #181E1C; --p-ink-800: #1D2421; --p-ink-750: #242A28;
+  --p-ink-700: #2A312E; --p-ink-650: #333A37; --p-ink-600: #404744; --p-ink-500: #6F7572;
+  --p-ink-400: #8E9491; --p-ink-300: #A6ACAA; --p-ink-200: #C2C9C7; --p-ink-100: #E9F0EE;
+  /* petrol */
+  --p-petrol-50: #EEF6F7;  --p-petrol-100: #D5EAEC; --p-petrol-150: #B2E1EA; --p-petrol-200: #A9D3D8;
+  --p-petrol-300: #78CDDC; --p-petrol-550: #147684; --p-petrol-600: #136B78; --p-petrol-700: #0E5762;
+  --p-petrol-800: #0B4650; --p-petrol-950: #113339;
+  /* tones, light (unchanged from v1) */
   --p-green-50: #EDF7EF;  --p-green-200: #B7DFC0;  --p-green-600: #23813F;  --p-green-700: #1D6B34;
   --p-amber-50: #FDF5E3;  --p-amber-200: #F0D592;  --p-amber-700: #9A6407;  --p-amber-800: #7A4E05;
   --p-orange-50: #FDF0E8; --p-orange-200: #F3C4A6; --p-orange-600: #C2521A; --p-orange-800: #8A3510;
   --p-red-50: #FCEDEC;    --p-red-200: #F1BDB8;    --p-red-600: #C0362C;    --p-red-700: #A3231B; --p-red-800: #86190F;
   --p-blue-50: #EDF3FB;   --p-blue-200: #BCD3F0;   --p-blue-600: #2F62A8;   --p-blue-700: #1F4F8F;
+  /* tones, dark */
+  --p-green-dk-bg: #19301E;  --p-green-dk-line: #305838;  --p-green-dk-icon: #78C687;  --p-green-dk-fg: #ADE0B5;
+  --p-amber-dk-bg: #38260F;  --p-amber-dk-line: #65461D;  --p-amber-dk-icon: #E0A454;  --p-amber-dk-fg: #F2C997;
+  --p-orange-dk-bg: #3D2317; --p-orange-dk-line: #6D402C; --p-orange-dk-icon: #F0986F; --p-orange-dk-fg: #FEC1A6;
+  --p-red-dk-bg: #3E211E;    --p-red-dk-line: #6E3D38;    --p-red-dk-icon: #F49287;    --p-red-dk-fg: #FEBFB7;
+  --p-blue-dk-bg: #1B2B40;   --p-blue-dk-line: #344E73;   --p-blue-dk-icon: #7FB3FD;   --p-blue-dk-fg: #B5D3FE;
+  --p-red-dk-solid: #B6322D; --p-red-dk-solid-hover: #A12623;
+  /* data viz */
   --p-ochre-600: #A86A12; --p-plum-600: #7B4B94; --p-steel-600: #3F6BA6;
   --p-olive-600: #5F7425; --p-terracotta-600: #B04A35;
+  --p-viz-dk-1: #58B4C4; --p-viz-dk-2: #D39747; --p-viz-dk-3: #BC91D0;
+  --p-viz-dk-4: #79A7E2; --p-viz-dk-5: #95B162; --p-viz-dk-6: #E58870;
 
-  /* layers */
-  --z-base: 0; --z-sticky: 10; --z-topbar: 20; --z-popover: 30; --z-scrim: 40;
-  --z-dialog: 50; --z-toast: 60; --z-tooltip: 70; --z-skiplink: 80;
+  /* shadow colours (9.3) */
+  --elev-key: light-dark(rgb(23 29 27 / 0.06), rgb(0 0 0 / 0.40));
+  --elev-ambient: light-dark(rgb(23 29 27 / 0.10), rgb(0 0 0 / 0.45));
+  --elev-dialog-key: light-dark(rgb(23 29 27 / 0.06), rgb(0 0 0 / 0.45));
+  --elev-dialog-ambient: light-dark(rgb(23 29 27 / 0.18), rgb(0 0 0 / 0.60));
 
-  /* component sizes (section 8, D-24) */
-  --size-dialog-sm: 27.5rem; --size-dialog-md: 35rem; --size-drawer: 17.5rem;
-  --size-toast: 25rem; --size-aside: 17.5rem; --size-tooltip: 16rem; --size-chart: 12.5rem;
-
-  /* motion durations (section 23) */
-  --duration-fast: 120ms; --duration-base: 160ms; --duration-slow: 220ms; --duration-exit: 140ms;
+  /* layers, component sizes and motion durations: unchanged (sections 8, 9.4, 23) */
 }
 
 @theme {
@@ -643,119 +796,228 @@ This is the specification of `web/app/globals.css` tokens, written as CSS for ex
   --shadow-*: initial;
 
   /* surfaces */
-  --color-canvas: var(--p-neutral-50);
-  --color-surface: var(--p-neutral-0);
-  --color-surface-sunken: var(--p-neutral-50);
-  --color-surface-hover: var(--p-neutral-50);
-  --color-surface-hover-canvas: var(--p-neutral-100);
-  --color-surface-selected: var(--p-petrol-50);
-  --color-surface-inverse: var(--p-neutral-900);
-  --color-skeleton: var(--p-neutral-100);
-  --color-scrim: rgb(28 27 25 / 0.40);
+  --color-canvas:               light-dark(var(--p-sage-100), var(--p-ink-900));
+  --color-sidebar:              light-dark(var(--p-sage-100), var(--p-ink-900));
+  --color-surface:              light-dark(var(--p-sage-0),   var(--p-ink-850));
+  --color-surface-raised:       light-dark(var(--p-sage-0),   var(--p-ink-800));
+  --color-surface-sunken:       light-dark(var(--p-sage-50),  var(--p-ink-900));
+  --color-field:                light-dark(var(--p-sage-0),   var(--p-ink-900));
+  --color-muted:                light-dark(var(--p-sage-150), var(--p-ink-750));
+  --color-muted-hover:          light-dark(var(--p-sage-200), var(--p-ink-700));
+  --color-muted-pressed:        light-dark(var(--p-sage-300), var(--p-ink-650));
+  --color-surface-hover:        light-dark(var(--p-sage-50),  var(--p-ink-800));
+  --color-surface-hover-canvas: light-dark(var(--p-sage-150), var(--p-ink-850));
+  --color-surface-selected:     light-dark(var(--p-petrol-50), var(--p-petrol-950));
+  --color-surface-inverse:      light-dark(var(--p-sage-900), var(--p-ink-100));
+  --color-skeleton:             light-dark(var(--p-sage-150), var(--p-ink-750));
+  --color-scrim:                light-dark(rgb(23 29 27 / 0.40), rgb(0 0 0 / 0.60));
 
   /* text and icons */
-  --color-fg: var(--p-neutral-900);
-  --color-fg-secondary: var(--p-neutral-700);
-  --color-fg-tertiary: var(--p-neutral-600);
-  --color-fg-disabled: var(--p-neutral-400);
-  --color-fg-inverse: var(--p-neutral-0);
-  --color-fg-accent: var(--p-petrol-700);
-  --color-fg-on-accent-subtle: var(--p-petrol-800);
-  --color-icon: var(--p-neutral-500);
+  --color-fg:                   light-dark(var(--p-sage-900), var(--p-ink-100));
+  --color-fg-secondary:         light-dark(var(--p-sage-700), var(--p-ink-200));
+  --color-fg-tertiary:          light-dark(var(--p-sage-600), var(--p-ink-300));
+  --color-fg-disabled:          light-dark(var(--p-sage-400), var(--p-ink-500));
+  --color-fg-inverse:           light-dark(var(--p-sage-0),   var(--p-sage-900));
+  --color-fg-on-accent:         var(--p-sage-0);
+  --color-fg-on-danger:         var(--p-sage-0);
+  --color-fg-accent:            light-dark(var(--p-petrol-700), var(--p-petrol-300));
+  --color-fg-on-accent-subtle:  light-dark(var(--p-petrol-800), var(--p-petrol-150));
+  --color-icon:                 light-dark(var(--p-sage-500), var(--p-ink-400));
 
-  /* lines */
-  --color-line: var(--p-neutral-200);
-  --color-line-strong: var(--p-neutral-300);
-  --color-line-control: var(--p-neutral-450);
-  --color-focus: var(--p-petrol-600);
+  /* lines and focus */
+  --color-line:                 light-dark(var(--p-sage-200), var(--p-ink-700));
+  --color-line-strong:          light-dark(var(--p-sage-300), var(--p-ink-600));
+  --color-line-control:         light-dark(var(--p-sage-450), var(--p-ink-500));
+  --color-focus:                light-dark(var(--p-petrol-600), var(--p-petrol-300));
 
   /* accent */
-  --color-accent: var(--p-petrol-600);
-  --color-accent-hover: var(--p-petrol-700);
-  --color-accent-pressed: var(--p-petrol-800);
-  --color-accent-subtle: var(--p-petrol-50);
-  --color-accent-muted: var(--p-petrol-100);
+  --color-accent:               light-dark(var(--p-petrol-600), var(--p-petrol-550));
+  --color-accent-hover:         light-dark(var(--p-petrol-700), var(--p-petrol-600));
+  --color-accent-pressed:       light-dark(var(--p-petrol-800), var(--p-petrol-700));
+  --color-accent-subtle:        light-dark(var(--p-petrol-50),  var(--p-petrol-950));
+  --color-accent-muted:         light-dark(var(--p-petrol-100), var(--p-petrol-800));
+  --color-indicator:            light-dark(var(--p-petrol-600), var(--p-petrol-300));
 
   /* tones */
-  --color-success-fg: var(--p-green-700);   --color-success-icon: var(--p-green-600);
-  --color-success-bg: var(--p-green-50);    --color-success-line: var(--p-green-200);
-  --color-attention-fg: var(--p-amber-800); --color-attention-icon: var(--p-amber-700);
-  --color-attention-bg: var(--p-amber-50);  --color-attention-line: var(--p-amber-200);
-  --color-money-fg: var(--p-orange-800);    --color-money-icon: var(--p-orange-600);
-  --color-money-bg: var(--p-orange-50);     --color-money-line: var(--p-orange-200);
-  --color-danger-fg: var(--p-red-700);      --color-danger-icon: var(--p-red-600);
-  --color-danger-bg: var(--p-red-50);       --color-danger-line: var(--p-red-200);
-  --color-info-fg: var(--p-blue-700);       --color-info-icon: var(--p-blue-600);
-  --color-info-bg: var(--p-blue-50);        --color-info-line: var(--p-blue-200);
-  --color-neutral-fg: var(--p-neutral-700); --color-neutral-icon: var(--p-neutral-500);
-  --color-neutral-bg: var(--p-neutral-100); --color-neutral-line: var(--p-neutral-200);
-  --color-danger-solid: var(--p-red-700);   --color-danger-solid-hover: var(--p-red-800);
-  --color-money-rule: var(--p-orange-600);  --color-danger-rule: var(--p-red-600);
-  --color-attention-rule: var(--p-amber-700);
+  --color-success-fg:   light-dark(var(--p-green-700), var(--p-green-dk-fg));
+  --color-success-icon: light-dark(var(--p-green-600), var(--p-green-dk-icon));
+  --color-success-bg:   light-dark(var(--p-green-50),  var(--p-green-dk-bg));
+  --color-success-line: light-dark(var(--p-green-200), var(--p-green-dk-line));
+  --color-attention-fg:   light-dark(var(--p-amber-800), var(--p-amber-dk-fg));
+  --color-attention-icon: light-dark(var(--p-amber-700), var(--p-amber-dk-icon));
+  --color-attention-bg:   light-dark(var(--p-amber-50),  var(--p-amber-dk-bg));
+  --color-attention-line: light-dark(var(--p-amber-200), var(--p-amber-dk-line));
+  --color-money-fg:   light-dark(var(--p-orange-800), var(--p-orange-dk-fg));
+  --color-money-icon: light-dark(var(--p-orange-600), var(--p-orange-dk-icon));
+  --color-money-bg:   light-dark(var(--p-orange-50),  var(--p-orange-dk-bg));
+  --color-money-line: light-dark(var(--p-orange-200), var(--p-orange-dk-line));
+  --color-danger-fg:   light-dark(var(--p-red-700), var(--p-red-dk-fg));
+  --color-danger-icon: light-dark(var(--p-red-600), var(--p-red-dk-icon));
+  --color-danger-bg:   light-dark(var(--p-red-50),  var(--p-red-dk-bg));
+  --color-danger-line: light-dark(var(--p-red-200), var(--p-red-dk-line));
+  --color-info-fg:   light-dark(var(--p-blue-700), var(--p-blue-dk-fg));
+  --color-info-icon: light-dark(var(--p-blue-600), var(--p-blue-dk-icon));
+  --color-info-bg:   light-dark(var(--p-blue-50),  var(--p-blue-dk-bg));
+  --color-info-line: light-dark(var(--p-blue-200), var(--p-blue-dk-line));
+  --color-neutral-fg:   light-dark(var(--p-sage-700), var(--p-ink-200));
+  --color-neutral-icon: light-dark(var(--p-sage-500), var(--p-ink-400));
+  --color-neutral-bg:   light-dark(var(--p-sage-150), var(--p-ink-750));
+  --color-neutral-line: light-dark(var(--p-sage-200), var(--p-ink-650));
+  --color-danger-solid:       light-dark(var(--p-red-700), var(--p-red-dk-solid));
+  --color-danger-solid-hover: light-dark(var(--p-red-800), var(--p-red-dk-solid-hover));
+  --color-money-rule:     light-dark(var(--p-orange-600), var(--p-orange-dk-icon));
+  --color-danger-rule:    light-dark(var(--p-red-600),    var(--p-red-dk-icon));
+  --color-attention-rule: light-dark(var(--p-amber-700),  var(--p-amber-dk-icon));
+
+  /* demo banner */
+  --color-banner-bg: light-dark(var(--p-sage-800), var(--p-ink-700));
+  --color-banner-fg: light-dark(var(--p-sage-50),  var(--p-ink-100));
 
   /* confidence */
-  --color-confidence-high: var(--p-petrol-600);
-  --color-confidence-medium: var(--p-neutral-600);
-  --color-confidence-low: var(--p-amber-700);
-  --color-confidence-track: var(--p-neutral-200);
-  --color-confidence-threshold: var(--p-neutral-900);
+  --color-confidence-high:      light-dark(var(--p-petrol-600), var(--p-viz-dk-1));
+  --color-confidence-medium:    light-dark(var(--p-sage-600),   var(--p-ink-400));
+  --color-confidence-low:       light-dark(var(--p-amber-700),  var(--p-amber-dk-icon));
+  --color-confidence-track:     light-dark(var(--p-sage-200),   var(--p-ink-650));
+  --color-confidence-threshold: light-dark(var(--p-sage-900),   var(--p-ink-100));
 
   /* data viz and categories */
-  --color-viz-1: var(--p-petrol-600);  --color-viz-2: var(--p-ochre-600);
-  --color-viz-3: var(--p-plum-600);    --color-viz-4: var(--p-steel-600);
-  --color-viz-5: var(--p-olive-600);   --color-viz-6: var(--p-terracotta-600);
-  --color-viz-grid: var(--p-neutral-200); --color-viz-axis: var(--p-neutral-500);
-  --color-cat-order-status: var(--p-steel-600);
-  --color-cat-refund: var(--p-terracotta-600);
-  --color-cat-return: var(--p-ochre-600);
-  --color-cat-product-question: var(--p-petrol-600);
-  --color-cat-complaint: var(--p-plum-600);
-  --color-cat-other: var(--p-neutral-500);
-  --color-cat-unclassified: var(--p-neutral-500);
+  --color-viz-1: light-dark(var(--p-petrol-600),     var(--p-viz-dk-1));
+  --color-viz-2: light-dark(var(--p-ochre-600),      var(--p-viz-dk-2));
+  --color-viz-3: light-dark(var(--p-plum-600),       var(--p-viz-dk-3));
+  --color-viz-4: light-dark(var(--p-steel-600),      var(--p-viz-dk-4));
+  --color-viz-5: light-dark(var(--p-olive-600),      var(--p-viz-dk-5));
+  --color-viz-6: light-dark(var(--p-terracotta-600), var(--p-viz-dk-6));
+  --color-viz-grid: light-dark(var(--p-sage-200), var(--p-ink-700));
+  --color-viz-axis: light-dark(var(--p-sage-500), var(--p-ink-400));
+  --color-cat-order-status:     var(--color-viz-4);
+  --color-cat-refund:           var(--color-viz-6);
+  --color-cat-return:           var(--color-viz-2);
+  --color-cat-product-question: var(--color-viz-1);
+  --color-cat-complaint:        var(--color-viz-3);
+  --color-cat-other:            var(--color-icon);
+  --color-cat-unclassified:     var(--color-icon);
 
-  /* type */
+  /* type (7.2) */
   --text-caption: 0.75rem;   --text-caption--line-height: 1rem;
   --text-small: 0.8125rem;   --text-small--line-height: 1.125rem;
   --text-body: 0.875rem;     --text-body--line-height: 1.25rem;
   --text-prose: 1rem;        --text-prose--line-height: 1.625rem;
-  --text-heading: 1rem;      --text-heading--line-height: 1.5rem;    --text-heading--font-weight: 600;
-  --text-title: 1.125rem;    --text-title--line-height: 1.625rem;    --text-title--font-weight: 600;  --text-title--letter-spacing: -0.005em;
-  --text-page: 1.25rem;      --text-page--line-height: 1.75rem;      --text-page--font-weight: 600;   --text-page--letter-spacing: -0.01em;
-  --text-metric: 1.5rem;     --text-metric--line-height: 2rem;       --text-metric--font-weight: 500; --text-metric--letter-spacing: -0.01em;
+  --text-heading: 1rem;      --text-heading--line-height: 1.5rem;  --text-heading--font-weight: 600; --text-heading--letter-spacing: -0.005em;
+  --text-title: 1.25rem;     --text-title--line-height: 1.75rem;   --text-title--font-weight: 600;   --text-title--letter-spacing: -0.01em;
+  --text-page: 1.5rem;       --text-page--line-height: 2rem;       --text-page--font-weight: 600;    --text-page--letter-spacing: -0.015em;
+  --text-metric: 1.75rem;    --text-metric--line-height: 2.25rem;  --text-metric--font-weight: 600;  --text-metric--letter-spacing: -0.02em;
 
-  /* radius */
-  --radius-xs: 2px; --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-full: 9999px;
+  /* radius (9.2) */
+  --radius-xs: 2px; --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px; --radius-xl: 16px; --radius-full: 9999px;
 
-  /* shadows */
-  --shadow-popover: 0 1px 2px rgb(28 27 25 / 0.06), 0 4px 12px rgb(28 27 25 / 0.10);
-  --shadow-dialog: 0 2px 4px rgb(28 27 25 / 0.06), 0 16px 40px rgb(28 27 25 / 0.18);
+  /* shadows (9.3): geometry here, colours from the --elev-* theme variables */
+  --shadow-xs: 0 1px 2px var(--elev-key);
+  --shadow-popover: 0 1px 2px var(--elev-key), 0 6px 16px var(--elev-ambient);
+  --shadow-dialog: 0 2px 4px var(--elev-dialog-key), 0 20px 48px var(--elev-dialog-ambient);
 
-  /* spacing: default --spacing (0.25rem) is kept; named sizes */
-  --spacing-sidebar: 14rem;  --spacing-queue: 24rem;  --spacing-queue-wide: 26.25rem;
-  --spacing-rail: 20rem;     --spacing-topbar: 3.5rem; --spacing-row: 2.25rem;
-  --spacing-control-sm: 1.75rem; --spacing-control: 2rem; --spacing-control-lg: 2.5rem;
-  --spacing-touch: 2.75rem;
-
-  /* containers (defaults kept; these are added) */
-  --container-auth: 22.5rem; --container-form: 36rem; --container-reading: 42rem;
-  --container-split: 60rem;  --container-page: 80rem;
-
-  /* breakpoints: Tailwind defaults except 2xl, moved to 1440 px */
-  --breakpoint-2xl: 90rem;
-
-  /* easing */
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-standard: cubic-bezier(0.2, 0, 0.2, 1);
+  /* spacing, containers, breakpoints, easing: unchanged from v1 (section 8, 13, 23) */
 }
 
 @theme inline {
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 ```
 
-Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-body`; `button, [role="button"], a, summary, label[for], select` get `cursor: pointer` (Tailwind 4 sets `cursor: default` on buttons); disabled controls get `cursor: not-allowed`; `:focus-visible` gets the outline in section 22.2; `html` gets `scroll-padding-top` and `scroll-padding-bottom` equal to sticky bar heights.
+**Base layer changes** (in addition to v1's: `cursor: pointer` on interactive elements, `cursor: not-allowed` when disabled, the focus outline of 22.2, scroll padding):
+
+- `body`: `bg-canvas text-fg font-sans text-body antialiased` plus `font-variant-numeric: tabular-nums` (7.3, D-55).
+- `.plain-text`: adds `font-variant-numeric: proportional-nums`.
+- `::selection`: `background-color: var(--color-accent-muted); color: var(--color-fg)` (unchanged rule; the token now has a dark value).
+- `.skeleton-block` keeps `var(--color-skeleton)`; `.dialog-motion::backdrop` and `.drawer-motion::backdrop` keep `var(--color-scrim)`.
+
+**Verification the engineer must do after transcription** (things this file cannot prove from here; D-61):
+
+1. `transparent`, `current` and `inherit` still work after `--color-*: initial`.
+2. The compiled `shadow-xs`, `shadow-popover` and `shadow-dialog` utilities keep the `var(--elev-*)` colours. Tailwind 4 rewrites shadow colours into `var(--tw-shadow-color, …)`; a `var()` colour is expected to survive that. If it does not, define the three as `@utility` rules with the same values and record it here.
+3. Opacity modifiers on a `light-dark()` token (for example `bg-surface/80`) compile to `color-mix()`, which accepts `light-dark()`; none are used today, and none should be added without a reason.
+4. With the OS in dark mode and no cookie, the first paint of `/sign-in` and `/inbox` is dark (no white flash), and native `<select>` popups and scrollbars are dark.
+
+### 11.2 Migration from the current `globals.css` (v1 → v2)
+
+**Primitives.** `--p-neutral-0 … --p-neutral-900` are removed. Every use was through a semantic token, so nothing else references them. `--p-petrol-*`, the light tone primitives and the light viz primitives keep their names and values. New: `--p-sage-*`, `--p-ink-*`, `--p-petrol-150/-300/-550/-950`, `--p-{green,amber,orange,red,blue}-dk-*`, `--p-red-dk-solid(-hover)`, `--p-viz-dk-1…6`, `--elev-*`.
+
+**Semantic tokens whose name stays and value changes** (light value: old → new; dark is new everywhere):
+
+| Token | v1 (light) | v2 light | v2 dark |
+|---|---|---|---|
+| `canvas` | `#F6F6F3` | `#E9F1EE` | `#131917` |
+| `surface` | `#FFFFFF` | `#FFFFFF` | `#181E1C` |
+| `surface-sunken` | `#F6F6F3` | `#F1F6F5` | `#131917` |
+| `surface-hover` | `#F6F6F3` | `#F1F6F5` | `#1D2421` |
+| `surface-hover-canvas` | `#EEEEEA` | `#E1EAE7` | `#181E1C` |
+| `surface-selected` | `#EEF6F7` | `#EEF6F7` | `#113339` |
+| `surface-inverse` | `#1C1B19` | `#171D1B` | `#E9F0EE` |
+| `skeleton` | `#EEEEEA` | `#E1EAE7` | `#242A28` |
+| `scrim` | `rgb(28 27 25 / 0.40)` | `rgb(23 29 27 / 0.40)` | `rgb(0 0 0 / 0.60)` |
+| `fg` | `#1C1B19` | `#171D1B` | `#E9F0EE` |
+| `fg-secondary` | `#4A4843` | `#414A47` | `#C2C9C7` |
+| `fg-tertiary` | `#605D56` | `#57605D` | `#A6ACAA` |
+| `fg-disabled` | `#A3A098` | `#9BA6A2` | `#6F7572` |
+| `fg-inverse` | `#FFFFFF` | `#FFFFFF` | `#171D1B` (role narrowed to tooltips) |
+| `fg-accent` | `#0E5762` | `#0E5762` | `#78CDDC` |
+| `fg-on-accent-subtle` | `#0B4650` | `#0B4650` | `#B2E1EA` |
+| `icon` | `#7A776F` | `#6C7672` | `#8E9491` |
+| `line` | `#DEDDD7` | `#D7E1DD` | `#2A312E` |
+| `line-strong` | `#C9C7C0` | `#C7D2CE` | `#404744` |
+| `line-control` | `#8C8981` | `#79837F` | `#6F7572` |
+| `focus`, `accent` | `#136B78` | `#136B78` | focus `#78CDDC`, accent `#147684` |
+| `accent-hover` / `-pressed` | `#0E5762` / `#0B4650` | same | `#136B78` / `#0E5762` |
+| `accent-subtle` / `-muted` | `#EEF6F7` / `#D5EAEC` | same | `#113339` / `#0B4650` |
+| `neutral-fg/-icon/-bg/-line` | `#4A4843` / `#7A776F` / `#EEEEEA` / `#DEDDD7` | `#414A47` / `#6C7672` / `#E1EAE7` / `#D7E1DD` | `#C2C9C7` / `#8E9491` / `#242A28` / `#333A37` |
+| `confidence-medium` / `-track` / `-threshold` | `#605D56` / `#DEDDD7` / `#1C1B19` | `#57605D` / `#D7E1DD` / `#171D1B` | `#8E9491` / `#333A37` / `#E9F0EE` |
+| `viz-grid` / `viz-axis` | `#DEDDD7` / `#7A776F` | `#D7E1DD` / `#6C7672` | `#2A312E` / `#8E9491` |
+| tones (success, attention, money, danger, info), solids, rules, `viz-1…6`, `confidence-high/-low` | v1 values | unchanged | 6.2 |
+| `cat-other`, `cat-unclassified` | `#7A776F` | → `var(--color-icon)` | → `var(--color-icon)` |
+
+**New tokens:** `sidebar`, `surface-raised`, `field`, `muted`, `muted-hover`, `muted-pressed`, `fg-on-accent`, `fg-on-danger`, `indicator`, `banner-bg`, `banner-fg`, `--radius-xl`, `--shadow-xs`.
+
+**Component class changes the frontend engineer makes** (search for the old class; the reviewer checks none is left):
+
+| Where | Old | New |
+|---|---|---|
+| Primary button, favicon text | `text-fg-inverse` on `bg-accent` | `text-fg-on-accent` |
+| Danger button | `text-fg-inverse` on `bg-danger-solid` | `text-fg-on-danger` |
+| Tooltip | `text-fg-inverse` on `bg-surface-inverse` | unchanged |
+| Secondary button | `bg-surface border-line-control hover:bg-surface-hover` | `bg-muted border-line-strong hover:bg-muted-hover active:bg-muted-pressed` (14.4) |
+| Danger secondary ("Reject…") | `bg-surface text-danger-fg border-line-control` | `bg-muted text-danger-fg border-line-strong hover:bg-muted-hover` |
+| Segmented control | track `border-line-control`; selected `bg-accent-muted text-fg-on-accent-subtle` | track `bg-muted border-line p-0.5`; selected `bg-surface-raised text-fg border-line-control shadow-xs font-medium` (14.15) |
+| Selection bar (queue row, nav item) | `border-accent` (or `border-l-accent`) | `border-indicator` |
+| Inputs, selects, textareas | `bg-surface` | `bg-field` |
+| Dialogs, drawer panel, popovers, menus, toasts | `bg-surface` / `bg-canvas` (drawer) | `bg-surface-raised border border-line` (drawer: `bg-sidebar`, see 12.1) |
+| Sidebar, top bar (< 1024) | `bg-canvas`, sidebar `border-r border-line` | `bg-sidebar`, **no** right border (12.1) |
+| Current nav item | `bg-surface-selected text-fg-on-accent-subtle font-medium` | `bg-surface-raised text-fg font-medium shadow-xs border-indicator` (12.1) |
+| Queue + ticket area (>= 1024 px) | full-bleed `bg-surface` | inset panel: `bg-surface border border-line rounded-lg shadow-xs` inside an 8 px frame (12.1, 12.2) |
+| Cards: KPI strip, chart panels, decision record, reply block, approval slip, sign-in panel | `bg-surface border border-line rounded-lg` | add `shadow-xs` (sign-in panel: `rounded-xl`) |
+| `Kbd` | `bg-neutral-bg` | `bg-muted` |
+| `Kbd` inside the primary button (decision bar) | `bg-accent-hover border-accent-hover text-fg-inverse` | fill and border unchanged; `text-fg-on-accent` |
+| Icon of the current nav item | `text-accent` | `text-indicator` (the dark accent fill is too dark for an icon on `surface-raised`) |
+| Native checkbox and radio tint | `accent-accent` (CSS `accent-color`) | unchanged; `color-scheme` makes the native control render for dark |
+| Demo banner (normal state) | `bg-neutral-bg text-fg-secondary` | `bg-banner-bg text-banner-fg` (12.1) |
+| Table header row | `bg-surface` | `bg-surface-sunken` (15.1) |
+| Approval slip header | heading and lead on `bg-surface` | header band on the risk tone's `-bg` (14.6) |
+| `web/app/fonts.ts` | `IBM_Plex_Sans` → `--font-plex-sans` | `Instrument_Sans` → `--font-instrument` (7.1) |
+| `web/app/layout.tsx` | `viewport.colorScheme: "light"`, `themeColor: "#f6f6f3"`, no `data-theme` | `generateViewport` and `data-theme` from the cookie (12.5) |
+
+### 11.3 Token vocabulary (the names the engineer and the reviewer use)
+
+Colours (utilities `bg-*`, `text-*`, `border-*`, `fill-*`, `stroke-*`, `outline-*`):
+
+- Surfaces: `canvas`, `sidebar`, `surface`, `surface-raised`, `surface-sunken`, `field`, `muted`, `muted-hover`, `muted-pressed`, `surface-hover`, `surface-hover-canvas`, `surface-selected`, `surface-inverse`, `skeleton`, `scrim`.
+- Text and icons: `fg`, `fg-secondary`, `fg-tertiary`, `fg-disabled`, `fg-inverse`, `fg-on-accent`, `fg-on-danger`, `fg-accent`, `fg-on-accent-subtle`, `icon`.
+- Lines and focus: `line`, `line-strong`, `line-control`, `focus`.
+- Accent: `accent`, `accent-hover`, `accent-pressed`, `accent-subtle`, `accent-muted`, `indicator`.
+- Tones: `{success|attention|money|danger|info|neutral}-{fg|icon|bg|line}`; `danger-solid`, `danger-solid-hover`; `money-rule`, `danger-rule`, `attention-rule`.
+- Banner: `banner-bg`, `banner-fg`.
+- Confidence: `confidence-high`, `confidence-medium`, `confidence-low`, `confidence-track`, `confidence-threshold`.
+- Data: `viz-1` … `viz-6`, `viz-grid`, `viz-axis`; `cat-order-status`, `cat-refund`, `cat-return`, `cat-product-question`, `cat-complaint`, `cat-other`, `cat-unclassified`.
+
+Other theme tokens: `--text-{caption,small,body,prose,heading,title,page,metric}`; `--radius-{xs,sm,md,lg,xl,full}`; `--shadow-{xs,popover,dialog}`; `--font-{sans,mono}`; spacing, container, breakpoint and easing tokens of section 8 and 23 (unchanged). `:root` variables: `--z-*`, `--size-*`, `--duration-*` (unchanged), `--elev-*` (new, used only by the shadow tokens).
 
 ---
 
@@ -763,9 +1025,10 @@ Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-b
 
 ### 12.1 App shell
 
-- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `canvas`, 1 px `line` on its right edge. Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, 8 px radius-md hover on `surface-hover-canvas`). Current item: `surface-selected` background, `fg-on-accent-subtle` text at weight 500, 2 px accent bar on the left, `aria-current="page"`. The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a one-line compact danger notice (14.14) sits at the top of the queue (D-38, D-45). Visible text: "{n} replies not sent." followed by the underlined link "Show all tickets" (`view=all`); singular "1 reply not sent." The rest of the sentence is visually hidden but read by screen readers: " Their tickets are marked “Send failed” in the queue." In the All view the link is omitted and the visible text is "{n} replies not sent. Look for “Send failed”." It must fit one line in the 384 px queue; if it ever does not, the text wraps (never truncates). Rows show the "Send failed" badge from `reply_status` (now on list rows). When a reply-status filter exists (G-4), the link goes to that filter instead. Bottom: a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
-- **< 1024 px:** sticky top bar (`h-topbar`, 56 px, `surface`, bottom border) with a menu button (`List`, label "Menu"), the wordmark, and on ticket pages a back link. The menu opens a left drawer (280 px, max 85 vw) containing the same nav and sign-out; it is a modal dialog (focus trapped, Esc closes, focus returns to the menu button).
-- **Demo banner** (only when the web server runs with `DEMO_MODE=true`, D-28): a 32 px strip above everything, `neutral-bg` background, `fg-secondary` small text. Exact copy (D-49, replacing D-48's), chosen by what the **API** reports in `GET /dashboard/config`, because the API is what enforces it:
+- **>= 1024 px:** fixed left sidebar (`w-sidebar`, 224 px) on `sidebar`, with **no** right border (v2, D-58: the sidebar is part of the frame; v1's 1 px `line` edge is superseded). Top: wordmark (links to /inbox). Then nav items (icon 20 + label, 36 px high, `radius-md`, hover on `surface-hover-canvas`). Current item (v2, D-58): `surface-raised` background with `shadow-xs`, `fg` text at weight 500, icon in `indicator`, 2 px `indicator` bar on the left, `aria-current="page"` (v1's `surface-selected` + `fg-on-accent-subtle` is superseded: on the sage frame the petrol-50 tint was almost invisible, 1.05:1 against the canvas). The Inbox item shows the count of tickets needing approval as plain tabular text on the right ("4"), with an accessible name like "Inbox, 4 need approval" (from `GET /tickets/summary`, `by_status.awaiting_approval`; see G-1). When `replies_failed + replies_stuck > 0`, a one-line compact danger notice (14.14) sits at the top of the queue (D-38, D-45). Visible text: "{n} replies not sent." followed by the underlined link "Show all tickets" (`view=all`); singular "1 reply not sent." The rest of the sentence is visually hidden but read by screen readers: " Their tickets are marked “Send failed” in the queue." In the All view the link is omitted and the visible text is "{n} replies not sent. Look for “Send failed”." It must fit one line in the 384 px queue; if it ever does not, the text wraps (never truncates). Rows show the "Send failed" badge from `reply_status` (now on list rows). When a reply-status filter exists (G-4), the link goes to that filter instead. Bottom (v2): the **theme switch** (12.5), then a divider, the display name (small, `fg-secondary`) and a "Sign out" ghost button with `SignOut` icon, spatially separated from the nav items.
+- **Work area at >= 1024 px (v2, D-58):** `main` sits on `canvas`. On queue routes (`/inbox`, `/tickets/[id]`) the queue and the ticket live in one **inset work panel**: `surface`, 1 px `line` border, `radius-lg`, `shadow-xs`, with an 8 px frame gap on its top, right and bottom (the sidebar forms the left side of the frame). The panel's height is `h-app` minus the 16 px of frame; the queue and the detail scroll inside it (12.2). On stats, reports and test-email pages there is no inset panel: the page scrolls on `canvas`, and its panels, cards and tables are `surface` objects with `shadow-xs`. Rule of thumb: the frame is tinted; anything you read or act on is a surface on it.
+- **< 1024 px:** sticky top bar (`h-topbar`, 56 px, `sidebar` background (v2; v1 said `surface`), 1 px `line` bottom border) with a menu button (`List`, label "Menu"), the wordmark, and on ticket pages a back link. The menu opens a left drawer (280 px, max 85 vw, `sidebar` background, 1 px `line` right border, `shadow-dialog`) containing the same nav, the theme switch and sign-out; it is a modal dialog (focus trapped, Esc closes, focus returns to the menu button). Below 1024 px there is no inset panel: the queue and the ticket are full-bleed `surface` below the top bar.
+- **Demo banner** (only when the web server runs with `DEMO_MODE=true`, D-28): a 32 px strip above everything, `banner-bg` background, `banner-fg` small text at weight 500 (v2, D-63; v1's `neutral-bg` + `fg-secondary` is superseded: on the sage frame it no longer stood apart). Copy and rules are unchanged. Exact copy (D-49, replacing D-48's), chosen by what the **API** reports in `GET /dashboard/config`, because the API is what enforces it:
   - API `demo_mode = true` and `demo_reset_at` set: at >= 768 px "Public demo with sample data. Replies are never emailed, and all tickets reset every day at {HH:MM} UTC. Anyone with the password shown on the sign-in page can make changes."; below 768 px "Public demo: no emails, resets daily at {HH:MM} UTC." `{HH:MM}` is the UTC time of day of `demo_reset_at` (24-hour, e.g. "03:00"), never a hard-coded hour.
   - API `demo_mode = true` but `demo_reset_at` null: same copy without the reset clause: at >= 768 px "Public demo with sample data. Replies are never emailed. Anyone with the password shown on the sign-in page can make changes."; below 768 px "Public demo: replies are never emailed."
   - Web `DEMO_MODE` on but API `demo_mode` false or the config unreadable (a misconfigured deployment; D-51 replaces D-48's copy here, because the sign-in page withholds the password in exactly this state, D-50): the strip switches to the **attention** tone (`attention-bg`, `attention-fg` text, 16 px `Warning` icon in `attention-icon`, `aria-hidden`; same height, grow and no-dismiss rules). At >= 768 px "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers."; below 768 px "Demo not confirmed: replies may be emailed." It claims no sample data, reset or password: none of them is known in this state. Only signed-in operators see it; they are the people who can fix the deployment.
@@ -781,7 +1044,8 @@ Base layer rules to add with it: `body` uses `bg-canvas text-fg font-sans text-b
 | 1280 to 1439 px | Queue (`w-queue`, 384 px) + empty detail placeholder | Queue (384 px) + detail |
 | >= 1440 px | Queue (`w-queue-wide`, 420 px) + placeholder | Queue (420 px) + detail |
 
-- The queue and the detail scroll independently (each is its own scroll container, `h-dvh` minus banner). The page itself does not scroll at >= 1280 px. Below 1280 px only the page scrolls (no nested scroll regions).
+- v2 (D-58): at >= 1024 px both columns sit inside the inset work panel (12.1), divided by a 1 px `line`; the panel's border and `shadow-xs` separate it from the sage frame. Below 1024 px there is no panel.
+- The queue and the detail scroll independently (each is its own scroll container; the panel fills an `h-app` frame that has 8 px padding on its top, right and bottom, so it is `h-full` inside it: no new utility and no arbitrary `calc`). The page itself does not scroll at >= 1280 px. Below 1280 px only the page scrolls (no nested scroll regions): at 1024 to 1279 px the inset panel has a minimum height of `h-app` minus the frame gap and grows with its content, and the frame scrolls with it.
 - At >= 1280 px the queue can be collapsed with a `SidebarSimple` icon button in the queue header ("Hide queue" / "Show queue", `aria-expanded`, shortcut `[`). The choice persists in `localStorage`.
 - The empty placeholder (inbox at >= 1280 with nothing selected): centered `fg-tertiary` text "Select a ticket to see the email, the AI draft and its evidence." plus the shortcut hint "`j` / `k` to move through the queue".
 
@@ -807,6 +1071,47 @@ In practice: two columns at >= 1280 px whenever the queue is collapsed (containe
 ### 12.4 Stats, reports, test email
 
 Single scrolling page on `canvas`, content max width `--container-page`, page gutter per section 8. Page header: h1 (`text-page`), one line of context (`text-small`, `fg-tertiary`), page-level controls on the right (wrap below on < 768 px).
+
+v2: the page header sits directly on `canvas` (no panel behind it); KPI strips, chart panels and tables are `surface` objects with `shadow-xs` on the frame (12.1).
+
+### 12.5 Theme switch (v2, D-53, D-61)
+
+Three themes: **Light**, **System** and **Dark**. System is the default and follows the operating system's `prefers-color-scheme`, live (changing the OS setting while the app is open switches the app with no reload and no script).
+
+**Where it lives**
+
+| Place | Position | Why |
+|---|---|---|
+| Sidebar footer (>= 1024 px) | Above the divider that precedes the display name and "Sign out" | Reachable on every signed-in page, out of the way of the nav, and kept apart from "Sign out" (destructive-nav separation) |
+| Mobile drawer (< 1024 px) | Same position in the drawer footer | Same control, same order, so it is found in the same place at every width (WCAG 3.2.3 consistent navigation) |
+| Sign-in page | Below the sign-in panel, centred, `max-w-auth` | A visitor can pick a theme before signing in; it is outside the form so it is never confused with a form field and is not submitted |
+
+Not in the top bar (no room at 375 px), not in the keyboard-shortcuts dialog, and no keyboard shortcut (WCAG 2.1.4: no new single-key shortcuts; the control is two Tab stops away in the sidebar).
+
+**Accessible pattern: native radio group styled as a segmented control.**
+
+- Markup: `<fieldset>` with `<legend>Theme</legend>`, then three `<label>`s, each wrapping an `<input type="radio" name="theme">` with values `light`, `system`, `dark`, in that visual and DOM order, and the visible text "Light", "System", "Dark". Native radios give the expected keyboard model for free: Tab enters the group on the checked option, the arrow keys move and select, Space selects. No ARIA roles are needed; do not use `role="radiogroup"` on custom elements when native radios do the job.
+- Text labels only, no icons (icons would be decoration here: the words are short and exact; section 10). Never icon-only.
+- The legend "Theme" is visible as a `text-caption` label in `fg-tertiary` in the sidebar and drawer; on the sign-in page it is visible too ("Theme").
+- Visual: the segmented control of 14.15. Track `muted` with 1 px `line`, `radius-md`, 2 px padding, height `control-sm` (28 px; 44 px on coarse pointers), full width of the sidebar footer (200 px; each option about 65 px). The checked option is the raised thumb: `surface-raised`, 1 px `line-control`, `shadow-xs`, `fg` at weight 500. Unchecked options: `fg-secondary`, hover `muted-hover`. Labels are `text-small`.
+- The radio inputs are visually hidden (`sr-only`), never `display: none`, so they stay focusable. The focus ring (22.2) is drawn on the label with `:has(:focus-visible)`, offset -2 px inside the track so it is not clipped.
+- Selecting an option applies the theme immediately; there is no "Apply" button. This is a setting that changes presentation, not a change of context (WCAG 3.2.2). The radio's checked state is what screen readers announce; nothing is sent to the status region.
+
+**Persistence and rendering (no flash)**
+
+- Cookie `sc-theme`, value `light`, `dark` or `system`; `Path=/`, `Max-Age=31536000` (one year), `SameSite=Lax`, `Secure` when served over HTTPS. Not `HttpOnly` (the browser writes it; it is a display preference, not a credential). Any other value is treated as `system`.
+- The root layout (`web/app/layout.tsx`, a Server Component) reads the cookie with `cookies()` and renders `<html data-theme="…">`. CSS turns that into `color-scheme` (11.1), and every colour is a `light-dark()` pair, so the first paint is already in the right theme. No inline script, no `next-themes` (no new dependency; CLAUDE.md).
+- `generateViewport` (same file) reads the same cookie and returns `colorScheme` (`"light"`, `"dark"` or `"light dark"`) and `themeColor`: `#E9F1EE` (light canvas) or `#131917` (dark canvas); for `system`, both, with `media: "(prefers-color-scheme: light)"` and `"(prefers-color-scheme: dark)"`. This replaces the hard-coded `themeColor: "#f6f6f3"`.
+- The switch is a small Client Component that receives the server's value as its initial checked option (so server and client markup match). On change it: (1) sets `data-theme-switching` on `<html>`, (2) sets `document.documentElement.dataset.theme`, (3) writes the cookie, (4) removes `data-theme-switching` after two animation frames. Step 1 suppresses the 120 ms colour transitions (11.1), so the whole page changes at once instead of fading piecemeal. No server round trip and no `router.refresh()`: nothing on the server depends on the theme.
+- `global-error.tsx` renders its own `<html>` without access to cookies: it uses `data-theme="system"`.
+- Reading the cookie in the root layout makes every route dynamically rendered. Signed-in routes already are (the session check); for `/sign-in` and the not-found page this is accepted (no measurable cost for an operator tool).
+
+**How charts, images and screenshots adapt**
+
+- Charts are built from tokens only (`fill-viz-*`, `stroke-viz-grid`, `stroke-viz-axis`, `text-fg-tertiary`, and the `surface` ring around line points), so they switch with the theme. No hex values in SVG, no hard-coded `fill="#…"`. The chart tooltip uses `surface-inverse` and `fg-inverse`, which invert per theme.
+- The dashboard has no raster images. The favicon (`web/app/icon.svg`) is a petrol square with white letters, legible on light and dark browser chrome; it does not change. If an image is ever added, it must work on both themes or use the `dark:` variant to swap the source (11.1 rule 4), recorded here first. Never invert images with CSS filters.
+- Printing always uses the light theme (`@media print`, 11.1).
+- **Review screenshots** (design reviewer): file names carry the theme, `{route}-{width}-{light|dark}.png`. The minimum matrix: light at 375, 768, 1280 and 1440 px for every route (as before); dark at all four widths for `/sign-in`, `/inbox` and an awaiting-approval money ticket; dark at 375 and 1440 px for the other routes; plus one check with no cookie and the browser emulating `prefers-color-scheme: dark` (Playwright `colorScheme: "dark"`) to prove System and the no-flash first paint (D-65).
 
 ---
 
@@ -835,6 +1140,29 @@ Rules for every width: no horizontal page scroll at 320 px and up (WCAG 1.4.10 r
 
 Each spec lists anatomy, states and accessibility. Visual values come only from tokens.
 
+### 14.0 The v2 look at a glance (D-53 to D-64)
+
+A summary for the engineer and the reviewer; the numbered specs below are normative.
+
+| Element | Light | Dark | Shape and depth |
+|---|---|---|---|
+| Frame (app background, sidebar, top bar < 1024 px) | sage-slate `canvas` / `sidebar` | ink `canvas` / `sidebar` | no borders between sidebar and canvas |
+| Inset work panel (queue + ticket, >= 1024 px) | white `surface` | `surface` (lighter charcoal) | 1 px `line`, `radius-lg` 12, `shadow-xs`, 8 px frame gap |
+| Cards: KPI strip, chart panels, standalone tables, decision record, reply block | white | `surface` | 1 px `line`, `radius-lg`, `shadow-xs` |
+| Approval slip | white body, header band in the risk tone's `-bg` | same roles, dark tones | 4 px tone rule, 1 px `line`, `radius-lg`, `shadow-xs` |
+| Queue rows | on the panel; hover `surface-hover`; selected `surface-selected` + 2 px `indicator` bar | same roles | dividers inset 16 px; no cards, no avatars |
+| Ticket detail | reading column on `surface`; customer email on `surface-sunken` with a 2 px `line-strong` rule; evidence rail on `surface` with a left `line` | same roles | sections separated by space and hairlines, never card-in-card |
+| Tables | header row `surface-sunken`, 36 px rows, `line` dividers | same roles | no zebra |
+| Primary button | petrol `accent`, white text | `#147684`, white text | `radius-md` 8, no shadow |
+| Secondary button | `muted` fill, `line-strong` border | `muted` fill, `line-strong` border | `radius-md` |
+| Inputs | white `field`, `line-control` border | dark `field` (below the panel), `line-control` | `radius-md` |
+| Segmented control, theme switch | `muted` track; raised white thumb with `line-control` | `muted` track; raised thumb | track `radius-md`, thumb `radius-sm`, thumb `shadow-xs` |
+| Nav item, current | white `surface-raised`, `indicator` bar | `surface-raised`, `indicator` bar | `radius-md`, `shadow-xs` |
+| Dialogs | `surface-raised` | `surface-raised` | 1 px `line`, `radius-xl` 16, `shadow-dialog`, scrim |
+| Toasts, popovers | `surface-raised` | `surface-raised` | 1 px `line`, `radius-lg`, `shadow-popover` |
+| Tooltip | dark chip (`surface-inverse`) | light chip | `radius-sm`, `shadow-popover` |
+| Demo banner | dark sage strip (`banner-bg`) | charcoal strip | full width, 32 px, no radius |
+
 ### 14.1 Badge (status)
 
 - **Anatomy:** 14 px icon + caption text (weight 500), 20 px high, padding 2/6, `radius-sm`, background `{tone}-bg`, text `{tone}-fg`, icon `{tone}-icon`, 1 px border `{tone}-line` (keeps the shape visible in forced-colors mode).
@@ -853,11 +1181,11 @@ The compact form of an approval-reason group shown in queue rows: "Money" (`mone
 
 | Variant | Fill | Text | Border | Use |
 |---|---|---|---|---|
-| Primary | `accent` (hover `accent-hover`, pressed `accent-pressed`) | `fg-inverse` | none | The one main action per screen or panel |
-| Secondary | `surface` (hover `surface-hover`) | `fg` | `line-control` | Other actions |
+| Primary | `accent` (hover `accent-hover`, pressed `accent-pressed`) | `fg-on-accent` (v1: `fg-inverse`) | none | The one main action per screen or panel |
+| Secondary (v2, D-59) | `muted` (hover `muted-hover`, pressed `muted-pressed`) | `fg` | 1 px `line-strong` | Other actions. v1's `surface` fill with a `line-control` border is superseded |
 | Ghost | transparent (hover `surface-hover` or `surface-hover-canvas`) | `fg-secondary` | none | Toolbar and low-emphasis actions |
-| Danger | `danger-solid` (hover `danger-solid-hover`) | `fg-inverse` | none | Confirming a destructive action inside a dialog only |
-| Danger secondary | `surface` | `danger-fg` | `line-control` | "Reject" in the decision bar |
+| Danger | `danger-solid` (hover `danger-solid-hover`) | `fg-on-danger` (v1: `fg-inverse`) | none | Confirming a destructive action inside a dialog only |
+| Danger secondary (v2, D-59) | `muted` (hover `muted-hover`) | `danger-fg` | 1 px `line-strong` | "Reject" in the decision bar |
 | Link | none | `fg-accent`, **always underlined** (1 px, `underline-offset: 2px`; hover thickens to 2 px) | none | Any text link: inside sentences, notices, helper text, empty states, error summaries, table cells, standalone text links (D-44) |
 
 - **Sizes:** sm 28 px (`h-control-sm`, text-small), md 32 px (default), lg 40 px (sign-in, mobile decision bar). On coarse pointers all sizes are at least 44 px high.
@@ -869,13 +1197,14 @@ The compact form of an approval-reason group shown in queue rows: "Money" (`mone
 
 ### 14.5 Kbd
 
-Inline key cap: Plex Mono caption, `neutral-bg` fill, 1 px `line-strong` border, `radius-xs`, padding 0/4. Hidden from assistive tech when it repeats a visible label (`aria-hidden`), because the shortcut is also given in `aria-keyshortcuts`.
+Inline key cap: Plex Mono caption, `muted` fill (v2; v1 `neutral-bg`), `fg-secondary` text, 1 px `line-strong` border, `radius-sm` (v2; v1 `radius-xs`), padding 0/4. Inside the primary button the cap keeps the `accent-hover` fill and border with `fg-on-accent` text. Hidden from assistive tech when it repeats a visible label (`aria-hidden`), because the shortcut is also given in `aria-keyshortcuts`.
 
 ### 14.6 Approval slip (signature component)
 
 Shown at the top of an awaiting-approval ticket, and in a collapsed "Why this needed approval" form on decided tickets that had reasons.
 
-- **Container:** `surface`, 1 px `line` border, `radius-lg`, 4 px left rule colored by the highest-risk group present: security → `danger-rule`; else money → `money-rule`; else `attention-rule`. Padding 16 (24 at >= 1280).
+- **Container:** `surface`, 1 px `line` border, `radius-lg`, `shadow-xs`, 4 px left rule colored by the highest-risk group present: security → `danger-rule`; else money → `money-rule`; else `attention-rule`. Padding 16 (24 at >= 1280).
+- **Header band (v2, D-64):** the heading and the lead sentence sit in a band tinted with the same risk tone's `-bg` (security `danger-bg`, money `money-bg`, otherwise `attention-bg`), text in `fg` (12.5 to 15.8:1 in both themes, 6.3), separated from the reason groups by a 1 px `{tone}-line`. The band runs the full width inside the rule and the border; the reason groups below stay on `surface`. This is the slip's one decorative move, and it is colour plus the rule plus the words, never colour alone.
 - **Heading (h2, `text-heading`):** "Needs your approval".
 - **Lead sentence (`text-body`, `fg`)**, chosen by the highest group:
   - Security: "Security check: read the customer's email carefully. It may try to manipulate the AI or ask for sensitive data."
@@ -888,7 +1217,7 @@ Shown at the top of an awaiting-approval ticket, and in a collapsed "Why this ne
 
 ### 14.7 Decision bar
 
-Sticky at the bottom of the detail pane (at >= 1024 px) or of the viewport (< 1024 px), `surface` with a 1 px top border, 12/16 padding, `z-(--z-sticky)`. Only on awaiting-approval tickets.
+Sticky at the bottom of the detail pane (at >= 1024 px) or of the viewport (< 1024 px), `surface` with a 1 px `line` top border, 12/16 padding, `z-(--z-sticky)`. Only on awaiting-approval tickets. At >= 1024 px it stays inside the inset panel and inherits its bottom corners (`radius-lg`); it never adds a shadow (level 1b in 9.3).
 
 - **Left group:** primary button, then "Edit reply" (secondary, `PencilSimple`).
 - **Right group** (pushed right with auto margin, at least 16 px from the others): "Reject…" (danger secondary, `XCircle`).
@@ -910,12 +1239,13 @@ A link (`<a>`) inside a list item; the whole row is the target.
   - Overflow: badges and the order number never shrink; confidence never shrinks; the **category text truncates first** with an ellipsis (`min-width: 0`, `truncate`), and its full value stays in the row's accessible name and on the ticket. If it would shrink below about 4 characters, it is hidden instead of showing "R…".
   - Only if the badges alone are wider than the row (four badges in a narrow queue) does line 3 wrap, and then the badges wrap as whole badges (chip-collection-reflow), never clipped.
   - When the badges fit alone but not together with the order number and confidence (D-47), the badges wrap as whole badges inside their own group, and the order number and confidence stay together on the right of the first line, beside the badges. The order number never drops to a line of its own. The category is hidden when its space falls below 2.5rem (container query); its full value stays in the row's accessible name.
-- Padding 12/16, 1 px bottom `line`. Hover `surface-hover`. Selected: `surface-selected` + 2 px accent left bar + `aria-current="page"`. Focus: outline (inset by 2 px so it is not clipped by the scroll container).
+- Padding 12/16, 1 px bottom `line` inset 16 px from the left (v2: the divider starts where the text starts; full-bleed in v1). Hover `surface-hover`. Selected: `surface-selected` + 2 px `indicator` left bar (v1: accent) + `aria-current="page"`. Focus: outline (inset by 2 px so it is not clipped by the scroll container) with `radius-md`.
+- Text weights (v2): customer name `fg` weight 500; subject `fg-secondary`; on the selected row the subject becomes `fg`. No avatars, no unread dots.
 - Accessible name is the visible text in order; risk tags are part of it ("Money").
 
 ### 14.9 KPI strip
 
-One bordered `surface` panel divided into equal cells by 1 px `line` dividers (not separate cards). Each cell: label (`text-small`, `fg-secondary`), value (`text-metric`, tabular), context line (`text-small`, `fg-tertiary`, e.g. "of 42 decided" or "p95 6 h 10 min"). Null values show "No data" in `fg-tertiary` (never 0 or 0%). Lower-bound costs show "at least $0.12" with the context "2 calls had no known price".
+One bordered `surface` panel with `radius-lg` and `shadow-xs` (v2), divided into equal cells by 1 px `line` dividers (not separate cards). Cell padding 16 px (20 px at >= 1280 px); value in `text-metric` (28 / 36 px, weight 600, v2). Each cell: label (`text-small`, `fg-secondary`), value (`text-metric`, tabular), context line (`text-small`, `fg-tertiary`, e.g. "of 42 decided" or "p95 6 h 10 min"). Null values show "No data" in `fg-tertiary` (never 0 or 0%). Lower-bound costs show "at least $0.12" with the context "2 calls had no known price".
 
 ### 14.10 Section and disclosure
 
@@ -924,7 +1254,7 @@ One bordered `surface` panel divided into equal cells by 1 px `line` dividers (n
 
 ### 14.11 Toast
 
-Bottom right at >= 768 px (24 px from the edges), bottom center above the decision bar on < 768 px. `surface`, 1 px `line`, `radius-lg`, `shadow-popover`, 12/16 padding, max width 400 px. Icon in tone color + one sentence + optional action link + close button ("Dismiss"). Auto-dismiss after 5 s, paused while hovered or focused; at most 3 stacked. Toasts never take focus and never hold the only way to do something (every toast action also exists on the page). They are announced through the shell status region.
+Bottom right at >= 768 px (24 px from the edges), bottom center above the decision bar on < 768 px. `surface-raised` (v2; v1 `surface`), 1 px `line`, `radius-lg`, `shadow-popover`, 12/16 padding, max width 400 px. Icon in tone color + one sentence + optional action link + close button ("Dismiss"). Auto-dismiss after 5 s, paused while hovered or focused; at most 3 stacked. Toasts never take focus and never hold the only way to do something (every toast action also exists on the page). They are announced through the shell status region.
 
 ### 14.12 Status region (one per app)
 
@@ -932,7 +1262,7 @@ A single visually hidden `role="status"` (`aria-live="polite"`, `aria-atomic="tr
 
 ### 14.13 Tooltip
 
-Only for icon-only buttons, truncated text and shortcut hints. Appears on hover after 400 ms and immediately on keyboard focus; dismissible with Esc; never contains interactive content or information that exists nowhere else. `surface-inverse` fill, `fg-inverse` caption text, `radius-sm`, `shadow-popover`, max width `--size-tooltip` (256 px).
+Only for icon-only buttons, truncated text and shortcut hints. Appears on hover after 400 ms and immediately on keyboard focus; dismissible with Esc; never contains interactive content or information that exists nowhere else. `surface-inverse` fill, `fg-inverse` caption text, `radius-sm`, `shadow-popover`, max width `--size-tooltip` (256 px). Both tokens invert per theme: a dark chip in light mode, a light chip in dark mode.
 
 ### 14.14 Notice (inline banner)
 
@@ -942,7 +1272,7 @@ Page- or section-level message: `{tone}-bg`, 1 px `{tone}-line` border, 4 px lef
 
 ### 14.15 Segmented control
 
-For small exclusive choices that change the page (stats window, chart/table toggle). A row of buttons (or links when they change the URL) inside a 1 px `line-control` border, `radius-md`, 28 to 32 px high. Selected segment: `accent-muted` fill, `fg-on-accent-subtle` text, weight 500, `aria-pressed="true"` (buttons) or `aria-current="page"` (links).
+For small exclusive choices that change the page (stats window, chart/table toggle, view tabs at 768 px and up, the theme switch). v2 (D-60) supersedes v1's look (a `line-control` outline with an `accent-muted` selected fill): a **track** in `muted` with a 1 px `line` border, `radius-md`, 2 px padding, 28 to 32 px high, holding buttons (or links when they change the URL, or native radios for the theme switch). Unselected segments: transparent, `fg-secondary`, hover `muted-hover`. Selected segment (the **thumb**): `surface-raised` fill, 1 px `line-control` border (3:1 against the track in both themes, 6.3), `shadow-xs`, `radius-sm`, `fg` text at weight 500, plus `aria-pressed="true"` (buttons), `aria-current="page"` (links) or `checked` (radios). Selection is therefore shown by a 3:1 boundary, weight and the attribute, not by colour. The thumb does not slide; it changes with a 120 ms colour transition (23).
 
 ### 14.16 Skeleton
 
@@ -957,7 +1287,8 @@ Static blocks in `skeleton` color with `radius-sm`, shaped like the content they
 Used for: stats per model, reports list (>= 768 px), report sections (delivery, models, approval counts), chart table alternatives.
 
 - `<table>` with `<caption>` (visible as the section heading or visually hidden if a heading already names it), `<th scope="col">`.
-- Header: `text-caption` weight 500, `fg-secondary`, sentence case, 1 px `line-strong` bottom border, `surface` background, sticky inside its scroll container.
+- Header: `text-caption` weight 500, `fg-secondary`, sentence case, 1 px `line` bottom border, `surface-sunken` background (v2: the muted header row; v1 `surface` with `line-strong`), sticky inside its scroll container.
+- Container (v2): standalone tables sit in a `surface` container with 1 px `line`, `radius-lg` and `shadow-xs`; tables inside a panel use the panel's border.
 - Rows: 36 px (`h-row`; 44 px on coarse pointers), 1 px `line` dividers, no zebra striping. Numbers right-aligned and tabular; units in the header ("Cost (USD)", "p50 latency (ms)") rather than in every cell.
 - Clickable rows (reports list): the first cell holds the link; the row gets hover `surface-hover`; the link's focus outline is visible.
 - Sorting (only where it helps: the models table): the header is a button; `aria-sort` on the `th`; an `ArrowUp` / `ArrowDown` icon (14 px, `aria-hidden`) shows direction on the sorted column only.
@@ -978,7 +1309,7 @@ Used for: stats per model, reports list (>= 768 px), report sections (delivery, 
 
 - Label above each field (`text-body` weight 500, `fg`). Helper text below the label or the field (`text-small`, `fg-secondary`), linked with `aria-describedby`.
 - **Required and optional:** forms state "All fields are required unless marked (optional)." and optional fields carry "(optional)" in the label (see D-12).
-- **Inputs:** 32 px high on fine pointers (40 px on sign-in, 44 px on coarse pointers), `surface`, 1 px `line-control`, `radius-md`, 8/12 padding, `text-body` (`text-prose` below 768 px). Hover border `fg-tertiary`. Focus: outline per 22.2 (the border does not change, so there is no layout shift). Placeholder text is never the only label and uses `fg-tertiary`.
+- **Inputs:** 32 px high on fine pointers (40 px on sign-in, 44 px on coarse pointers), `field` (v2; v1 `surface`), 1 px `line-control`, `radius-md`, 8/12 padding, `text-body` (`text-prose` below 768 px). Hover border `fg-tertiary`. Focus: outline per 22.2 (the border does not change, so there is no layout shift). Placeholder text is never the only label and uses `fg-tertiary`.
 - **Textareas:** same styling, `text-prose` for reply editing and test messages, resize vertical, a live character count for fields with limits ("1,204 / 10,000"), announced only when within 10% of the limit.
 - **Validation (D-37):** before the first submit, fields are not validated on blur, so no error line can appear and push the submit button away from the pointer. Every submit validates all fields and shows the error summary (more than one error) or focuses the single invalid field. After the first submit, invalid fields re-validate on blur and clear their error as soon as the input becomes valid. Error: `aria-invalid="true"`, border `danger-icon`, message below the field in `danger-fg` with a 16 px `WarningCircle`, linked via `aria-describedby`, stating cause and fix ("Enter an email address like name@example.com").
 - **Error summary** after a failed submit with more than one error: a danger notice at the top of the form, heading "There is a problem", a list of links to each invalid field, `tabindex="-1"`, and focus moves to it. With one error, focus moves to that field. Inline errors stay.
@@ -1006,7 +1337,7 @@ See 14.4. One primary button per view or dialog. Destructive confirmations use D
 ### 15.5 Dialogs (general)
 
 - Native `<dialog>` opened with `showModal()` (gives focus trapping, Esc and the top layer without a dependency), or an equivalent with `role="dialog"`, `aria-modal="true"`, `aria-labelledby` (title) and `aria-describedby` (body).
-- Size: small 440 px, medium 560 px; max height 85 dvh with the body scrolling; 16 px margin on small screens. `surface`, `radius-lg`, `shadow-dialog`, scrim `color-scrim`.
+- Size: small 440 px, medium 560 px; max height 85 dvh with the body scrolling; 16 px margin on small screens. `surface-raised` with a 1 px `line` border, `radius-xl`, `shadow-dialog`, scrim `color-scrim` (v2; v1 `surface`, `radius-lg`, no border). Padding 24 px (16 px below 768 px). The footer sits on the same surface with a 1 px `line` top border.
 - Anatomy: title (`text-title`), body, footer with buttons right-aligned (Cancel left of the confirm button). A close button (`X`, "Close") in the corner.
 - Esc and Cancel close it; clicking the scrim closes it only when no input has been changed. Focus returns to the element that opened it.
 - Initial focus is set per dialog (below). Confirm buttons name the action.
@@ -1093,7 +1424,7 @@ Group tone and icon: Security → `danger`, `ShieldWarning`; Money → `money`, 
 
 ### 16.5 Decision record (decided tickets)
 
-Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border: status badge, who decided, absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`).
+Replaces the slip at the top of a decided ticket: a `surface` block with a 1 px `line` border, `radius-lg` and `shadow-xs`: status badge, who decided, absolute time, and the note if any ("Note: …", `text-body`, `fg-secondary`).
 
 **Reply section heading by outcome (D-32).** The label follows `status` and `decision_action`, never a comparison of `final_reply` with `draft_reply`:
 
@@ -1161,7 +1492,7 @@ No pie or donut charts, no gauges, no 3D, no gradients, no area fills, no dual a
 
 ### 19.2 Anatomy and rules
 
-- Panel: `surface`, 1 px `line`, `radius-lg`, 16 px padding. Title (`text-heading`), a one-line text summary under it (`text-small`, `fg-secondary`) stating the key fact, e.g. "128 tickets in the last 7 days; busiest day Tue 8 Dec (31)." This summary is also the chart's accessible description.
+- Panel: `surface`, 1 px `line`, `radius-lg`, `shadow-xs` (v2), 16 px padding. Title (`text-heading`), a one-line text summary under it (`text-small`, `fg-secondary`) stating the key fact, e.g. "128 tickets in the last 7 days; busiest day Tue 8 Dec (31)." This summary is also the chart's accessible description.
 - Chart/Table segmented control in the panel header; the table view is the same data in a 15.1 table. The SVG has `role="img"` and `aria-labelledby` pointing at the title and summary.
 - Single series uses `viz-1`. Category charts use the `cat-*` colors only when categories appear in one chart together with a legend; the default horizontal bars are single-color with direct labels (the label carries the meaning, not the color).
 - Bars: `radius-xs` top corners (right corners for horizontal), 60 to 70% of the band width, baseline 1 px `viz-axis`. Gridlines 1 px `viz-grid`, 3 to 5 horizontal lines at "nice" values, starting at 0. Lines: 2 px, points 6 px with a 2 px `surface` ring.
@@ -1172,6 +1503,7 @@ No pie or donut charts, no gauges, no 3D, no gradients, no area fills, no dual a
 - Small screens: fewer ticks (every other day label at < 768 px), horizontal bars stay horizontal, charts are full width.
 - Loading: a skeleton of the panel with the title and grey bars, not an empty axis frame. Empty: the panel shows "No tickets in this window" with a link to "Send a test email". Error: the panel shows the error notice with Retry.
 - No entrance animation.
+- Themes (v2): every chart colour is a token (`viz-*`, `viz-grid`, `viz-axis`, `surface` for point rings), so charts switch with the theme; no hex in SVG. Dark values are in 6.2 and checked in 6.3.
 
 ---
 
@@ -1239,7 +1571,7 @@ Errors state cause and recovery, and never blame the user.
 
 **Purpose:** a single operator password plus the person's display name (used as `decided_by`). Details of the auth backend are being built now; this is the minimal design.
 
-**Layout:** `canvas` page, content vertically centered (top-aligned with 64 px offset below 600 px height), panel `max-w-auth` (360 px) on `surface` with 1 px `line`, `radius-lg`, 24 px padding. Above the panel: the wordmark and one sentence, "Review the AI's replies to your store's customer emails." (`text-small`, `fg-secondary`).
+**Layout:** `canvas` page, content vertically centered (top-aligned with 64 px offset below 600 px height), panel `max-w-auth` (360 px) on `surface` with 1 px `line`, `radius-xl`, `shadow-xs`, 24 px padding (v2: `radius-xl` and the shadow). Below the panel, 24 px down: the theme switch (12.5), same width as the panel. Above the panel: the wordmark and one sentence, "Review the AI's replies to your store's customer emails." (`text-small`, `fg-secondary`).
 
 **Form:**
 - h1 "Sign in" (`text-title`).
@@ -1288,7 +1620,7 @@ Actions: "Send a test email" (link) and "Dismiss".
 **Sections** (order and placement in 12.3):
 
 1. **Approval slip** (14.6) or **decision record** (16.5).
-2. **Customer email** (h2 "Customer email"): from line ("From Jane Doe <jane@example.com>"), the body on `surface-sunken` with a 2 px `line-strong` left border, `text-prose`, `pre-wrap`, plain text only, no auto-linking (URLs show as text so nobody clicks a phishing link by accident), collapsed after 20 lines with "Show full email". A small caption above the body: "Untrusted customer text" only when a Security reason is present.
+2. **Customer email** (h2 "Customer email"): from line ("From Jane Doe <jane@example.com>"), the body on `surface-sunken` with a 2 px `line-strong` left border and `radius-md` on the right corners (the quote style, both themes), `text-prose`, `pre-wrap`, plain text only, no auto-linking (URLs show as text so nobody clicks a phishing link by accident), collapsed after 20 lines with "Show full email". A small caption above the body: "Untrusted customer text" only when a Security reason is present.
 3. **AI analysis** (h2 "AI analysis", with the tag "AI-generated"): a definition list: Category; Category confidence (section 17); "What the customer wants" (`intent`); "Decision summary" (`decision_summary`, `text-body`). Only `decision_summary` is shown; there is no reasoning trace anywhere in the UI.
 4. **Order** (h2 "Order {name}", `Package` icon not needed in the heading): from `order_snapshot`:
    - Summary row: placed date, financial status (Paid, Partially refunded, Refunded, …), fulfillment status ("Not shipped" for null), total with currency.
@@ -1297,7 +1629,7 @@ Actions: "Send a test email" (link) and "Dismiss".
    - Refunds already made (amount, date, note) and discount codes, when present.
    - Cancelled orders: attention notice "Cancelled on {date} ({reason})."
    - Money amounts always with currency, from the order's `currency`, formatted with `Intl.NumberFormat`.
-5. **Draft reply** (h2 and helper line per the outcome table in 16.5): a `surface` block with a 1 px `line` border and a header line "To {email} · Re: {subject}", body `text-prose` `pre-wrap`, a "Copy reply" icon button. In edit mode: a textarea pre-filled with the draft (`text-prose`, min 12 rows, auto-grows to 60% of the viewport, then scrolls), character count of 10,000, the optional "Note for the record" field, and the bar in 14.7. Below it, **Policies cited** (section 18) in one-column layout.
+5. **Draft reply** (h2 and helper line per the outcome table in 16.5): a `surface` block with a 1 px `line` border, `radius-lg` and a header line on `surface-sunken` "To {email} · Re: {subject}", body `text-prose` `pre-wrap`, a "Copy reply" icon button. In edit mode: a textarea pre-filled with the draft (`text-prose`, min 12 rows, auto-grows to 60% of the viewport, then scrolls), character count of 10,000, the optional "Note for the record" field, and the bar in 14.7. Below it, **Policies cited** (section 18) in one-column layout.
 6. **Reply delivery** (h2 "Reply delivery"): state per 16.2 with time; failed and stuck states offer retry (15.6). After a retry: "Retried by {reply_retried_by}, {reply_retried_at}" (`text-small`, `fg-tertiary`).
 7. **Cost and usage** (collapsed; summary line visible: "3 LLM calls · $0.0042 · 2.1 s"): calls, prompt/completion/total tokens ("estimated" tag when `tokens_estimated`), cost (lower bound wording when `calls_without_cost > 0`), total latency, errors and timeouts, "Fallback model used" when true, models in mono, "Mock model" tag when `is_mock`.
 8. **Agent steps** (collapsed; "4 tool calls"): each tool call as tool name (mono), input (key: value, mono caption) and result (`text-small`). This shows what the agent looked up, not its reasoning.
@@ -1400,7 +1732,7 @@ Target: WCAG 2.2 AA. Accessibility outranks visual preferences everywhere in thi
 
 ### 22.2 Focus
 
-- Every interactive element has a visible focus indicator: `outline: 2px solid var(--color-focus); outline-offset: 2px` on `:focus-visible`. An outline, not a box-shadow, so it survives Windows forced-colors mode. Inside scroll containers and rows the offset is `-2px` so it is not clipped.
+- Every interactive element has a visible focus indicator: `outline: 2px solid var(--color-focus); outline-offset: 2px` on `:focus-visible`. `focus` is petrol-600 in light and petrol-300 `#78CDDC` in dark; it is at least 5:1 against every surface it can sit on in both themes (6.3). An outline, not a box-shadow, so it survives Windows forced-colors mode. Inside scroll containers and rows the offset is `-2px` so it is not clipped.
 - Never remove the outline from an interactive element without this replacement.
 - **Programmatic focus targets (D-39):** non-interactive elements that receive focus only from script (`tabindex="-1"`: the page h1 after navigation, dialog titles, the ticket h1, the "Ticket not found" h1) show no focus ring, because they are not controls and a ring makes them look like text fields; screen readers still announce them and the next Tab continues from there. The form error summary is the exception: it keeps its danger notice border, which marks where focus went. Every element in the tab order keeps the ring.
 - Focus is never hidden by sticky UI: `scroll-padding-top` and `scroll-padding-bottom` match the top bar and the decision bar.
@@ -1442,7 +1774,8 @@ Shortcuts appear in tooltips and as `Kbd` hints in the decision bar only when `(
 - Targets at least 24 x 24 px (WCAG 2.5.8), 32 px by default, 44 px on coarse pointers.
 - No hover-only information or actions.
 - Works at 200% and 400% zoom (400% equals the 320 px layout).
-- Respects `prefers-reduced-motion` (section 23) and `forced-colors: active` (badges and focus keep borders and outlines; risk rules use `border`, not `background`).
+- Respects `prefers-reduced-motion` (section 23) and `forced-colors: active` (badges and focus keep borders and outlines; risk rules use `border`, not `background`; shadows and the frame tint disappear in forced colors, which is why selection and floating layers also carry borders).
+- Respects `prefers-color-scheme` when the theme is System (12.5). Both themes meet the same AA pairs (6.3); neither is "the accessible one".
 - Authentication allows paste and password managers (21.1).
 
 ---
@@ -1466,6 +1799,8 @@ Motion is functional only: it confirms a cause and effect, or keeps spatial cont
 - Processing spinner: `CircleNotch` rotating 800 ms linear, only in the ticket header and in loading buttons.
 - Skeleton pulse: 1.6 s ease-in-out, opacity 1 → 0.6.
 - No page transitions, no list stagger, no scroll reveals, no number count-ups, no chart entrance animations.
+- **Theme change (v2, D-61):** instant. While the user switches, `data-theme-switching` suppresses all transitions for two frames so the page changes in one step instead of fading element by element; when the OS flips the theme in System mode, the ordinary 120 ms colour transitions may run, which is acceptable. No cross-fade, no circular reveal, no View Transition.
+- **Segmented thumb and nav items (v2):** colour, border and shadow change with `--duration-fast` (120 ms) `--ease-standard`; nothing slides.
 - Animations never block input and can be interrupted; correctness never depends on `animationend`.
 - **`prefers-reduced-motion: reduce`:** all transforms are removed (dialogs, drawer, toasts and popovers only fade, 120 ms); the spinner stops and shows a static icon beside the "Processing" or loading text; skeleton pulse off.
 
@@ -1507,8 +1842,11 @@ Do not:
 17. Use spinners for page loads (use skeletons) or skeletons for button actions (use button loading).
 18. Use pie or donut charts, gauges, dual axes, 3D or animated charts.
 19. Animate layout properties, stagger lists, or ignore reduced motion.
-20. Ship a dark mode that was not designed and contrast-checked (v1 is light only).
+20. Ship either theme without checking its contrast pairs in 6.3; build dark mode by inverting colours, CSS `filter`, pure black (`#000`) backgrounds or glows (v1's wording, "v1 is light only", is superseded by D-53).
 21. Copy the visual identity of Linear, Stripe, Intercom, Attio or Vercel (their accents, fonts or signature layouts).
+22. Use `dark:` utilities, `prefers-color-scheme` media queries or JavaScript theme checks for colours in components; colours come only from the `light-dark()` tokens (D-61).
+23. Use the muted secondary for text, status, risk or the primary action, or tint reading surfaces (email, draft, policy text sit on `surface` / `surface-sunken`, never on `muted`) (D-54).
+24. Animate the theme change (cross-fades, circular reveals), or put the theme switch behind an icon-only button (12.5).
 
 ---
 
@@ -1537,7 +1875,7 @@ What the dashboard needs that the committed API (as read on 2026-12-12) does not
 | G-16 | A structured reason when a ticket failed because of the daily LLM budget | **Resolved (a3845ca, migration 0009):** `Ticket.failure_reason` is `"llm_budget"` or null, set from the exception type | None | 20.3 uses `failure_reason`; the "daily LLM budget reached" substring is a fallback only when the field is absent (D-51) |
 | G-15 | Filtering the queue by source (for example hiding test or demo tickets) | No `source` filter on `GET /tickets` | Add `source` (repeatable) to `GET /tickets` | No source filter in v1; the source tag on each row identifies test tickets |
 
-**Dependencies the design implies (each needs an ADR under CLAUDE.md):** `@phosphor-icons/react` (icons). Nothing else: fonts come from `next/font` (part of Next.js), dialogs use native `<dialog>`, charts are hand-built SVG, markdown is offered as a download and shown raw (no markdown renderer).
+**Dependencies the design implies (each needs an ADR under CLAUDE.md):** `@phosphor-icons/react` (icons). Nothing else (v2 adds none: Instrument Sans comes through `next/font/google`, themes need no library): fonts come from `next/font` (part of Next.js), dialogs use native `<dialog>`, charts are hand-built SVG, markdown is offered as a download and shown raw (no markdown renderer).
 
 ---
 
@@ -1548,11 +1886,11 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | ID | Decision | Conflict | Resolution | Decided by |
 |---|---|---|---|---|
 | D-1 | Base style: Swiss minimalism + data-dense dashboard | UI/UX Pro Max `product` search recommends "Glassmorphism + Flat Design" for SaaS | Rejected glassmorphism (brief bans glass and glow; it also hurts contrast). Used the design-system and `style` results instead. | ui-ux-architect |
-| D-2 | Accent petrol `#136B78`; orange reserved for money | Design-system palettes: blue + orange CTA, navy + green CTA | Orange cannot be both the call to action and the money warning; green cannot be both accent and success. Took the Productivity Tool direction (blue-green) and the B2B Service ink neutrals, darkened for white-text AA. | ui-ux-architect |
-| D-3 | IBM Plex Sans + IBM Plex Mono | Design-system type: Calistoga + Inter; Outfit + Work Sans | Display serif is for marketing; Inter alone is the generic AI-dashboard look; the brief asks for an own identity. Plex comes from the skill's "Financial Trust" and "Developer Mono" pairings; Plex Mono replaces JetBrains Mono for family cohesion. | ui-ux-architect |
+| D-2 | **Neutrals part superseded by D-54** (sage-slate instead of the warm ink neutrals); the accent and the orange rule stand. Accent petrol `#136B78`; orange reserved for money | Design-system palettes: blue + orange CTA, navy + green CTA | Orange cannot be both the call to action and the money warning; green cannot be both accent and success. Took the Productivity Tool direction (blue-green) and the B2B Service ink neutrals, darkened for white-text AA. | ui-ux-architect |
+| D-3 | **UI face superseded by D-55** (Instrument Sans); IBM Plex Mono stands. IBM Plex Sans + IBM Plex Mono | Design-system type: Calistoga + Inter; Outfit + Work Sans | Display serif is for marketing; Inter alone is the generic AI-dashboard look; the brief asks for an own identity. Plex comes from the skill's "Financial Trust" and "Developer Mono" pairings; Plex Mono replaces JetBrains Mono for family cohesion. | ui-ux-architect |
 | D-4 | No GSAP, no scroll reveals; CSS transitions only | Design-system "Motion" attached a GSAP scroll-reveal snippet | New dependency (CLAUDE.md) and marketing-page motion; the motion dial was set to 2 (subtle). | ui-ux-architect |
 | D-5 | App structure, not "Hero + Features + CTA" | Design-system pattern is a landing page | Not applicable to a signed-in dashboard. The demo's first-visit explanation is a dismissible notice in the inbox. | ui-ux-architect |
-| D-6 | Light mode only in v1; tokens ready for dark | The style supports dark mode; the stack searches recommend complete dark schemes; the design-system lists "dark mode by default" as an anti-pattern | A dark mode doubles the review matrix (4 widths × 2 themes) and every contrast check. Deferred; semantic tokens make it a later, separate change that must be designed and checked, not inverted. | ui-ux-architect |
+| D-6 | **Superseded by D-53.** Light mode only in v1; tokens ready for dark | The style supports dark mode; the stack searches recommend complete dark schemes; the design-system lists "dark mode by default" as an anti-pattern | A dark mode doubles the review matrix (4 widths × 2 themes) and every contrast check. Deferred; semantic tokens make it a later, separate change that must be designed and checked, not inverted. | ui-ux-architect |
 | D-7 | UI text 14 px on desktop; 16 px for reading text and for inputs below 768 px | Skill rule `readable-font-size`: 16 px minimum body | 16 px minimum applies to mobile; the dense desktop tool uses 14 px UI text (the skill's data-dense style specifies 12 to 14 px), while everything read closely is 16 px and mobile inputs are 16 px to avoid iOS zoom. 12 px is used only for captions, never sentences. | ui-ux-architect |
 | D-8 | 32 px default controls; 44 px on coarse pointers; 24 px absolute minimum | Skill's 44 pt touch-target rule vs the dense dashboard style | The skill's own `web-target-size` rule says web conformance is 24 px and native 44 pt guidance should not be assumed for web; coarse pointers still get 44 px. | ui-ux-architect |
 | D-9 | Phosphor icons, weight regular | The brief suggests lucide as an example; UI/UX Pro Max's default icon library is Phosphor | Followed the skill's documented default; one library only. Needs an ADR before installing (CLAUDE.md dependency rule). | ui-ux-architect (orchestrator to confirm with the ADR) |
@@ -1605,8 +1943,21 @@ Every resolved conflict between skill output, other skills, agents and repositor
 | D-50 | **Accepted, one copy change, one log addition.** Choices made in the D-49 build (22de1d9) where this document was silent: (1) the sign-in demo password needs web `DEMO_MODE` and API `demo_mode = true`; on a mismatch the notice is absent with no visible explanation, and the server logs a warning instead; (2) demo edit mode says "Save edited reply" / "Review and save…"; (3) the non-demo "not queued" toast gets a pointer to the reason: "Approved. The reply was not queued for sending; see the Delivery section."; (4) a leading "not emailed:" in `reply_error` is stripped before display; (5) the queue budget notice sits above the failed-replies and orientation notices; (6) the Stats spend line is hidden in the empty-window state | Frontend questions after 22de1d9 (item 1 came from code review) | (1) Security outranks the UI/UX Pro Max rule `empty-nav-state` ("explain why instead of silently hiding"; a Quick Reference rule, the dataset search returned no verified match): the explanation is for the operator, not the anonymous visitor, and a visitor message would reveal the deployment's state; the operator gets it in the server log and, once signed in, in D-48's banner. (3) UI/UX Pro Max `error-recovery` (dataset: "Provide clear next steps"): a toast that reports a non-send must say where the reason is. (5) Notices stack by urgency. (6) No ticket in the window means no ticket spend; the budget-reached notices live elsewhere. **Frontend change:** `web/lib/demo-copy.ts` `approvedToast` (new non-demo string, update `web/tests/unit/demo-copy.test.tsx`); a one-time server-side warning where `demoPasswordToShow` returns null while `DEMO_MODE` is on (cause only, never the password). Everything else is already as built. | frontend engineer and code reviewer via orchestrator; decided by ui-ux-architect |
 | D-51 | (1) A budget failure is recognised by `failure_reason === "llm_budget"`; the "daily LLM budget reached" substring is a fallback only when the field is absent. (2) The misconfigured-demo banner (web `DEMO_MODE` on, API `demo_mode` false or config unreadable) no longer mentions sample data or a shown password; it becomes an attention-tone warning: at >= 768 px "Demo mode is not confirmed by the API, so approved replies to email tickets may be sent to customers."; below 768 px "Demo not confirmed: replies may be emailed." | Full-branch code review after 54d0f75: (1) the API added `Ticket.failure_reason` (a3845ca, migration 0009), closing G-16; (2) D-48's fallback sentence "Anyone with the demo password, shown on the sign-in page, can make changes." appears only in the state where D-50 hides the password, so it was false wherever it showed | Truthful copy (D-48): in this state nothing is known about sample data, reset or the password, but one thing matters to the signed-in operator: the API is not in demo mode as far as the dashboard can tell, so approvals may email real customers. That is a safety warning, so attention tone with icon and text (not color alone), still not dismissible. Contrast: `attention-fg` on `attention-bg` and `attention-icon` on `attention-bg` are already in 6.3. A `failure_reason` of null does not fall back to string matching, so a new API never relies on text. **Frontend change:** `web/app/(app)/layout.tsx` (fallback banner copy, tone and icon), the failed-ticket budget recognition (use `failure_reason`, keep the substring only when the field is missing), the `Ticket` type, and their tests. | code reviewer via orchestrator; decided by ui-ux-architect |
 | D-52 | **All four findings accepted.** M9-1: the queue budget notice's visible text becomes "Daily AI budget used up until {HH:MM} UTC." (hidden continuation " New tickets fail until then; failed tickets can be reprocessed after that."), with a no-break space before "UTC"; wrapping stays allowed. M9-2: approval-rate captions say "approved or auto-approved, of decided tickets", and the chart summary says "Share of each day's decided tickets that were approved or auto-approved, per day (UTC). {n} day(s) with decisions." M9-3: the money dialog ends with "Demo: nothing is emailed." in demo mode ("Test ticket: nothing is emailed." for test tickets), like the quick dialog. M9-4: citation source path = `doc_title` plus the `heading` segments after the title, joined with " › " | Milestone 9 design review of 54d0f75 (approved, with findings M9-1 to M9-4) | M9-1: the compact notice (D-45) is one line by design; shortening keeps the term "Daily AI budget" used by the other notices, and the no-break space prevents the reported "until / 00:00 UTC." split if it still wraps. M9-2: `approval_rate` counts decisions (`auto`, `approve`, `edit`) over decided tickets, not deliveries (`api/app/stats/queries.py`), so the new wording is true in every mode. M9-3: both approve dialogs say the same thing about email. M9-4: `heading` is the full path from the H1 (`api/app/rag/chunking.py`, separator " > "), so prefixing `doc_title` repeated it. **Frontend change:** the queue budget notice copy; `web/app/(app)/stats/page.tsx` and `web/app/(app)/reports/[week]/page.tsx` (caption); `web/components/stats/stats-charts.tsx` (summary); the money dialog's demo and test line; `web/components/ticket/citations.tsx` (source path); and their tests. **API note (not a design gate):** the weekly report markdown says "Approval rate (reply sent, of decided)" (`api/app/analytics/render.py`), and the stats and analytics model field descriptions say "Replies sent"; the same wording would keep them true. | design reviewer via orchestrator; decided by ui-ux-architect |
+| D-53 | **Light, dark and system themes** (supersedes D-6). System is the default and follows `prefers-color-scheme` live; Light and Dark override it. Both themes have complete semantic token sets designed together and contrast-checked pair by pair (6.2, 6.3); dark is a tinted charcoal, not black and not an inversion. Review matrix expanded (12.5, D-65). Anti-pattern 20 rewritten. | The owner asked for "light/system/dark mode". D-6 had deferred dark mode because it doubles the review matrix and every contrast check | The cost D-6 named is paid here: every pair in 6.3 is listed for both themes, and the review matrix is expanded only where it matters (D-65). D-6's condition ("designed and checked, not inverted") is met. The skill's own anti-pattern "dark mode by default" (1.1) is respected: the default is System, not Dark. UI/UX Pro Max Quick Reference rules applied: `dark-mode-pairing`, `color-dark-mode`, `color-accessible-pairs`; style search "Dark Mode (OLED)" taken for `color-scheme` and high text contrast, rejected for pure black and neon (1.3). | owner request via orchestrator; decided by ui-ux-architect |
+| D-54 | **Muted secondary: sage-slate neutrals** (supersedes D-2's "B2B Service ink neutrals" part and identity rule 1 "paper and ink"; the petrol accent of D-2 stands). The frame (`canvas`, `sidebar`) is sage-slate `#E9F1EE` / `#131917`; `muted` fills (`#E1EAE7` / `#242A28`) carry secondary buttons, segmented tracks, `Kbd` and neutral badges; work surfaces stay white (light) or a lighter charcoal (dark). OKLCH hue 172, chroma ≤ 0.013 | The owner: "use some mute color as a secondary, I do not want only white". Options: dusty blue, slate, sage, warm grey (v1) | Skill colour search "muted sage neutral calm" returned "Sage neutral + calm teal" (sage background with a teal accent), the closest dataset match to our petrol; "slate dusty blue professional" returned tinted-slate muted surfaces for B2B (1.3). Sage-slate (h 172) is analogous to petrol (h 210), so the frame and the accent read as one family and the accent still stands out by chroma (0.08 vs ≤ 0.013). Dusty blue was rejected because it sits next to the info tone (h 257) and would make "In progress" badges blend into the chrome. The warm signals (amber 72, orange 45, red 27) stay far from the cool frame in both themes, keeping identity rule 3. Success green (h 149) is 23° away but at ten times the chroma, and success is never colour-only. Muted is never used for text, status or the primary action (6.2). | ui-ux-architect |
+| D-55 | **UI typeface Instrument Sans** (supersedes D-3 for the UI face; IBM Plex Mono stays for evidence). Self-hosted through `next/font/google` as one variable file. Because its default figures are proportional, `body` sets `tabular-nums` globally and running prose switches to `proportional-nums` (7.3) | "As modern as possible": Plex Sans reads as a 2017 corporate face. Skill typography results: Plus Jakarta Sans (Enterprise SaaS, the design-system's pick), Fira, Outfit + Work Sans, Inter | Measured from the Google Fonts source files on 2026-12-12 (the dataset has no OpenType data): Instrument Sans, Onest, Figtree and Schibsted Grotesk have a `tnum` feature, Hanken Grotesk has none, Plex Sans has tabular default figures. Width of the UI sample "Daily AI budget used up until 00:00 UTC. Needs approval Refund policy" at 14 px: Figtree 444, Hanken 443, Plex 446, **Instrument 456**, Schibsted 462, Onest 467 px. Instrument Sans: contemporary, crisp, variable, x-height equal to Plex (0.51 em), only 2.3% wider, not another product's signature face. Rejected: Plus Jakarta Sans and Inter (the default faces of AI-template dashboards), Geist (Vercel's signature, section 4), Onest and Schibsted (widest; the one-line notices of D-45 and D-52 would wrap sooner), Hanken (no tabular figures), Figtree (rounder, friendlier than the calm, accountable tone of section 2). Risk accepted: D-45 and D-52 notices may wrap at the edge widths; both already allow wrapping. Latin only: Cyrillic and Greek fall back to the system face (7.1). | ui-ux-architect |
+| D-56 | **Display type scale enlarged**: `text-title` 20/28, `text-page` 24/32, `text-metric` 28/36 weight 600, negative tracking on headings (7.2). Caption, small, body and prose unchanged | Modern product UIs use larger, calmer titles and numbers; the operator density (D-7) must not drop | Only the three display roles change, so dense rows, tables and controls keep their size. KPI values at weight 600 match the heading weight (no new weight; 700 stays unused). | ui-ux-architect |
+| D-57 | **Softer shapes and resting elevation**: `radius-md` 6 → 8 px, `radius-lg` 8 → 12 px, new `radius-xl` 16 px (dialogs, sign-in panel); new `shadow-xs` on work surfaces resting on the frame; shadow colours per theme (9.2, 9.3). Supersedes 9.3's "the interface is flat" | v1 was flat (borders only) by design; the owner wants modern | Skill style search "Soft UI Evolution": subtle depth, softer multi-layer shadows, radius 8 to 12 px, a11y risk low (1.3). Swiss minimalism stays the base (D-1). Shadows never carry meaning (forced colors drops them); hover never adds elevation (D-13 stands); no pills (anti-pattern 3). Dark mode shows elevation by lightness plus a 1 px border because shadows are weak on dark backgrounds. | ui-ux-architect |
+| D-58 | **Frame and inset work panel**: the sidebar loses its right border and shares the `canvas` colour; at >= 1024 px the queue and ticket sit in one inset `surface` panel (8 px frame gap, `radius-lg`, `shadow-xs`); stats, reports and test email keep the page on `canvas` with `surface` cards. The current nav item becomes a raised white item with the `indicator` bar (12.1, 12.2) | v1: sidebar on canvas with a line, full-bleed white work area. On the new sage frame, v1's current-item tint (`petrol-50`) is 1.05:1 against the canvas | Gives the "not only white" request its main expression without tinting reading surfaces. Costs 8 px per side at >= 1024 px; the queue widths (384/420 px) are unchanged, so the detail column gives up 8 px. Below 1024 px nothing is inset (density on small screens). Selection stays non-colour: raised fill + `shadow-xs` + 2 px bar + `aria-current`. | ui-ux-architect |
+| D-59 | **Secondary buttons use the muted fill with a `line-strong` border** instead of a white fill with a 3:1 `line-control` border (14.4). Inputs, checkboxes, radios and the selected segment keep `line-control` (3:1) | WCAG 1.4.11 vs the modern look (heavy dark outlines on every secondary button read as dated) | WCAG 1.4.11 asks for 3:1 only for the visual information *needed to identify* a component; a button's visible text label identifies it, so its boundary may be decorative. An empty input has no such label inside it, so fields keep the 3:1 border. The skill's Quick Reference `state-clarity` is kept: hover and pressed are distinct fills (`muted-hover`, `muted-pressed`) plus the focus outline. This is a deliberate trade-off and the design reviewer may challenge it on real screenshots; fallback if they do: `border-line-control` on secondary buttons, nothing else changes. | ui-ux-architect |
+| D-60 | **Segmented control with a raised thumb**: `muted` track, selected segment `surface-raised` + 1 px `line-control` + `shadow-xs` + weight 500 (14.15). Supersedes v1's `accent-muted` selected fill | v1's selected fill (`#D5EAEC` on white, 1.2:1) carried selection with tint and weight only | The thumb's border is 3:1 against the track in both themes (3.19 light, 3.11 dark), so selection is a measurable boundary, not just a tint. Petrol is kept for action and focus only (identity rule 2). | ui-ux-architect |
+| D-61 | **Theme implementation**: `light-dark()` colour pairs in `@theme`, `color-scheme` set from `<html data-theme>`, the attribute rendered on the server from the `sc-theme` cookie, a native-radio segmented switch in the sidebar footer, the drawer and the sign-in page, no inline script, no `next-themes`, no `dark:` colour utilities in components (11.1, 12.5). New tokens `fg-on-accent` and `fg-on-danger` replace `fg-inverse` on fills; `indicator` carries selection bars | Skill `--stack shadcn` result: complete `:root` and `.dark` schemes with `@theme inline`; `--stack html-tailwind`: `dark:` prefixes. Next.js stack searches for theme flash returned no match (1.3) | Complete schemes: kept. The `.dark` class block: replaced by `light-dark()` + `color-scheme`, because then System needs no JavaScript and no duplicated `@media (prefers-color-scheme: dark)` copy of every token, native controls follow the theme, and the first paint is right without a blocking script. `dark:` per component would be one-off colours (rule 3 of the design workflow). `fg-inverse` could not stay on the primary button: in dark mode the tooltip chip is light, so "inverse" text is dark, while button text stays white. `indicator`: the dark accent fill is 2.54:1 on the dark selected row, below 3:1. Browser floor: `light-dark()` is Baseline 2024; acceptable for an internal operator dashboard. Open verification items for the engineer are listed at the end of 11.1. | ui-ux-architect (stack conflict recorded) |
+| D-62 | **Selection, link and focus colours split by role in dark mode**: accent fill `#147684` (white text 5.31:1); links, focus ring and indicator `#78CDDC` (9.3:1 on the surface) | One petrol value cannot be both a white-text button fill and a 3:1 mark on dark surfaces | Two roles, two tokens (`accent` vs `fg-accent`/`focus`/`indicator`); in light mode they keep v1's values. | ui-ux-architect |
+| D-63 | **Demo banner restyled** with `banner-bg` / `banner-fg` (sage-800 / ink-700 strip, 12.05 / 11.52:1). Copy, height, grow, no-dismiss and the attention variant (D-49, D-51) unchanged | v1's `neutral-bg` strip would almost disappear against the new sage frame | A dark, quiet strip reads as a system notice in both themes without borrowing a signal colour (the misconfiguration state keeps the attention tone, so the two states stay distinct). | ui-ux-architect |
+| D-64 | **Approval slip header band** in the risk tone's `-bg`, separated by the tone's `-line` (14.6) | D-18 put Frontend Design's boldness on the slip; v2's softer surfaces make the 4 px rule alone quieter than before | The slip stays the one bold element. Text on the band is `fg` (12.5 to 15.8:1), and the risk is still named in words and carried by the rule, so colour is never the only signal. | ui-ux-architect |
+| D-65 | **Design review matrix for themes**: light at 375/768/1280/1440 for every route; dark at all four widths for `/sign-in`, `/inbox` and an awaiting-approval money ticket, at 375 and 1440 for the other routes; plus one no-cookie run with `prefers-color-scheme: dark` emulated to prove System and the no-flash first paint. Screenshot names carry the theme (12.5) | CLAUDE.md design workflow rule 4 names four widths; D-6 worried that dark doubles everything | Full coverage where the money decision happens and where first impressions are made; spot checks elsewhere, because the same tokens drive every route. The reviewer may widen it. | ui-ux-architect |
 
-Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397), D-40 to D-43 (frontend questions after b504dcc), D-44 to D-46 (design review round 2, adbb861), D-47 (frontend question after 0171613), D-48 (code review after 464f9a0), D-49 (milestone 9 public-demo safeguards, ADR 0009), D-50 (frontend and code-review questions after 22de1d9), D-51 (full-branch code review after 54d0f75), D-52 (milestone 9 design review of 54d0f75).
+Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review corrections), D-24 to D-30 (frontend build departures), D-31 to D-39 (design review, 6f3c397), D-40 to D-43 (frontend questions after b504dcc), D-44 to D-46 (design review round 2, adbb861), D-47 (frontend question after 0171613), D-48 (code review after 464f9a0), D-49 (milestone 9 public-demo safeguards, ADR 0009), D-50 (frontend and code-review questions after 22de1d9), D-51 (full-branch code review after 54d0f75), D-52 (milestone 9 design review of 54d0f75), D-53 to D-65 (owner request for a modern theme with a muted secondary and light/system/dark modes; D-61 records the conflict with the skill's shadcn and Tailwind stack results).
 
 ---
 
@@ -1626,3 +1977,4 @@ Agent conflicts raised so far: D-18 (Frontend Design), D-21 to D-23 (API review 
 | 2026-12-12 | D-50: D-49 build choices confirmed (sign-in demo password needs API confirmation, silent to visitors and logged for operators; demo edit labels; "not emailed:" prefix stripped; budget notice first in the queue; spend line hidden in the Stats empty state); non-demo "not queued" toast now points to the Delivery section. | ui-ux-architect |
 | 2026-12-12 | D-51: budget failures recognised by `failure_reason` (G-16 resolved; substring only as a fallback for an older API); misconfigured-demo banner replaced by an attention-tone "Demo mode is not confirmed" warning with no sample-data or password claim. | ui-ux-architect |
 | 2026-12-12 | D-52: milestone 9 review findings. Shorter one-line queue budget notice with a no-break space in the time; approval-rate captions no longer say "sent"; money dialog gets the demo/test email line; citation source path format without the repeated title. | ui-ux-architect |
+| 2026-12-12 | v2 "modern theme" (`feat/modern-theme`), D-53 to D-65: light, dark and system themes with `light-dark()` tokens and a server-rendered cookie switch (new 12.5, 11 rewritten with a v1 → v2 migration table and the token vocabulary); sage-slate muted secondary and frame-and-inset-panel layout; new tokens (`sidebar`, `surface-raised`, `field`, `muted*`, `fg-on-accent`, `fg-on-danger`, `indicator`, `banner-*`, `radius-xl`, `shadow-xs`); Instrument Sans UI face with global tabular figures; larger display type; radius 8/12/16 and resting shadows; secondary buttons, segmented controls, slip header band, demo banner restyled; 6.3 contrast table for both themes; new skill provenance 1.3. D-2, D-3 and D-6 marked superseded in part or whole. | ui-ux-architect |
