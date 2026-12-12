@@ -11,7 +11,8 @@
 - **Round 4 result (commit `9023d8d`):** 0 critical, 0 major, 0 minor, 2 optional (section 12).
 - **Milestone 9 result (commit `54d0f75`, branch `docs/release`):** 0 critical, 0 major, 2 minor, 2 optional (section 13).
 - **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14).
-- **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15). The only verdict line is at the end of the file.
+- **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15).
+- **Modern theme v2 round 2 result (commit `a619d9c`):** T-1 to T-5 and T-8 fixed; 0 critical, 0 major, 0 minor, 3 optional (T-6, T-7 and the new R2-1) (section 16). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1036,7 +1037,7 @@ DEGRADED: single-context (delegated run). Impeccable's critique wants its design
 | Reduced motion | Dialog transform removed, 120 ms opacity only; button colour transitions off |
 | Theme change | `data-theme-switching` suppresses transitions; the page changes in one step |
 | Print | With the dark cookie, `@media print` resolves `color-scheme: light` |
-| `theme-color` meta | Correct on every full load (light, dark, or both with media queries for System). **Not** updated when the switch is used, and not on later client-side navigation either (T-2) |
+| `theme-color` meta | At `eb2f475`: correct on every full load (light, dark, or both with media queries for System), but **not** updated when the switch is used, and not on later client-side navigation either (T-2). **At `a619d9c` (section 16.2): fixed.** Switching rewrites the tags at once: exactly one `#131917` tag after Dark, the light/dark media pair after System. After client navigations and a reload, the first tag in the document (the one browsers use) always carries the current theme's colour. Extra tags re-inserted by React carry the other colour but come later, so they have no effect (D-74, D-76) |
 | Reflow | No horizontal page scroll at 320, 375, 768, 1280 or 1440 in either theme, including a ticket with a 3,000-character email, an 80-character URL and a 75-character address |
 | Page scroll at 1280/1440 | Inbox and ticket pages do not scroll (document height = viewport) in both themes |
 
@@ -1189,6 +1190,149 @@ Measured contrast matches DESIGN.md 6.3 in both themes, and axe is clean on 94 s
 
 No critical or major issues remain. T-1 to T-5 are minor and should be fixed in a follow-up. T-1, T-2 and T-3 are small `web/` changes; T-4 and T-5 need a decision from the architect first. T-6 to T-8 are optional. Any later `web/` change needs a new review round.
 
-Reviewed commit: eb2f4755961f9a6fb760d59da923c6220a27466d
+Modern theme v2 reviewed commit `eb2f4755961f9a6fb760d59da923c6220a27466d`; its verdict: approved for that commit (superseded by section 16, because `web/` changed afterwards).
+
+---
+
+## 16. Modern theme v2, round 2 (fixes for T-1 to T-5 and T-8)
+
+- **Commit reviewed:** `a619d9c`.
+- **Changes since `eb2f475`:**
+  - `5e17afd`: D-69 to D-72.
+  - `0e1a183`: inset `surface` panel below 1024 px with the header block on `canvas`; forced-colours segments; compact queue view tabs; live theme-color rewrite; "No data" spacing; `text-wrap: pretty` on field help.
+  - `a9e470f`, `32d0072`, `e47fd53`: D-73 to D-75a (header text aligned with the panel text below `lg`; the 3 px inbox row offset accepted).
+  - `7de9f96`: theme-color tags never detached; a tab follows a theme changed in another tab.
+  - `a619d9c`: D-76.
+- **Later commit on the branch:** `b8ab668` (after this review started) changes only the wording of `docs/DESIGN.md` 12.5 and D-76. `web/` is identical between `a619d9c` and `b8ab668`, so this review also covers the frontend at `b8ab668`. The new wording matches what I measured in 16.2.
+- **Setup:** as in 15.1, with these differences:
+  - **Data:** a new scratch database `copilot_theme_review2` (migrations, ingest, 40 demo tickets, weekly reports for the weeks of 2026-11-30 and 2026-12-07). It was dropped afterwards.
+  - **Servers:** API on 8100, a production build of `a619d9c` on 3400.
+  - **Left alone:** the shared database container stayed running, because the owner's preview uses it. The preview ports 8200 and 3500 were not touched.
+- **Build problem I had to work around:** my first capture ran against a broken build. `/stats` served a bare error page ("Invariant: The client reference manifest for route "/stats" does not exist"), and that page caused all 40 axe violations in that run. The `web/.next` folder also held a `.next/dev` folder from a dev server, so the build output was mixed or corrupted. I stopped my server, ran `pnpm build` again and restarted it, and the manifest was then present. Every result below comes from the rebuilt app. No `web/` code was implicated.
+- **Impeccable:** Operate mode. I used `audit` (axe, rendered contrast, forced colours, the detector), `adapt` (320, 375, 768, 1280, 1440), `harden` (long email, cross-tab, theme-color across navigations) and `critique` against `craft-floor.md`.
+
+### 16.1 Status of round 1 findings
+
+| ID | Where I checked | Status | Evidence |
+|---|---|---|---|
+| T-1 | `/stats` and `/reports/2026-12-07` at 1440; the stats screens in the full matrix | **Fixed** | Details below the table |
+| T-2 | Drawer switch at 375: Light, Dark and System, then client navigations and a reload | **Fixed** | See 16.2 |
+| T-3 | Queue view tabs at 1280 and 1440, light and dark; 768 by screenshot | **Fixed** | The tabs now take two rows at both widths: the track is 351 × 56 px at 1280 and 387 × 56 px at 1440, with 8 px segment padding (D-71). At 768 they fit on one row. Screenshots: `queue-view-tabs-1280-light`, `queue-view-tabs-1440-light` |
+| T-4 | Forced colours, both app themes, each under a light and a dark high-contrast palette | **Fixed** | Details below the table |
+| T-5 | Inbox and tickets at 375 and 768 (and 320 for overflow), light and dark | **Fixed** | Details below the table |
+| T-8 | Sign-in at 375, 768 and 1440 | **Fixed** | Details below the table |
+
+**T-1 (the "No data" label):**
+- **Text:** the label now computes normal letter-spacing, weight 400 and 14 px. It was weight 600 before.
+- **Word space:** 2.81 px (it was 2.16 px).
+- **Screenshot:** `stats-kpi-no-data-1440-light-zoom3x`.
+
+**T-4 (forced colours):**
+- **Selected segment:** filled with the system `Highlight` colour, with `HighlightText` text and a `Highlight` border.
+- **Unselected segments:** the border is in the `Canvas` colour, so they show no boxes.
+- **Focus:** a keyboard-focused selected segment shows a visible 2 px `HighlightText` outline.
+- **Controls checked:** the theme switch, the stats period window and the chart/table toggle.
+- **Screenshots:**
+  - `theme-switch-forced-colors-1440-light` and `-dark`;
+  - `theme-switch-forced-colors-1440-light-hc-dark` and `-dark-hc-dark`;
+  - `theme-switch-forced-colors-focus-1440-light`;
+  - `segmented-forced-colors-stats-1440-light`.
+
+**T-5 (the inset panel on phones and tablets):**
+- **Layout:** at 375 and 768 the inbox and the ticket show their header block on the sage `canvas`, and the content sits in an inset white `surface` panel. In dark mode it is an ink-850 panel on an ink-900 frame.
+- **Effect:** the phone no longer reads as mostly white, and the layout matches the inset panel on desktop.
+- **Header alignment (D-75):**
+  - Inbox: the h1 starts at x = 24, and the first row's text at x = 27 (the 3 px that D-75a accepts).
+  - Ticket: the h1 starts at x = 24 at 375 and x = 48 at 768.
+- **Overflow:** none at 320 in dark on the inbox, ticket, stats and test email pages.
+- **Screenshots:** `inbox-{375,768}-{light,dark}`, `ticket-money-`, `ticket-auto-` and `ticket-security-{375,768}-{light,dark}`, and `ticket-long-email-375-dark`.
+
+**T-8 (sign-in helper text):**
+- **Wrapping:** the helper computes `text-wrap: pretty`, and its lines are 237 px and 84 px wide at 375, 768 and 1440. No word sits alone on the last line.
+- **Detector:** the live detector on `/sign-in` returns no findings at 1440x900 or 390x844.
+
+### 16.2 Theme-color and cross-tab behaviour (`a619d9c`)
+
+| Step | `meta[name=theme-color]` values in document order | Effective colour (the first matching tag) |
+|---|---|---|
+| Load with Light | `#e9f1ee` | light canvas ✔ |
+| Choose Dark in the drawer | `#131917` (exactly one tag) | dark canvas ✔ |
+| Choose System | the light/dark media pair | follows the OS ✔ |
+| Dark, then a client navigation to `/stats` | `#131917`, `#e9f1ee` | dark ✔ (the second tag is React's re-inserted one; D-74, D-76) |
+| Reload | `#131917` | dark ✔ |
+| Light, then two client navigations | `#e9f1ee`, `#131917` | light ✔; no page errors |
+| Dark chosen on sign-in, then signed in | `#131917`, `#131917` | dark ✔ (a harmless duplicate) |
+
+**Cross-tab (D-76):**
+- **Setup:** tab A switched to Dark while tab B stayed open.
+- **Client navigation in tab B:** tab B kept its theme, as 12.5 specifies.
+- **Quick approve in tab B:** after this server action, tab B adopted Dark. The checked radio, `data-theme`, the body background and the theme-color (`#131917`) all changed, with no page errors.
+- **Reload in tab B:** still dark.
+- **Not reproduced:** the known gap that D-76 records.
+
+### 16.3 Regression checks on the rest of the theme
+
+These are unchanged from 15.3:
+- **System:** follows an emulated OS dark preference and a live flip.
+- **No JavaScript:** the first paint is correct.
+- **Invalid cookie:** falls back to System.
+- **Keyboard:** 7 Tab stops reach the switch. The arrow keys switch the theme and write the cookie, and the choice persists after a reload. The theme-color now updates immediately.
+- **Reduced motion and print:** reduced motion is respected, and printing resolves to light.
+- **Sign-in:** a theme chosen on the sign-in page carries into the app.
+
+**Hover states** (all rgb values, written as `start → hover`):
+
+| Element | Light | Dark |
+|---|---|---|
+| Secondary button | (225, 234, 231) → (215, 225, 221) | (36, 42, 40) → (42, 49, 46) |
+| Dialog close | transparent → (225, 234, 231) | transparent → (36, 42, 40) |
+
+### 16.4 Contrast, axe and the detector (round 2)
+
+**Rendered contrast** (the 15.4 script, with the real background composited): I checked sign-in, inbox, four tickets, stats, the weekly report and test email, in both themes, at 1440, 375 and 768.
+- **Result: 0 text runs below AA.**
+- **Lowest values at 1440:** 5.65:1 in light (`fg-tertiary` on `canvas` and the sidebar) and 5.31:1 in dark (white on the primary fill).
+- **Lowest on the light inbox at 375 and 768:** 6.49:1.
+- **Selected-row indicator:** 5.63:1 in light (`#136B78` on `#EEF6F7`) and 7.43:1 in dark (`#78CDDC` on `#113339`).
+
+**axe-core 4.14.1: 0 violations on 94 scans.**
+- **Full matrix (84 scans):** sign-in, inbox, three tickets, stats, reports, a weekly report, test email and the money dialog at 375, 768, 1280 and 1440, plus the drawer at 375 and 768, all in light and dark. No horizontal overflow on any of them.
+- **Flows (10 scans):** test-email errors, the discard and reject dialogs, an approved ticket with its toast, and the sign-in error, each in both themes.
+
+**Detector:**
+- **Source scan:** the same single pinned side-tab, `customer-email.tsx:43`.
+- **Inbox and money ticket at 375:** the same categories as 15.8 (side-tab, cramped-padding, nested-cards, thin-border-wide-shadow, overused-font).
+- **Nested cards:** the money ticket's slip and decision record are now bordered cards inside the new inset panel. Desktop has had the same relationship since D-58, so I do not count it as a new finding.
+
+### 16.5 New findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| R2-1 | Optional | Any page with two tabs open, both themes | Another tab's theme choice reaches this tab only on a refresh: a reload, or `router.refresh()` after a server action. A client navigation does not apply it, and D-76 records a known gap after a local switch. Both are documented, and a fix is planned. For a display preference this is acceptable. | The planned D-76 fix: compare the server value with the theme shown on the page, on every render. |
+
+T-6 (rounded side-stripe notices) and T-7 (Instrument Sans) are unchanged and remain optional.
+
+### 16.6 Screenshots (round 2)
+
+`docs/screenshots/after/` was re-captured at `a619d9c` under the same names as in section 15:
+- **Changed:** 110 files replaced.
+- **New (5):**
+  - `queue-view-tabs-1280-light` and `queue-view-tabs-1440-light` (T-3);
+  - `theme-switch-forced-colors-1440-light-hc-dark` and `theme-switch-forced-colors-1440-dark-hc-dark` (T-4);
+  - `theme-switch-forced-colors-focus-1440-light` (T-4).
+- **Coverage:** every route in light and dark at 375, 768, 1280 and 1440, the drawer, the dialogs, the forced-colours shots, the "No data" zoom, the long-email ticket and the ticket from the test form.
+- **Unchanged:** `docs/screenshots/before/` is still `main` at `b5dbf97` (section 15).
+
+### 16.7 Not tested, and limits
+
+- **Same as 15.10:** no real screen reader or physical phone, Chromium only, emulated OS preference and forced colours, and 1024 px not reviewed.
+- **Toolbar colour:** checked only in the DOM (tag order and values). I did not see a real mobile browser toolbar.
+- **D-76 known gap:** not reproduced. It is tracked as R2-1.
+
+### 16.8 Verdict
+
+T-1 to T-5 and T-8 are fixed as D-69 to D-76 specify, at the routes, widths and themes where I found them. Contrast is clean at 1440, 375 and 768 in both themes, and axe is clean on 94 scans. No critical or major issues remain. R2-1, T-6 and T-7 are optional.
+
+Reviewed commit: a619d9cf6aae391e3f06f7600de037c858627fa8
 
 Verdict: APPROVED
