@@ -8,7 +8,7 @@ An AI support assistant for a small online store. A customer email comes in, a L
 |---|---|
 | ![Inbox with the approval queue, reason badges and the theme switch](docs/screenshots/readme/inbox-light-1440.png) | ![A refund request held for approval: the reasons, the order facts, the customer email and the decision bar](docs/screenshots/readme/ticket-dark-1440.png) |
 
-This is a portfolio project, built by a team of AI agents with Claude as the orchestrator. After the initial commit, every change reached `main` through a pull request with CI; code changes were reviewed by a code review agent and dashboard changes by an independent design reviewer.
+This is a portfolio project, built by a team of AI agents with Claude as the orchestrator. After the initial commit, every change reached `main` through a pull request with CI; code changes were reviewed by a code review agent (recorded in each pull request or in [`docs/LEARNING.md`](docs/LEARNING.md)) and dashboard changes by an independent design reviewer.
 
 ## Tech stack
 
@@ -84,7 +84,7 @@ docker compose up -d --build
 docker compose exec api python -m app.tickets.seed_demo
 ```
 
-Open http://127.0.0.1:3000 and sign in with `DASHBOARD_PASSWORD` and the name you want recorded on your decisions. To use a real model, set `LLM_MOCK=false` and `OPENROUTER_API_KEY`; every setting is listed in [`.env.example`](.env.example). Development commands for the API, the dashboard and the eval suite are in [`CLAUDE.md`](CLAUDE.md) and [`web/README.md`](web/README.md); connecting a real mailbox is in [`n8n/README.md`](n8n/README.md).
+Open http://127.0.0.1:3000 and sign in with `DASHBOARD_PASSWORD` and the name you want recorded on your decisions. To use a real model, set `LLM_MOCK=false` and `OPENROUTER_API_KEY` (the policies are then embedded with the real model on every start, a fraction of a cent, and `seed_demo` needs `--allow-real-llm`); every setting is listed in [`.env.example`](.env.example). Development commands for the API, the dashboard and the eval suite are in [`CLAUDE.md`](CLAUDE.md) and [`web/README.md`](web/README.md); connecting a real mailbox is in [`n8n/README.md`](n8n/README.md).
 
 CI runs lint, types, unit and integration tests, the full eval suite and the design gate on every pull request, always in mock mode with no secrets.
 
