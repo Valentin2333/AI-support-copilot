@@ -223,7 +223,7 @@ The project is built to run as a public demo, where anyone with the demo passwor
 - **No Content-Security-Policy yet.** Next.js's inline scripts need per-request nonces. The other security headers are set.
 - **Single-instance assumptions.** The dashboard's rate limits are in memory, sessions cannot be revoked before they expire (12 hours) except by rotating `SESSION_SECRET`, and operators share one password with self-declared names. Per-user accounts (OIDC) would replace the sign-in.
 - **Operational gaps.** A ticket left in `processing` by a hard kill is reset by hand (runbook). LangGraph checkpoints are never pruned. SPF, DKIM and DMARC results are not checked; the reply always goes to the From address, so a forged sender gets nothing back. There is no circuit breaker for a provider outage.
-- **One small VM, no redundancy.** The demo runs on a single VM, started on Azure's free trial credit ([ADR 0010](docs/adr/0010-single-vm-deployment.md)): no failover, no managed database, backups by hand ([runbook](docs/runbooks/deploy.md)). The model calls set no output-token limit yet, so the provider reserves the model's maximum per call; a nearly empty provider balance rejects calls even when the real cost would be tiny.
+- **One small VM, no redundancy.** The demo runs on a single VM, started on Azure's free trial credit ([ADR 0010](docs/adr/0010-single-vm-deployment.md)): no failover, no managed database, backups by hand ([runbook](docs/runbooks/deploy.md)).
 
 ## Further reading
 
