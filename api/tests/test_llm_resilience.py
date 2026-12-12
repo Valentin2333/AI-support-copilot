@@ -114,6 +114,10 @@ async def sink(litellm: ModuleType) -> AsyncIterator[ListSink]:
         await flush_litellm_logging()
 
 
+class Truncated(str):
+    """An answer the provider stopped at the output cap (finish_reason 'length')."""
+
+
 class Script:
     """Replaces `litellm.acompletion`: attempt n gets outcome n as LiteLLM's mock_response."""
 
@@ -124,7 +128,11 @@ class Script:
 
     async def __call__(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
-        return await self.original(**kwargs, mock_response=self.outcomes.pop(0))
+        outcome = self.outcomes.pop(0)
+        response = await self.original(**kwargs, mock_response=outcome)
+        if isinstance(outcome, Truncated):
+            response.choices[0].finish_reason = "length"
+        return response
 
 
 class FakeClock:
@@ -476,6 +484,37 @@ async def test_two_invalid_answers_fail(
     assert len(sink.calls) == 2
     assert {(row.status, row.error_type) for row in sink.calls} == {("error", INVALID_OUTPUT_ERROR)}
     assert sink.invalid == {row.id for row in sink.calls}
+
+
+@pytest.mark.asyncio
+async def test_an_answer_cut_off_at_the_output_cap_is_marked_invalid_and_tried_once_more(
+    litellm: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    sink: ListSink,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING", logger="app.llm.chat"):
+        result, script = await classify(
+            litellm, monkeypatch, [Truncated(VALID[:30]), VALID], FakeClock()
+        )
+
+    assert result.order_number == "1042"
+    assert [call["max_tokens"] for call in script.calls] == [400, 400]
+    first, second = sink.by_attempt()
+    assert (first.status, first.error_type) == ("error", INVALID_OUTPUT_ERROR)
+    assert second.status == "ok"
+    assert "classify: the answer was cut off at the output cap (400 tokens)" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_two_answers_cut_off_at_the_output_cap_fail_with_a_clear_error(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    with pytest.raises(LLMError, match=r"cut off at the output cap \(400 tokens\)$"):
+        await classify(litellm, monkeypatch, [Truncated(VALID[:30]), Truncated(VALID)], FakeClock())
+
+    assert sink.invalid == {row.id for row in sink.calls}
+    assert len(sink.invalid) == 2
 
 
 @pytest.mark.asyncio
