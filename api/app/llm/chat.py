@@ -21,7 +21,9 @@ Resilience, in real mode:
    to `LLM_MAX_RETRIES` times, with exponential backoff and jitter in between. Other
    errors (bad key, bad request) fail at once: retrying cannot fix them.
 4. When the retries are used up, `LLM_FALLBACK_MODEL` (if set) gets one attempt.
-5. An answer that does not match the schema gets exactly one more attempt.
+5. An answer that does not match the schema gets exactly one more attempt. So does an
+   answer cut off by its output-token cap (`max_tokens`, see `MAX_OUTPUT_TOKENS`): it is
+   never parsed, because half an answer is not an answer.
 6. Before every attempt, the daily LLM budget is checked (`app/llm/daily_budget.py`). Once
    it is reached no attempt starts: `DailyBudgetReached` is raised (not an LLMError, and
    never retried).
@@ -68,6 +70,30 @@ MIN_ATTEMPT_S = 2.0
 # The hard wall clock of an attempt is LiteLLM's timeout plus this, so LiteLLM's own
 # timeout (which it logs) normally fires first and ours only stops real hangs.
 ATTEMPT_GRACE_S = 1.0
+
+# Output-token cap per task, sent as `max_tokens` on every real call. Without a cap,
+# OpenRouter reserves the price of the model's whole output limit before each request,
+# and refuses the request when the account balance is below that, even though a real
+# answer costs a fraction of a cent. Each cap sits well above the largest answer the
+# task's output model accepts (about 4 characters per token for English, half that
+# for other scripts or heavy JSON escaping), so a valid answer never hits it:
+# - classify (TicketClassification): intent <= 200 chars plus 3 short fields, ~100
+#   tokens at most.
+# - draft_reply (DraftReply): reply <= 4000 chars (~1000-2000 tokens), up to 8 chunk
+#   IDs (~160), decision_summary <= 300 chars (~150), JSON keys: ~2300 at most.
+# - judge_reply (evals JudgeVerdict): 4 scores, each with a justification <= 300
+#   chars: ~650 at most.
+# A task without its own entry gets the default, so no call is ever uncapped.
+# The caps assume a model that answers without reasoning first (the default Haiku does).
+# A model that reasons by default spends reasoning tokens from the same cap, so switching
+# LLM_MODEL, LLM_FALLBACK_MODEL or JUDGE_MODEL to one means raising these caps too.
+# test_every_chat_task_has_its_own_cap keeps the keys in step with the callers.
+MAX_OUTPUT_TOKENS: dict[str, int] = {
+    "classify": 400,
+    "draft_reply": 3000,
+    "judge_reply": 1200,
+}
+DEFAULT_MAX_OUTPUT_TOKENS = 1000
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
@@ -189,8 +215,9 @@ class ChatClient:
         )
         try:
             return await self._parse_or_mark(task, reply, output_model)
-        except LLMError:
-            logger.warning("%s: the answer did not match the schema; asking once more", task)
+        except LLMError as error:
+            # The message names the reason (schema mismatch, empty, output cap) and is safe.
+            logger.warning("%s; asking once more", error)
         # One more attempt on the model that answered: no retries, no fallback.
         once_more = ModelPlan(reply.plan.model, 1, reply.plan.is_fallback)
         reply = await self._send_with_retries(task, messages, output_model, [once_more], budget)
@@ -200,6 +227,7 @@ class ChatClient:
         self, task: str, reply: ProviderReply, output_model: type[OutputT]
     ) -> OutputT:
         try:
+            reject_truncated_answer(task, reply.response)
             content = first_message_content(task, reply.response)
             return parse_structured_answer(task, content, output_model)
         except LLMError:
@@ -274,6 +302,7 @@ class ChatClient:
                     api_key=self._api_key(),
                     timeout=read_timeout,
                     temperature=0,
+                    max_tokens=max_output_tokens(task),
                     num_retries=0,  # LiteLLM must not retry on its own: this module does
                     metadata=litellm_metadata(
                         call_id=call_id,
@@ -410,6 +439,27 @@ def response_format_for(output_model: type[BaseModel]) -> dict[str, Any]:
             "strict": False,
         },
     }
+
+
+def max_output_tokens(task: str) -> int:
+    """The `max_tokens` cap of `task`'s calls."""
+    return MAX_OUTPUT_TOKENS.get(task, DEFAULT_MAX_OUTPUT_TOKENS)
+
+
+def reject_truncated_answer(task: str, response: Any) -> None:
+    """Raise if the provider stopped the answer at the output cap (`finish_reason` 'length').
+
+    Checked before parsing: a cut-off answer is never valid, and the error should say why.
+    """
+    try:
+        finish_reason = response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        return  # no finish reason to go by; parsing decides
+    if finish_reason == "length":
+        cap = max_output_tokens(task)
+        raise LLMError(
+            f"{task}: the answer stopped early (finish_reason 'length'; output cap {cap} tokens)"
+        )
 
 
 def first_message_content(task: str, response: Any) -> str:

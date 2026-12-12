@@ -153,6 +153,7 @@ chat = litellm.completion(
             },
         },
     },
+    max_tokens=3000,  # the agent's largest cap (draft_reply, app/llm/chat.py)
     api_key=key,
     timeout=30,
 )
@@ -160,7 +161,7 @@ print("chat ok:", settings.llm_model, "->", (chat.choices[0].message.content or 
 EOF
 ```
 
-The chat call sets no output limit, like the agent's calls, so OpenRouter reserves the model's maximum output cost against your balance. With no purchased credits it fails with "This request's maximum cost exceeds your available credits"; buy credits and run it again. You pay only for what is generated, a fraction of a cent.
+The chat call sets the same output cap as the agent's largest call (`max_tokens` 3000), so OpenRouter reserves the same output cost against your balance as a real draft does (a real draft's longer prompt adds a little). With no purchased credits it fails with "This request's maximum cost exceeds your available credits"; buy credits and run it again. You pay only for what is generated, a fraction of a cent.
 
 Both lines must say `ok`, and the chat line should show a small JSON object (the model accepted the structured-output format the agent uses). If the embedding call fails, OpenRouter may not serve that embedding model for your account: pick one it lists and set `EMBEDDING_MODEL` in `.env` (any dimension works; the vector column is untyped). If the chat call fails with a model error, check that the model name in `LLM_MODEL` (default `openrouter/anthropic/claude-haiku-5.5`) exists on OpenRouter; without a key you can list the names with `curl -s https://openrouter.ai/api/v1/models | grep -o '"id":"anthropic/[^"]*"'`.
 
