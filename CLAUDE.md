@@ -56,6 +56,7 @@ From the repository root:
 - Database only: `docker compose up -d db` (published on host port 5433)
 - Full stack: `docker compose up -d --build`
 - Demo tickets on the running stack: `docker compose exec api python -m app.tickets.seed_demo`
+- Production (public demo VM): `docker compose -f docker-compose.yml -f deploy/compose.prod.yml up -d --build` (needs `.env` from `bash deploy/make-env.sh`; see `docs/runbooks/deploy.md`)
 - Design gate tests: `bash scripts/tests/design-gate.test.sh`
 - Shortcuts on macOS, Linux and CI: `make test`, `make lint`, `make eval` (Windows has no make; use the commands below)
 

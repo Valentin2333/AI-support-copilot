@@ -405,3 +405,33 @@ A: A hard daily budget checked before every real model call, computed from the c
 
 **Q: Your dashboard has a demo flag and so does your API. What can go wrong?**
 A: They can disagree. If the API is in demo mode and the dashboard is not, nothing is emailed but nobody is told; annoying, not harmful. If the dashboard is in demo mode and the API is not, the dashboard would publish the sign-in password while approvals still email real customers. So the side effect is enforced by the API, the dashboard reads the API's flag instead of trusting its own, it withholds the password unless both agree, and it logs a warning for the operator. Where two settings must match, make the dangerous mismatch fail closed and visible.
+
+## Deployment: one VM with Compose and Caddy
+
+### What was built
+
+- **A production override, not a second stack.** `deploy/compose.prod.yml` adds Caddy as the only published service (ports 80 and 443), removes every other host port with `!reset`, keeps n8n off behind a profile and fixes the demo settings (`DEMO_MODE`, `APP_ENV=production`, `TRUSTED_PROXY_HOPS=1`).
+- **Automatic HTTPS.** `deploy/Caddyfile` proxies only to the dashboard; the API is never routed and stays on the Compose network.
+- **Secrets made on the server.** `deploy/make-env.sh` generates every secret with openssl, reads the OpenRouter key without echoing it, writes `.env` with mode 600 and refuses to overwrite one.
+- **A runbook and an ADR.** `docs/runbooks/deploy.md` goes from a fresh Ubuntu VM to a checked demo; ADR 0010 records why one VM. CI renders the override, validates the Caddyfile and shellchecks the script.
+
+### The key concepts, in plain words
+
+- **Docker's published ports bypass the host firewall.** ufw does not see them, so the only reliable way to keep the API and the database private is to not publish them at all.
+- **One trusted proxy, one hop.** Caddy discards any `X-Forwarded-For` a visitor sends and writes the address it saw, so the dashboard can trust exactly one entry and a spoofed header cannot buy a new rate-limit budget.
+- **Secrets never travel.** The key is typed once into the server; it is not in the repository, the chat or the CI logs.
+
+### Read these, in this order
+
+1. `docs/adr/0010-single-vm-deployment.md`
+2. `deploy/compose.prod.yml` and `deploy/Caddyfile`
+3. `docs/runbooks/deploy.md`
+
+### What broke and how it was fixed
+
+The first choice of cloud region refused new customers and the cheapest sizes were unavailable in most others, so the VM moved region and size. An OpenRouter key was pasted into a chat; it was revoked and replaced before anything used it. Whether OpenRouter serves the embedding model was not known in advance, so the runbook checks one embedding and one chat call before the first start.
+
+### Interview practice
+
+**Q: How do you keep a database private when everything runs in Docker on one public VM?**
+A: Don't publish its port. Docker writes its own iptables rules for published ports, ahead of ufw, so a firewall rule gives false comfort. Only the reverse proxy publishes anything; the API and the database are reachable only on the Compose network, and a check after deployment confirms that only 22, 80 and 443 listen.
