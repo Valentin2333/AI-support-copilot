@@ -36,6 +36,19 @@ services:
   api:
     ports: !reset []
     logging: *logging
+    # With a real model the entrypoint embeds the policies before uvicorn answers, which
+    # can take longer than the image's 10-second start period on a burstable VM. If the API
+    # were marked unhealthy, web and caddy (which wait for it) would never start.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 180s
     environment:
       # Fixed by this file: the public deployment is always the demo, and the API docs
       # (/docs, /openapi.json) are off. The API is unreachable from outside anyway.

@@ -70,6 +70,9 @@ ask_dashboard_password() {
 }
 
 main() {
+  # Run as root, .env would be owned by root with mode 600 and docker compose run as the
+  # normal user could not read it.
+  [[ "$EUID" -ne 0 ]] || die "run this as your normal user, not with sudo; nothing written"
   [[ -e "$env_file" || -L "$env_file" ]] &&
     die "$env_file already exists; it is never overwritten. Move it away first if you really mean to replace it (a new POSTGRES_PASSWORD does not change an existing database)."
   command -v openssl >/dev/null 2>&1 || die "openssl is required (sudo apt-get install -y openssl)"

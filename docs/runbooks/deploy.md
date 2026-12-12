@@ -139,7 +139,21 @@ print("embedding ok:", settings.embedding_model, "dimensions:", len(embedding.da
 chat = litellm.completion(
     model=settings.llm_model,
     messages=[{"role": "user", "content": "Reply with the word OK."}],
-    max_tokens=5,
+    # The agent always asks for JSON that matches a schema, so check that the model accepts it.
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "check",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {"word": {"type": "string"}},
+                "required": ["word"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    max_tokens=20,
     api_key=key,
     timeout=30,
 )
@@ -147,7 +161,7 @@ print("chat ok:", settings.llm_model, "->", (chat.choices[0].message.content or 
 EOF
 ```
 
-Both lines must say `ok`. If the embedding call fails, OpenRouter may not serve that embedding model for your account: pick one it lists and set `EMBEDDING_MODEL` in `.env` (any dimension works; the vector column is untyped). If the chat call fails with a model error, check that the model name in `LLM_MODEL` (default `openrouter/anthropic/claude-haiku-5.5`) exists on OpenRouter; without a key you can list the names with `curl -s https://openrouter.ai/api/v1/models | grep -o '"id":"anthropic/[^"]*"'`.
+Both lines must say `ok`, and the chat line should show a small JSON object (the model accepted the structured-output format the agent uses). If the embedding call fails, OpenRouter may not serve that embedding model for your account: pick one it lists and set `EMBEDDING_MODEL` in `.env` (any dimension works; the vector column is untyped). If the chat call fails with a model error, check that the model name in `LLM_MODEL` (default `openrouter/anthropic/claude-haiku-5.5`) exists on OpenRouter; without a key you can list the names with `curl -s https://openrouter.ai/api/v1/models | grep -o '"id":"anthropic/[^"]*"'`.
 
 ## 7. Start
 
@@ -310,6 +324,7 @@ Leave 80 and 443 open to everyone; that is the demo.
 ## Troubleshooting
 
 - **No certificate** (`docker compose logs caddy` shows ACME errors): check that the DNS name resolves to this VM's IP and that ports 80 and 443 are open in the NSG and in ufw. Caddy retries on its own, with Let's Encrypt and ZeroSSL; a certificate is kept in the `caddy-data` volume, so never delete that volume casually (Let's Encrypt limits how many certificates a name gets per week).
+- **`up` says the api container is unhealthy** and `web` and `caddy` did not start: the API took longer than its start period. Read `docker compose logs api`; if it is now serving, run `docker compose up -d` again.
 - **API restarting** (`docker compose ps` shows `api` restarting): `docker compose logs api`. "embedding request failed" at start-up means the key or the embedding model (section 6). A database error means the `db` service, or a `.env` whose `POSTGRES_PASSWORD` differs from the one the database volume was created with.
 - **The sign-in page shows no password and the banner warns that demo mode is not confirmed:** the API does not report demo mode. Check `docker compose exec api env | grep DEMO_MODE` and that you started with the production override (`grep COMPOSE_FILE .env`).
 - **Sign-in "too many attempts" for everyone at once:** that is the overall limit (30 failed sign-ins a minute) working against a burst of wrong passwords; it clears within a minute. Per-visitor limits depend on Caddy passing the real client address (`TRUSTED_PROXY_HOPS=1`, ADR 0010).

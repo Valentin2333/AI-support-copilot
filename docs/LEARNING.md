@@ -429,7 +429,7 @@ A: They can disagree. If the API is in demo mode and the dashboard is not, nothi
 
 ### What broke and how it was fixed
 
-The first choice of cloud region refused new customers and the cheapest sizes were unavailable in most others, so the VM moved region and size. An OpenRouter key was pasted into a chat; it was revoked and replaced before anything used it. Whether OpenRouter serves the embedding model was not known in advance, so the runbook checks one embedding and one chat call before the first start.
+The first choice of cloud region refused new customers and the cheapest sizes were unavailable in most others, so the VM moved region and size. An OpenRouter key was pasted into a chat; it was never used, and a new key was created for the server, typed only into the server's `.env`. Whether OpenRouter serves the embedding model was not known in advance, so the runbook checks one embedding and one chat call before the first start.
 
 ### Interview practice
 
