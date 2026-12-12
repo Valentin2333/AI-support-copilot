@@ -58,9 +58,12 @@ export function QueueRow({
           if (event.key === "Enter") setFocusIntent("heading");
         }}
         className={cn(
-          "color-motion relative block border-line border-b border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
+          "color-motion relative block border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
+          // The divider starts where the text starts (DESIGN 14.8, v2): a border on a pseudo-element,
+          // so it survives forced-colors mode.
+          "after:absolute after:right-0 after:bottom-0 after:left-4 after:border-line after:border-b",
           selected
-            ? "border-l-accent bg-surface-selected"
+            ? "border-l-indicator bg-surface-selected"
             : "border-l-transparent hover:bg-surface-hover",
         )}
       >
@@ -76,7 +79,13 @@ export function QueueRow({
             {time}
           </time>
         </span>
-        <span className="mt-0.5 block truncate text-small text-fg-secondary" title={ticket.subject}>
+        <span
+          className={cn(
+            "mt-0.5 block truncate text-small",
+            selected ? "text-fg" : "text-fg-secondary",
+          )}
+          title={ticket.subject}
+        >
           {ticket.subject || "(no subject)"}
         </span>
         {/* Line 3 stays one line (DESIGN 14.8, D-46): badges, order number and confidence never

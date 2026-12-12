@@ -85,7 +85,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
       onPointerLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
-      className="toast-motion pointer-events-auto flex w-full max-w-(--size-toast) items-start gap-3 rounded-lg border border-line bg-surface px-4 py-3 shadow-popover"
+      className="toast-motion pointer-events-auto flex w-full max-w-(--size-toast) items-start gap-3 rounded-lg border border-line bg-surface-raised px-4 py-3 shadow-popover"
     >
       <StateIcon name={TONE_ICON[toast.tone]} size={20} className={cn("shrink-0", tone.icon)} />
       <p className="min-w-0 flex-1 text-body text-fg">
@@ -103,7 +103,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
         type="button"
         aria-label="Dismiss"
         onClick={onDismiss}
-        className="color-motion -mt-1 -mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-icon hover:bg-surface-hover hover:text-fg pointer-coarse:size-touch"
+        className="color-motion -mt-1 -mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-icon hover:bg-muted hover:text-fg active:bg-muted-hover pointer-coarse:size-touch"
       >
         <X size={16} aria-hidden="true" />
       </button>

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LoadError } from "@/components/states/load-error";
+import { ticketPageClasses } from "@/components/ticket/ticket-column";
 import { TicketWorkspace } from "@/components/ticket/ticket-workspace";
+import { narrowPaddedPanelClasses } from "@/components/ui/panel";
 import { orderSnapshot } from "@/lib/schemas";
 import { autoApproveThreshold, getTicket, readDashboardConfig } from "@/lib/server/data";
 import { requireSession } from "@/lib/server/session";
@@ -33,9 +35,11 @@ export default async function TicketPage({ params }: Props) {
     // streamed, notFound() after an awaited fetch left the response hanging (Next 16.5 dev).
     if (result.error.kind === "not_found") return <TicketNotFound />;
     return (
-      <div className="px-4 py-6 md:px-6 xl:px-8">
+      <div className={ticketPageClasses}>
         <h1 className="sr-only">Ticket</h1>
-        <LoadError kind={result.error.kind} className="max-w-reading" />
+        <div data-testid="ticket-panel" className={narrowPaddedPanelClasses}>
+          <LoadError kind={result.error.kind} className="max-w-reading" />
+        </div>
       </div>
     );
   }

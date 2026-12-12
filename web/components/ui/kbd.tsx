@@ -19,7 +19,7 @@ export function Kbd({
     <span aria-hidden="true" className={always ? "contents" : "hidden keys:contents"}>
       <kbd
         className={cn(
-          "inline-flex min-w-5 items-center justify-center rounded-xs border border-line-strong bg-neutral-bg px-1 font-mono font-normal text-caption text-fg-secondary",
+          "inline-flex min-w-5 items-center justify-center rounded-sm border border-line-strong bg-muted px-1 font-mono font-normal text-caption text-fg-secondary",
           className,
         )}
       >

@@ -77,7 +77,7 @@ describe("demo banner copy (12.1, D-49)", () => {
     expect(html).toMatch(/<svg[^>]*aria-hidden="true"[^>]*class="[^"]*text-attention-icon/);
     expect(html).toContain("Demo not confirmed: replies may be emailed.");
     const neutral = renderToStaticMarkup(<DemoBanner copy={bannerCopy(demoFacts(demoOn))} />);
-    expect(neutral).toContain("bg-neutral-bg");
+    expect(neutral).toContain("bg-banner-bg");
     expect(neutral).not.toContain("<svg");
   });
 

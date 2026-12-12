@@ -8,14 +8,16 @@ import { bannerCopy, demoFacts } from "@/lib/demo-copy";
 import { getTicketCounts, readDashboardConfig } from "@/lib/server/data";
 import { webDemoFlag } from "@/lib/server/env";
 import { requireSession } from "@/lib/server/session";
+import { readTheme } from "@/lib/server/theme";
 
 /** The signed-in shell (DESIGN 12.1): skip link, sidebar or top bar, one status region. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
   const demo = webDemoFlag();
-  const [counts, config] = await Promise.all([
+  const [counts, config, theme] = await Promise.all([
     getTicketCounts(),
     demo ? readDashboardConfig() : Promise.resolve(null),
+    readTheme(),
   ]);
   const needsApproval = counts.ok ? (counts.data.by_status.awaiting_approval ?? 0) : null;
 
@@ -34,8 +36,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <SkipLink href="#main">Skip to main content</SkipLink>
             {demo ? <DemoBanner copy={bannerCopy(demoFacts(config))} /> : null}
             <div className="lg:flex">
-              <Sidebar name={session.name} needsApproval={needsApproval} />
-              <TopBar name={session.name} needsApproval={needsApproval} />
+              <Sidebar name={session.name} needsApproval={needsApproval} theme={theme} />
+              <TopBar name={session.name} needsApproval={needsApproval} theme={theme} />
               <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
                 {children}
               </main>

@@ -69,7 +69,7 @@ export function EmptyState({
     <div
       data-testid={testId}
       className={cn(
-        "space-y-3 rounded-lg border border-line bg-surface px-4 py-8 text-center",
+        "space-y-3 rounded-lg border border-line bg-surface px-4 py-8 text-center shadow-xs",
         className,
       )}
     >

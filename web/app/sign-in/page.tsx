@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { ThemeSwitch } from "@/components/shell/theme-switch";
 import { Notice } from "@/components/ui/notice";
 import { safeNextPath } from "@/lib/display-name";
 import { readDashboardConfig } from "@/lib/server/data";
 import { signInDemoPassword } from "@/lib/server/demo-access";
 import { apiBaseUrl, dashboardPassword, sessionSecret, webDemoFlag } from "@/lib/server/env";
+import { readTheme } from "@/lib/server/theme";
 import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -31,9 +33,10 @@ export default async function SignInPage({ searchParams }: Props) {
   const webDemo = webDemoFlag();
   // The API's config is read only on demo deployments: it must confirm demo mode before the
   // password is shown (D-49); unreadable means no password (fail closed).
-  const [reachable, config] = await Promise.all([
+  const [reachable, config, theme] = await Promise.all([
     apiReachable(),
     webDemo ? readDashboardConfig() : Promise.resolve(null),
+    readTheme(),
   ]);
   const demoPassword = signInDemoPassword(webDemo, config, dashboardPassword());
 
@@ -65,7 +68,7 @@ export default async function SignInPage({ searchParams }: Props) {
             sign in.
           </Notice>
         ) : null}
-        <div className="space-y-5 rounded-lg border border-line bg-surface p-6">
+        <div className="space-y-5 rounded-xl border border-line bg-surface p-6 shadow-xs">
           <h1 className="text-title">Sign in</h1>
           {!configured ? (
             <Notice tone="danger" headingLevel={null}>
@@ -76,6 +79,8 @@ export default async function SignInPage({ searchParams }: Props) {
           {demoPassword ? <DemoAccess password={demoPassword} /> : null}
           <SignInForm next={next} />
         </div>
+        {/* Outside the form, so it is never taken for a field and never submitted (12.5). */}
+        <ThemeSwitch initial={theme} />
       </div>
     </main>
   );

@@ -12,8 +12,10 @@ import {
   useState,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import { useAnnounce } from "./status-region";
 
 /**
@@ -223,7 +225,7 @@ function ShortcutsDialog({
         </div>
         <fieldset className="shrink-0">
           <legend className="sr-only">Single-key shortcuts</legend>
-          <div className="inline-flex rounded-md border border-line-control">
+          <div className={cn("inline-flex", segmentTrackClasses)}>
             {[true, false].map((value) => (
               <button
                 key={String(value)}
@@ -231,11 +233,7 @@ function ShortcutsDialog({
                 aria-pressed={enabled === value}
                 aria-describedby="single-key-help"
                 onClick={() => onToggle(value)}
-                className={`color-motion h-control px-3 text-body first:rounded-l-md last:rounded-r-md pointer-coarse:min-h-touch ${
-                  enabled === value
-                    ? "bg-accent-muted font-medium text-fg-on-accent-subtle"
-                    : "text-fg-secondary hover:bg-surface-hover"
-                }`}
+                className={segmentClasses(enabled === value)}
               >
                 {value ? "On" : "Off"}
               </button>

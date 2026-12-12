@@ -19,6 +19,7 @@ vi.mock("@/lib/server/env", () => ({
   webDemoFlag: mocks.webDemoFlag,
 }));
 vi.mock("@/lib/server/data", () => ({ readDashboardConfig: mocks.readDashboardConfig }));
+vi.mock("@/lib/server/theme", () => ({ readTheme: async () => "system" }));
 vi.mock("@/app/sign-in/sign-in-form", () => ({ SignInForm: () => <form data-form="" /> }));
 
 const { default: SignInPage } = await import("@/app/sign-in/page");

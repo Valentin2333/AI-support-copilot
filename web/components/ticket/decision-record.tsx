@@ -35,7 +35,7 @@ export function DecisionRecord({
     <section
       aria-label="Decision"
       data-testid="decision-record"
-      className="space-y-2 rounded-lg border border-line bg-surface p-4"
+      className="space-y-2 rounded-lg border border-line bg-surface p-4 shadow-xs"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-fg-secondary">
         <Badge tone={meta.tone} icon={meta.icon}>

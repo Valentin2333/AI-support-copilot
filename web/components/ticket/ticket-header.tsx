@@ -119,7 +119,7 @@ function NavButton({
         aria-keyshortcuts={shortcut}
         disabled={disabled}
         onClick={onClick}
-        className="color-motion inline-flex size-control items-center justify-center rounded-md border border-line-control text-fg-secondary hover:bg-surface-hover disabled:border-line disabled:text-fg-disabled pointer-coarse:size-touch"
+        className="color-motion inline-flex size-control items-center justify-center rounded-md border border-line-strong bg-muted text-fg-secondary hover:bg-muted-hover hover:text-fg active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled pointer-coarse:size-touch"
       >
         {children}
       </button>
