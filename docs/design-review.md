@@ -16,7 +16,8 @@
 - **Theme cross-tab fix result (commit `e4e23ae`, branch `fix/theme-cross-tab`):** R2-1 closed; 0 critical, 0 major, 1 minor (pre-existing copy, outside the change), 2 optional (section 17).
 - **Demo ticket wording result (commit `b59cb64`, branch `fix/demo-ticket-wording`):** X-3 closed; 0 critical, 0 major, 0 minor, 1 optional (Y-1) (section 18).
 - **Review follow-ups result (commit `22892cc`, branch `fix/review-follow-ups`):** Y-1, T-6 and X-2 closed; no new findings (section 19).
-- **Comments removed result (commit `fd039d9`, branch `chore/remove-comments`):** 111 of 112 views pixel-identical to `e3c6230`, one 13-pixel anti-aliasing outlier that does not reproduce; no findings (section 20). The only verdict line is at the end of the file.
+- **Comments removed result (commit `fd039d9`, branch `chore/remove-comments`):** 111 of 112 views pixel-identical to `e3c6230`, one 13-pixel anti-aliasing outlier that does not reproduce; no findings (section 20).
+- **Agent trace result (commit `acea0fb`, branch `feat/ticket-trace`, D-79):** 0 critical, 1 major (the branch's later API commit `2dffc28` sends running steps the web cannot parse), 6 minor, 4 optional; changes requested (section 21). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1632,6 +1633,116 @@ All named `nocomments-<screen>-<width>-<theme>.png`, the same 22 views in `befor
 
 Removing the comments changed nothing a user can see or use: 111 of 112 views are pixel-identical between `e3c6230` and `fd039d9` and the last differs by 13 anti-aliased pixels that do not reproduce; focus order, dialogs and validation behave the same, and axe is clean on 112 scans. No critical or major issues remain.
 
-Reviewed commit: fd039d9bb696cbd5e82980ace55f56b72e52499b
+Comments removed reviewed commit `fd039d9bb696cbd5e82980ace55f56b72e52499b`; its verdict: approved for that commit (superseded by section 21, because `web/` changed afterwards).
 
-Verdict: APPROVED
+---
+
+## 21. Agent trace on the ticket page (`feat/ticket-trace`, D-79)
+
+- **Commit reviewed:** `acea0fb91ec557c94f90f9d05db37a1f6f10b25f` (the web commit of `feat/ticket-trace`), against `e95b205` (main). `web/` diff: the new `components/ticket/trace.tsx` and `lib/trace.ts`, the trace schema, `getTicketTrace`, the Suspense slot on the ticket page, `usage.tsx` deleted, a `headingClassName` prop on `Disclosure`, seconds in `LocalTime`, `formatTraceDuration`, trace labels, and the `trace-*` aliases, sizes, container, two grid utilities and the forced-colours rule in `globals.css`. Spec: DESIGN 14.17 and D-79.
+- **Branch moved during the review:** `2dffc28` (API and docs only, no `web/` change) landed on the branch while I was capturing. It changes the trace contract (steps can be `running` with `duration_ms` null). The captures in 21.1 to 21.6 ran against the API as it was when I started (the `acea0fb` tree); I then checked the `acea0fb` web build against the `2dffc28` API separately (21.7, finding TR-1).
+- **Setup:**
+  - **Data:** a throwaway database `review_trace` on 127.0.0.1:5433 (migrations including 0010, ingest, the 10 demo tickets plus `--extra 4`, mock mode), dropped at the end; for 21.7 a second throwaway database `review_trace2` (migrated from `2dffc28`, 10 demo tickets), dropped at the end. Throwaway secrets generated in the shell and deleted at the end. The shared `copilot` database and the leftover `e2e_trace` database were not touched.
+  - **Real failures:** three `test_form` tickets came in through the signed webhook while the API ran with `LLM_MOCK=false`, `OPENROUTER_API_BASE` and the HTTP(S) proxy pointed at a closed local port (nothing left the machine), one retry and a fallback model configured. Each failed at Classify with three real `APIConnectionError` attempts (attempt 1, 2 and the fallback). One stayed failed (one run); one was reprocessed twice more against the dead endpoint, then once in mock mode and approved (five runs: 3 failed processing runs, a reprocessing run, an "After the decision" run); one was reprocessed once in mock mode (two runs). A demo ticket was approved through the API (two runs).
+  - **States made in SQL** (throwaway database only): a ticket whose Classify step timed out once then succeeded, whose Draft step was rate-limited then answered by a fallback model with no known price, with a failed `lookup_order` tool call inside an ok step, and with realistic timings (9.9 s run); a ticket where every price is unknown with a 76-character model id; an old ticket (runs deleted, `llm_calls.step` set to null); a processing ticket with a `running` run and three finished steps; an earlier run left `running` on a ticket that is not working ("Did not finish"); an earlier `cancelled` run.
+  - **Servers:** API on 8500; a 30-line local proxy on 8502 in front of it that can fail only `GET /tickets/{id}/trace` (503 "database unavailable", dropped connection, or a delay); production builds (`next build`, `next start`) of `e95b205` (before) on 3900 and `acea0fb` (after) on 4000 through the proxy, each extracted with `git archive`. All stopped at the end.
+- **Impeccable:** Operate mode. `critique` (heuristics and the craft floor against 14.17, the engineer's open decisions), `audit` (axe, forced colours, keyboard, focus, screen-reader text from the accessibility tree), `adapt` (375, 768, 1280, 1440; no sideways scroll), `harden` (retries, fallback, unknown prices, failed run, old ticket, processing refresh, did not finish, cancelled, trace error and timeout, skeleton, five runs). The detector (`impeccable detect --json`) on the six changed `web/` source files returned no findings. `polish` not run: this round only reviews. DEGRADED as before: single context; I wrote the findings from the browser before reading detector output.
+- **Method:** one Playwright script opened each of 12 tickets on each build at 375, 768, 1280 and 1440 in light and dark (plus forced colours at 375 and 1440 for four of them), with reduced motion. On the after build it recorded the default state, then opened the section, every step, the earlier runs and "What the agent looked up", grew the viewport to the content, and recorded: sideways scroll of the page, any element sticking out of the section by more than 5 px, for every step row whether its text holds the duration, the start offset and (for failed or paused steps) the status words, the narrowest bar, and axe. A second script covered the keyboard, the trace error and timeout, the skeleton, the processing refresh and an approval from the dashboard.
+
+### 21.1 Before and after
+
+| | `e95b205` (before) | `acea0fb` (after) |
+|---|---|---|
+| Sections | "Cost and usage" (totals from `llm_usage`) and "Agent steps" (tool inputs and results), at the end of the main column at 1440 (ticket container under 960 px) | One "Agent trace" section in the same place: totals, runs with step bars and text, calls per step, "What the agent looked up" (the old Agent steps content, unchanged) |
+| Retry ticket header | "5 LLM calls · at least $0.0006 · 9.3 s" | "1 run · 5 LLM calls · at least $0.0006 · 9.9 s agent time · 2 failed attempts" |
+| Every price unknown | "at least $0.00" with "3 calls had no known price" (misleading) | Header "cost unknown"; total "Unknown" with "3 calls had no known price" |
+| Failed ticket | Collapsed; "Errors 3"; no way to see which step failed or that a fallback was tried | Opens by default with the failed Classify step expanded: "Failed: LLMError", "1 LLM call · 3 attempts · fallback model", each attempt with its error, latency and requested model |
+| Models listed | `model_requested` | `model_used` (none on the failed ticket, where no model answered; the "Fallback model used" tag remains) |
+
+The numbers agree between the builds where they measure the same thing (calls, tokens, LLM time, known cost). The trace answers the questions 14.17 sets: the slowest step is in the run summary and the longest bar; the failing step is open, red, and named in words; retries and fallbacks are in the step meta; the highest known cost is in the summary.
+
+### 21.2 States (after)
+
+| State | Ticket | Seen |
+|---|---|---|
+| Auto-approved | demo | 1 run, 7 steps, "Auto-approved" badge, no paused step |
+| Awaiting approval | demo | Human approval step `interrupted`: grey (`trace-bar-paused`) tick, "Waiting for a person" with `HandPalm`, summary "Paused at Human approval for a person's decision." |
+| Approved after decision | demo, approved through the API and through the dashboard | "Run 2 · After the decision", Approved, Human approval and Finalize steps. From the dashboard (quick approve, `a`): the new run appeared without a reload and the open section stayed open |
+| Reprocessed | `test_form` | "Run 1 · Processing" Failed `LLMError` 12.3 s; "Run 2 · Reprocessing" Needs approval 92 ms; the failed step of run 1 open by default |
+| Five runs | `test_form` | "Show 2 earlier runs" above runs 3 to 5; activating it keeps focus and becomes "Hide 2 earlier runs" (`aria-expanded`); all five runs then listed oldest first |
+| Failed | `test_form` | Section open on load at every width and theme; failed step open; meta "1 run · 3 LLM calls · $0.00 · 13.9 s agent time · 3 failed attempts" |
+| Retried and fallback | demo (SQL) | Classify "1 LLM call · $0.0006 · 2 attempts · 1 failed"; Draft "1 LLM call · 2 attempts · 1 failed · fallback model"; the fallback attempt "unknown price", "asked for openrouter/review/fallback-model"; totals "at least $0.0006", "1 call had no known price", "Fallback model used" |
+| Every price unknown | demo (SQL) | "cost unknown" / "Unknown"; the 76-character model id wraps (`wrap-anywhere`) at 375 without sideways scroll |
+| Old ticket | demo (SQL) | Meta "3 LLM calls · $0.00 · no timeline"; the no-timeline intro; Runs 0, Agent time "No data"; "Calls without a step" grouped by purpose; "Lookups: Search policies (`search_policies`)" |
+| Processing | demo (SQL) | Meta "Running · 2 LLM calls so far"; "Running" badge (static `CircleNotch`, info tone like Processing), no duration; "3 steps so far."; nothing animates |
+| Did not finish | demo (SQL) | Earlier run: "Did not finish" (attention, `Warning`), "No end recorded" (see TR-4) |
+| Cancelled | demo (SQL) | Earlier run: "Stopped before it finished", 2.3 s, its two steps |
+| Trace error | proxy 503 / dropped connection | Static heading and a compact danger notice: "The agent trace could not be loaded. The database is unavailable." / "… The API can't be reached." + "Try again"; no `role="alert"`; the rest of the ticket loads. "Try again" with the trace back loads it (TR-7 for focus) |
+| Skeleton | proxy delay 3 s | The ticket renders at once; the section shows the static heading and a 160 x 12 px bar with `aria-busy="true"` and a status "Loading the agent trace"; the trace replaces it after 3.06 s. A delay over 5 s ends in the error notice (TR-10) |
+
+### 21.3 Layout, themes and forced colours
+
+- **No sideways scroll:** 0 of 208 page states (104 default, 104 fully open) had page overflow, and no element left the section by more than 5 px (the step toggles' -4 px hover inset is by design).
+- **375:** rows stack as specified (label and duration, track, meta); totals in two columns; toggles measure 44 px with a coarse pointer. **768 and up:** one grid line per row (176 px label, track, 72 px duration), totals in four columns.
+- **Dark:** tracks and bars read clearly (6.3's 3:1 holds by eye; the values are tokens). The failed bar is the danger icon colour in both themes.
+- **Forced colours:** bars become solid `CanvasText` and tracks get a 1 px `CanvasText` outline, so every bar is still visible; failed and paused bars look like ok bars there, and the words ("Failed: …", "Waiting for a person") carry the status, as 14.17 says.
+- **Bars:** the narrowest bar measured 2 px (the `<1 ms` steps), so every step has a visible tick.
+
+### 21.4 Keyboard and screen-reader text
+
+- **Tab order (retry ticket, 1440):** "Agent trace" → Classify → Look up order → Search policies → Draft reply (only steps with calls) → "What the agent looked up" → the decision bar. On the five-run ticket "Show 2 earlier runs" comes right after the section toggle, because it sits above the latest runs (TR-11). Enter and Space toggle every disclosure; each focus shows the 2 px `rgb(19, 107, 120)` ring.
+- **Processing refresh:** with the section open, Classify expanded and focused, I added a step in SQL. The poll brought it in place within the 2 s interval; the section and Classify stayed open and focus stayed on Classify. When the run finished in SQL the header changed to "1 run · 2 LLM calls · $0.00 · 1.5 s agent time" with nothing moving.
+- **Text equivalence:** in all 104 fully open states every step row's text holds its duration and "started +{offset} after the run began" (visually hidden), and every failed or paused row holds its status in words; the run summary is the list's description. The accessibility tree reads, for example: "Classify, 3.4 s, started +5 ms after the run began, 1 LLM call $0.0006 2 attempts 1 failed". Nothing the bars show is missing from the text. The meta items are read without separators (TR-5).
+
+### 21.5 The engineer's open decisions
+
+| Decision | Judgement |
+|---|---|
+| Step meta counts first attempts ("1 LLM call") and adds "{n} attempts" when retried | Right for the row: "1 LLM call · 2 attempts · 1 failed" says one call needed two tries. But the header and the totals count every attempt as an "LLM call" (retry ticket: header 5, step metas 1 + 1 + 1), so the same words mean two things in one section: TR-2 |
+| Header says "cost unknown" when no price is known | Agree: lower case fits the meta line, and it fixes the old "at least $0.00". The totals say "Unknown" |
+| A running run shows no duration and "{n} steps so far." | Agree while the ticket is working. Wrong for a run that did not finish, which gets the same "so far": TR-4 |
+| "Hide {n} earlier runs" once shown | Agree: the button keeps focus and tells what it will do next; `aria-expanded` carries the state |
+
+### 21.6 axe (`acea0fb`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice: **0 violations on 116 scans**: the 12 tickets fully open at 375, 768, 1280 and 1440 in light and dark plus forced colours at 375 and 1440 for four of them (104); the trace error "unavailable" and "unreachable" at 375 and 1440 light and dark (8); the skeleton at 1440 light and 375 dark (2); the processing ticket while running (1); the ticket after approval from the dashboard (1). No page errors on either build.
+
+### 21.7 The `acea0fb` web against the `2dffc28` API
+
+`2dffc28` writes steps as they start, so a processing ticket's trace now contains a step with `"status": "running", "duration_ms": null`. The web schema has `duration_ms: z.number()` for steps. With the `acea0fb` build against the `2dffc28` API, a processing ticket with a running Search policies step showed "The agent trace could not be loaded." and "Try again" instead of the trace, and the web log said "API response for GET /tickets/…/trace did not match the schema". The live progress `2dffc28` was written for is never shown; every ticket shows the error for as long as a step is running. Screenshot: `after/trace-running-step-2dffc28-api-1440-light`. DESIGN 14.17 also has no row treatment for a running step (no duration, bar end, status words).
+
+### 21.8 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| TR-1 | **Major** | Ticket page, every processing ticket, all widths and themes | With the branch head's API (`2dffc28`) a running step (`duration_ms` null, status `running`) fails the trace schema, so the section shows the error notice during processing (21.7). | Architect: add a running-step row to 14.17 (for example status line "Running" with static `CircleNotch`, duration text "Running", bar from its offset to the run's current end, left out of "Slowest step"). Engineer: `duration_ms` nullable and `running` in the step status enum, geometry, summary and meta for it, a unit test with a running step and a Playwright check of a processing ticket against the new API. |
+| TR-2 | Minor | Header, Totals and step meta, all widths | "LLM calls" counts attempts in the header and totals (5) but logical calls in the step meta (3 on the retry ticket). | Keep the step meta; label the total so it says attempts, for example caption "Every attempt, retries included" under LLM calls, or "LLM attempts" in header and totals. Record the wording in 14.17. |
+| TR-3 | Minor | Failed ticket, step detail and Totals | Each failed attempt with no answer shows "unknown price" while the total says "$0.00" with no caption (the API counts unanswered failed attempts as costless). The two disagree. | Per attempt, when `cost_usd` is null, the status is not ok and there is no token count, say "no charge recorded" (or show $0.00), matching the API's rule; spec it in 14.17 number formats. |
+| TR-4 | Minor | Run summary of a run that did not finish (ticket not working) | "1 step so far." next to "Did not finish · No end recorded": "so far" says it is still running. | When the run is `running` and the ticket is not working: "{n} steps recorded before it stopped." |
+| TR-5 | Minor | Step meta at 768, 1280 and 1440 (176 px label column); screen readers | The meta wraps inside the label column and the "·" separators start the new lines ("· 2 attempts", "· $0.0000", "· fallback model"); screen readers get the items with no separator ("1 LLM call $0.0006 2 attempts 1 failed"). | Let the meta span the label and track columns at `@trace` (`@trace:col-span-2`), keep each separator with the item before it, and give the items a spoken separator (a visually hidden comma). |
+| TR-6 | Minor | Step row with a failed tool call in an ok step | The retry ticket's Look up order row says only "1 tool call"; "Failed: OrdersApiTimeout" is visible only after expanding, unlike recovered LLM attempts, which show "1 failed" in the row. | Add the same "{n} failed" (`Warning`, attention) to the step meta for failed tool calls; spec it in 14.17. |
+| TR-7 | Minor | Trace error, "Try again", keyboard | After a successful retry the button disappears and focus falls to `body`, so the next Tab starts at "Skip to main content". | After the trace loads from a retry, move focus to the "Agent trace" toggle (or keep a stable focus target in both states). |
+| TR-8 | Optional | Step meta and attempt detail | A positive cost under $0.00005 shows "$0.0000" (embedding call, $0.0000011), which reads as zero although it counts as above $0. App-wide `formatUsd`. | Show "<$0.0001" for 0 < cost < $0.00005. |
+| TR-9 | Optional | Old ticket, Calls without a step | Group labels repeat words: "Classify · Classify", "Draft · Draft reply" (the 14.17 wording). | Name the group by the step only when it differs from the purpose, or use "Classify step". |
+| TR-10 | Optional | Trace error after a 5 s timeout | A slow API is reported as "The API can't be reached." (timeouts map to `unreachable`). | For the trace, "The API took too long to answer." on timeout. |
+| TR-11 | Optional | Five-run ticket, Tab order | "Show {n} earlier runs" comes before the step toggles, not after them as 14.17's Tab list says. DOM order matches the visual order, which is correct. | Update the Tab order sentence in 14.17; no code change. |
+
+### 21.9 Not tested, and limits
+
+- Retries with a recovery, the fallback answer, unknown prices, the tool failure, the old ticket, processing, did not finish and cancelled were made by changing rows in the throwaway database; the failed runs, reprocessing and the approvals are real. The API had no reachable model, so no real provider answered.
+- 21.1 to 21.6 used the API as it was before `2dffc28`; only 21.7 used `2dffc28`, on one processing ticket at 1440 light.
+- Chromium only, emulated themes and forced colours, no real screen reader or phone (the accessibility tree stands in for screen-reader output). I did not run the engineer's vitest or Playwright suites.
+
+### 21.10 Screenshots
+
+All named `trace-<state>-<width>-<theme>.png` (`forced` for forced colours). Before: the full ticket page; after: the Agent trace section, fully open.
+- **Before (`e95b205`, 55 images):** `retry`, `failed`, `manyruns`, `awaiting`, `old`, `reprocessed` and `processing` at 375, 768, 1280 and 1440 light and 375 and 1440 dark; the four forced-colour tickets at 375 and 1440; `approved`, `auto`, `unknown`, `notfinished` and `cancelled` at 1440 light.
+- **After (`acea0fb`, 74 images):** the same set; `collapsed-*` (the default header: awaiting 1440 light, retry 375 light, unknown 1440 dark, old 375 dark, manyruns 768 light); `error-unavailable` and `error-unreachable` at 375 and 1440 light and dark; `skeleton` (1440 light, 375 dark); `processing-running-1440-light`; `after-decision-1440-light`; `keyboard-focus-1440-light`; `running-step-2dffc28-api-1440-light` (TR-1).
+
+### 21.11 Verdict
+
+At `acea0fb` the Agent trace does what D-79 asks: one section replaces two, the numbers match the old ones, a failed ticket opens on the failing step, retries, fallbacks and unknown prices are named in words, every bar has a text equivalent, nothing scrolls sideways, forced colours keep the bars, keyboard and refresh keep state and focus, and axe is clean on 116 scans. The branch head, though, ships an API (`2dffc28`) whose running steps this web cannot read, so every processing ticket would show the trace error (TR-1, major). TR-1 needs a web change, a 14.17 addition and a new review; TR-2 to TR-7 should be fixed with it.
+
+Reviewed commit: acea0fb91ec557c94f90f9d05db37a1f6f10b25f
+
+Verdict: CHANGES REQUESTED
