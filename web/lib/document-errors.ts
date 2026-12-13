@@ -1,5 +1,5 @@
 import { budgetResetClock } from "./budget-copy";
-import { FIELD_INPUT, isUsedField } from "./documents";
+import { FIELD_INPUT, isUsedField, lowerLabel } from "./documents";
 import type { LLMBudget } from "./schemas";
 
 export type ConfirmFailure = {
@@ -22,6 +22,19 @@ export const FIELD_CHANGED = "field_changed";
 
 const CHANGED_WHILE_CHECKING =
   "This ticket was decided or changed while you were checking it. Nothing was saved. Reload to see its current state.";
+
+export function fieldChangedText(field: string | null): string {
+  const what = field && isUsedField(field) ? `the ${lowerLabel(field)}` : "a value";
+  return `Someone else changed ${what} on this attachment while you were checking it. Nothing was saved. Reload to see the new value, then check it again.`;
+}
+
+export function tooManyChangesText(retryAfterS: number | null): string {
+  const seconds =
+    retryAfterS !== null && Number.isFinite(retryAfterS) && retryAfterS > 0
+      ? Math.ceil(retryAfterS)
+      : 60;
+  return `Too many changes in a short time. Nothing was saved. Wait ${seconds} seconds, then try again.`;
+}
 
 export const CONFIRM_FAILED = "Your check could not be saved. Nothing changed. Try again.";
 
@@ -70,8 +83,9 @@ export function confirmErrorView(
         "reload",
       );
     case "ticket_not_awaiting_approval":
-    case FIELD_CHANGED:
       return danger(CHANGED_WHILE_CHECKING, "reload");
+    case FIELD_CHANGED:
+      return attention(fieldChangedText(failure.field), "reload");
     case "llm_budget_reached":
       return attention(budgetRefusal(context.budget));
     case "document_not_found":
@@ -92,10 +106,7 @@ export function confirmErrorView(
     default:
       break;
   }
-  if (failure.kind === "rate_limited")
-    return danger(
-      `Too many changes in a short time. Wait ${failure.retryAfterS ?? 60} seconds, then try again. Nothing was saved.`,
-    );
+  if (failure.kind === "rate_limited") return attention(tooManyChangesText(failure.retryAfterS));
   if (failure.kind === "not_configured")
     return danger(
       "The dashboard is not allowed to call the API. Check DASHBOARD_API_TOKEN on both services. Nothing was saved.",

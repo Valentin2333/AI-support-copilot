@@ -42,6 +42,7 @@ import {
   isUncheckedUnsure,
   isUsedField,
   missingFieldNames,
+  orderNumberGuidance,
   type ReasonContext,
   reasonContext,
   reasonCopy,
@@ -85,6 +86,8 @@ type PendingFocus =
   | { kind: "element"; id: string }
   | null;
 
+type LabelFallback = { key: string; labelId: string } | null;
+
 const MAX_FOCUS_MISSES = 2;
 
 export function unitSelector(key: string): string {
@@ -102,7 +105,7 @@ export function focusFirstBlockingControl(ticket: Ticket): boolean {
     scope?.querySelector<HTMLElement>("[data-confirm]") ??
     scope?.querySelector<HTMLElement>("[data-opener]");
   if (!target) return false;
-  target.focus({ preventScroll: true });
+  target.focus({ preventScroll: true, focusVisible: true });
   target.scrollIntoView({ block: "nearest" });
   return true;
 }
@@ -141,6 +144,7 @@ export function DocumentsSection({
   const [formError, setFormError] = useState<FormError>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [pendingFocus, setPendingFocus] = useState<PendingFocus>(null);
+  const [labelFallback, setLabelFallback] = useState<LabelFallback>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const focusMisses = useRef(0);
   const status = ticket.status;
@@ -165,6 +169,22 @@ export function DocumentsSection({
   });
 
   useEffect(() => {
+    if (!labelFallback) return;
+    const root = sectionRef.current;
+    if (!root || root.querySelector(unitSelector(labelFallback.key))) return;
+    const page = root.ownerDocument;
+    const label = page.getElementById(labelFallback.labelId);
+    if (label && (!page.activeElement || page.activeElement === page.body)) label.focus();
+    setLabelFallback(null);
+    setRowErrors((current) => {
+      if (!(labelFallback.key in current)) return current;
+      const next = { ...current };
+      delete next[labelFallback.key];
+      return next;
+    });
+  });
+
+  useEffect(() => {
     if (status === "awaiting_approval") return;
     setPendingFocus((current) => (current?.kind === "unit" ? null : current));
   }, [status]);
@@ -176,13 +196,15 @@ export function DocumentsSection({
   const context = reasonContext(ticket, order);
   const budgetUntil = budgetReachedUntil(budget, now);
 
-  const clearRowError = (key: string) =>
+  const clearRowError = (key: string) => {
+    setLabelFallback((current) => (current?.key === key ? null : current));
     setRowErrors((current) => {
       if (!(key in current)) return current;
       const next = { ...current };
       delete next[key];
       return next;
     });
+  };
 
   const focusInUnit = (key: string, selector: string) => {
     focusMisses.current = 0;
@@ -294,10 +316,15 @@ export function DocumentsSection({
     }
     setRowErrors((current) => ({ ...current, [unit.key]: view }));
     if (view.type === "notice" && view.action) focusInUnit(unit.key, "[data-row-action]");
-    if (result.code === FIELD_CHANGED) router.refresh();
+    if (result.code === FIELD_CHANGED) {
+      const named = unit.fields.find((field) => field.name === result.field) ?? unit.fields[0];
+      if (named) setLabelFallback({ key: unit.key, labelId: dtId(attachment, named.name) });
+      router.refresh();
+    }
   }
 
   const controls = {
+    approvalReasons: ticket.approval_reasons,
     openForm,
     busy,
     rowErrors,
@@ -387,6 +414,7 @@ export function DocumentsSection({
 }
 
 type Controls = {
+  approvalReasons: Ticket["approval_reasons"];
   openForm: string | null;
   busy: Busy;
   rowErrors: Record<string, ConfirmErrorView>;
@@ -560,7 +588,7 @@ function CheckedRow({
       <dd className="col-span-2 row-start-2 min-w-0 @fields:col-span-1 @fields:col-start-2 @fields:row-start-1">
         <FieldValue field={field} attachment={attachment} />
       </dd>
-      <dd className="col-start-2 row-start-1 justify-self-end @fields:col-start-3">
+      <dd className="col-start-2 row-start-1 justify-self-start @fields:col-start-3">
         <VerdictBadge field={field} />
       </dd>
       {second ? (
@@ -669,11 +697,13 @@ function UnitControls({
   const confirmValues: FieldValues = Object.fromEntries(
     unit.fields.flatMap((field) => (isUsedField(field.name) ? [[field.name, field.value]] : [])),
   );
-  const confirmReprocesses = unit.mode === "check" && willReprocess(attachment, confirmValues);
   const orderNumberReprocess =
     unit.kind === "single" && first?.name === "order_number" && first.will_reprocess;
   const label = unitLabel(unit);
   const canConfirm = !hasFormatProblem(unit);
+  const guidance = canConfirm
+    ? orderNumberGuidance(unit, { approval_reasons: controls.approvalReasons })
+    : { above: null, below: null };
   const describedBy = unit.fields
     .filter((field) => field.reasons.length > 0)
     .map((field) => reasonsId(attachment, field.name))
@@ -684,20 +714,10 @@ function UnitControls({
       {unit.kind === "pair" && unit.mode === "check" ? (
         <p className="text-small text-fg-secondary">Total and currency are checked together.</p>
       ) : null}
-      {anyway ? (
-        <div className="space-y-1 text-attention-fg text-small">
-          <p>
-            This order belongs to another customer. Confirming only records that the number was read
-            correctly: the agent still keeps this order out of the reply, and the ticket keeps its
-            security reason.
-          </p>
-          {confirmReprocesses ? (
-            <p>
-              The total, currency and date then can&rsquo;t be checked against an order, so you
-              confirm them yourself.
-            </p>
-          ) : null}
-        </div>
+      {guidance.above ? (
+        <p data-testid="order-number-guidance" className="text-attention-fg text-small">
+          {guidance.above}
+        </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {unit.mode === "check" ? (
@@ -724,6 +744,7 @@ function UnitControls({
               data-opener=""
               icon={<PencilSimple size={16} aria-hidden="true" />}
               aria-label={`Correct ${label}`}
+              aria-describedby={canConfirm ? undefined : describedBy || undefined}
               aria-expanded={open}
               aria-controls={formId}
               onClick={() => (open ? controls.onCancel(unit) : controls.onOpen(unit))}
@@ -747,11 +768,7 @@ function UnitControls({
           </Button>
         )}
       </div>
-      {unit.mode === "check" && orderNumberReprocess ? (
-        <p className="text-small text-fg-secondary">
-          Confirming looks up this order and has the agent write a new draft.
-        </p>
-      ) : null}
+      {guidance.below ? <p className="text-small text-fg-secondary">{guidance.below}</p> : null}
       {open ? (
         <CorrectionForm
           id={formId}

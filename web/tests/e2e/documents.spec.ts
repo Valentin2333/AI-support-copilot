@@ -241,9 +241,10 @@ test.describe("documents", () => {
     );
     const section = documentsSection(page);
     await expect(section).toContainText("Total and currency are checked together.");
-    await expect(
-      section.getByText("This order belongs to another customer.", { exact: false }),
-    ).toBeVisible();
+    await expect(section.getByTestId("order-number-guidance")).toHaveText(
+      "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+    );
+    await expect(section).not.toContainText("Confirming looks up this order");
 
     await page.getByRole("button", { name: "Correct total and currency" }).click();
     const form = page.getByTestId("correction-form");
@@ -255,7 +256,11 @@ test.describe("documents", () => {
     await expect(form.getByLabel("Currency", { exact: true })).toBeFocused();
     await form.getByRole("button", { name: "Cancel" }).click();
 
-    await page.getByRole("button", { name: "Confirm total €312.95 and currency EUR" }).click();
+    const pairConfirm = page.getByRole("button", {
+      name: "Confirm total and currency, €312.95 EUR",
+    });
+    await expect(pairConfirm).toHaveText("Confirm total and currency");
+    await pairConfirm.click();
     await expect(statusRegion(page)).toHaveText(
       "Total and currency confirmed. 2 document fields still need checking.",
     );
@@ -263,9 +268,16 @@ test.describe("documents", () => {
     expect(await apiField(id, "currency")).toMatchObject({ confirmed_value: "EUR" });
     expect(await apiField(id, "total_amount")).toMatchObject({ confirmed_value: "312.95" });
 
-    await expect(section).toContainText(
-      "Confirming looks up this order and has the agent write a new draft.",
-    );
+    const badges = await section
+      .locator('[data-testid="checked-fields"] [data-testid="field-row"] > dd:nth-of-type(2)')
+      .evaluateAll((cells) =>
+        cells.map((cell) => {
+          const badge = cell.firstElementChild?.getBoundingClientRect();
+          return { left: Math.round(badge?.left ?? -1), text: cell.textContent };
+        }),
+      );
+    expect(new Set(badges.map((badge) => badge.text)).size).toBeGreaterThan(1);
+    expect(new Set(badges.map((badge) => badge.left)).size).toBe(1);
     await page.getByRole("button", { name: "Confirm anyway order number #1050" }).click();
     await expect(statusRegion(page)).toHaveText(
       "Order number confirmed. The ticket is being processed again to look up this order.",
@@ -309,6 +321,40 @@ test.describe("documents", () => {
     await expect(fieldRow(page, "total_amount")).toContainText(
       "Does not match the order total of €1.00.",
     );
+    await expect(
+      page.getByTestId("approval-blocked").getByRole("button", { name: "Check the first field" }),
+    ).toBeFocused();
+    await expect(statusRegion(page)).toHaveText(
+      "Approval is blocked: 1 document field needs checking.",
+    );
+  });
+
+  test("after Reload on a refused approval that no longer blocks, focus goes to the primary button", async ({
+    page,
+  }) => {
+    const { id, documents } = await processedTicket(CLEAN, "docs-409-cleared", [
+      sample("invoice-1042"),
+    ]);
+    const [document] = documents;
+    if (!document) throw new Error("no document");
+    await openTicket(page, id);
+    const where = `WHERE document_id = '${document.id}' AND name = 'total_amount'`;
+    runSql(
+      `UPDATE document_fields SET verdict = 'unsure', reasons = '[{"code":"amount_mismatch","expected":"1.00"}]'::jsonb ${where}`,
+    );
+    await pressInPage(page, "a");
+    await page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
+    const reload = page.getByRole("alert").getByRole("button", { name: "Reload" });
+    await expect(reload).toBeFocused();
+    runSql(`UPDATE document_fields SET verdict = 'sure', reasons = '[]'::jsonb ${where}`);
+
+    await reload.click();
+    await expect(page.getByRole("alert").getByRole("button", { name: "Reload" })).toHaveCount(0);
+    const primary = page.locator("[data-decision-primary]");
+    await expect(primary).not.toHaveAttribute("aria-disabled", "true");
+    await expect(primary).toBeFocused();
+    await expect(statusRegion(page)).toHaveText("Nothing blocks approval any more.");
+    await expect(page.locator("body")).not.toBeFocused();
   });
 
   const ERRORS: {
@@ -351,7 +397,7 @@ test.describe("documents", () => {
         runSql(
           `UPDATE document_fields SET confirmed_value = '98.10', confirmed_by = 'Another Reviewer', confirmed_at = now() WHERE document_id = '${documentId}' AND name = 'total_amount'`,
         ),
-      text: /^This ticket was decided or changed while you were checking it\. Nothing was saved\. Reload to see its current state\.$/,
+      text: /^Someone else changed the total on this attachment while you were checking it\. Nothing was saved\. Reload to see the new value, then check it again\.$/,
       action: "Reload",
     },
     {
@@ -489,6 +535,10 @@ test.describe("documents", () => {
       .click();
     const correct = page.getByRole("button", { name: "Correct order number" });
     await expect(correct).toBeFocused();
+    await expect(correct).toHaveAttribute(
+      "aria-describedby",
+      `doc-${document.id}-order_number-reasons`,
+    );
     await correct.click();
     const form = page.getByTestId("correction-form");
     await form.getByLabel("Correct order number").fill("#1042");
@@ -513,10 +563,118 @@ test.describe("documents", () => {
       .click();
     const confirm = page.getByRole("button", { name: "Confirm total €109.00" });
     await expect(confirm).toBeFocused();
+    expect(await confirm.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
     const button = await confirm.boundingBox();
     const bar = await page.getByTestId("decision-bar").boundingBox();
     if (!button || !bar) throw new Error("no layout");
     expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
     expect(button.y).toBeGreaterThanOrEqual(0);
+  });
+
+  test("a pair changed by someone else falls back to the field's label after the refresh", async ({
+    page,
+  }) => {
+    const { id, documents } = await processedTicket(OTHER, "docs-pair-changed", [
+      sample("invoice-1050-other-customer"),
+    ]);
+    const invoice = documents.find((document) => document.filename === "invoice-INV-1050.pdf");
+    if (!invoice) throw new Error("no invoice");
+    await openTicket(page, id);
+    const pairConfirm = page.getByRole("button", {
+      name: "Confirm total and currency, €312.95 EUR",
+    });
+    await expect(pairConfirm).toBeVisible();
+    runSql(
+      `UPDATE document_fields SET confirmed_value = '300.00', confirmed_by = 'Another Reviewer', confirmed_at = now() WHERE document_id = '${invoice.id}' AND name = 'total_amount'`,
+    );
+
+    await pairConfirm.click();
+    await expect(page.getByRole("button", { name: "Change total" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Confirm total and currency/ })).toHaveCount(0);
+    const label = fieldRow(page, "total_amount").locator("dt");
+    await expect(label).toBeFocused();
+    await expect(page.locator("body")).not.toBeFocused();
+    expect(await apiField(id, "currency")).toMatchObject({ confirmed_value: null });
+  });
+
+  test("order number sentences follow the field's reasons", async ({ page }) => {
+    const { id, documents } = await processedTicket(
+      {
+        ...EMMA,
+        subject: "Where is order #1042?",
+        text: "Hi, where is my order #1042? The invoice is attached.",
+      },
+      "docs-order-sentences",
+      [sample("invoice-1050-other-customer")],
+    );
+    const invoice = documents.find((document) => document.filename === "invoice-INV-1050.pdf");
+    if (!invoice) throw new Error("no invoice");
+    const setReasons = (reasons: string) =>
+      runSql(
+        `UPDATE document_fields SET verdict = 'unsure', confirmed_value = NULL, confirmed_by = NULL, confirmed_at = NULL, reasons = '${reasons}'::jsonb WHERE document_id = '${invoice.id}' AND name = 'order_number'`,
+      );
+
+    setReasons(
+      '[{"code":"order_email_mismatch","expected":null},{"code":"conflicts_with_email","expected":"1042"}]',
+    );
+    await openTicket(page, id);
+    const guidance = fieldRow(page, "order_number").getByTestId("order-number-guidance");
+    await expect(guidance).toHaveText(
+      "This number belongs to another customer, and the email names a different order, #1042. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+    );
+    await expect(
+      page.getByRole("button", { name: "Confirm anyway order number #1050" }),
+    ).toBeVisible();
+    await expect(documentsSection(page)).not.toContainText("security reason");
+    await expect(documentsSection(page)).not.toContainText("Confirming looks up this order");
+
+    setReasons('[{"code":"conflicts_with_email","expected":"1042"}]');
+    await openTicket(page, id);
+    await expect(guidance).toHaveText(
+      "The email names order #1042. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+    );
+    await expect(page.getByRole("button", { name: "Confirm order number #1050" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Confirm anyway/ })).toHaveCount(0);
+  });
+
+  test("forced colours: the blocked primary looks unavailable, an enabled one keeps a boundary", async ({
+    page,
+  }) => {
+    const { id } = await processedTicket(MISMATCH, "docs-forced", [
+      sample("invoice-1046-amount-mismatch"),
+    ]);
+    await page.emulateMedia({ forcedColors: "active" });
+    await openTicket(page, id);
+    const primary = page.getByTestId("decision-bar").getByRole("button", { name: /approve/i });
+    const look = () =>
+      primary.evaluate((element) => {
+        const probe = (color: string) => {
+          const span = document.createElement("span");
+          span.style.color = color;
+          document.body.append(span);
+          const value = getComputedStyle(span).color;
+          span.remove();
+          return value;
+        };
+        const style = getComputedStyle(element);
+        return {
+          width: style.borderTopWidth,
+          border: style.borderTopColor,
+          text: style.color,
+          grayText: probe("GrayText"),
+          buttonText: probe("ButtonText"),
+        };
+      });
+    const blocked = await look();
+    expect(blocked.width).toBe("1px");
+    expect(blocked.border).toBe(blocked.grayText);
+    expect(blocked.text).toBe(blocked.grayText);
+
+    await page.getByRole("button", { name: "Confirm total €109.00" }).click();
+    await expect(primary).not.toHaveAttribute("aria-disabled", "true");
+    const enabled = await look();
+    expect(enabled.width).toBe("1px");
+    expect(enabled.border).toBe(enabled.buttonText);
+    expect(enabled.border).not.toBe(enabled.grayText);
   });
 });

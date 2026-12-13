@@ -20,7 +20,11 @@ export function MetaItems({ items, className }: { items: MetaEntry[]; className?
             {item.warning ? <WarningText text={item.text} /> : item.text}
             {index < items.length - 1 ? (
               <>
-                <span data-testid="meta-separator" aria-hidden="true" className="text-fg-tertiary">
+                <span
+                  data-testid="meta-separator"
+                  aria-hidden="true"
+                  className="font-sans text-fg-tertiary"
+                >
                   {"\u00a0·"}
                 </span>
                 <span className="sr-only">,</span>

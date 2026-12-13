@@ -1,19 +1,9 @@
 import { z } from "zod";
 import { requestTooLargeCopy } from "./attachments";
 import type { AttachmentLimits } from "./schemas";
-import type { TestEmailResult, TestEmailValues } from "./test-email";
+import { NOT_CREATED, type TestEmailResult, type TestEmailValues } from "./test-email";
 
 export const UPLOAD_PATH = "/api/test-email";
-
-export const NOT_CREATED: TestEmailResult = {
-  ok: false,
-  fieldErrors: {},
-  notice: {
-    tone: "danger",
-    title: "The test email could not be created",
-    body: "Try again. If it keeps happening, check the API logs.",
-  },
-};
 
 const uploadResult = z.union([
   z.object({ ok: z.literal(true), ticketId: z.string(), created: z.boolean() }),

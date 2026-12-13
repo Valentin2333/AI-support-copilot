@@ -5,11 +5,15 @@ import { readUploadResponse, uploadForm, uploadTestEmail } from "@/lib/test-emai
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   submitTestEmail: vi.fn(),
+  limitTestEmail: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/session", () => ({ getSession: mocks.getSession }));
-vi.mock("@/lib/server/limits", () => ({ limitReads: () => ({ ok: true }) }));
+vi.mock("@/lib/server/limits", () => ({
+  limitReads: () => ({ ok: true }),
+  limitTestEmail: mocks.limitTestEmail,
+}));
 vi.mock("@/lib/server/test-email", async (original) => ({
   ...(await original<typeof import("@/lib/server/test-email")>()),
   submitTestEmail: mocks.submitTestEmail,
@@ -40,6 +44,7 @@ function multipart(form: FormData, headers: Record<string, string> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getSession.mockResolvedValue(SESSION);
+  mocks.limitTestEmail.mockResolvedValue({ ok: true });
   mocks.submitTestEmail.mockResolvedValue({ ok: true, ticketId: "t", created: true });
 });
 
@@ -61,6 +66,39 @@ describe("POST /api/test-email", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ notice: { title: "Your session ended" } });
     expect(mocks.submitTestEmail).not.toHaveBeenCalled();
+  });
+
+  it("runs the test-email rate limit before it reads the body", async () => {
+    mocks.limitTestEmail.mockResolvedValue({ ok: false, retryAfterS: 12 });
+    const body = new ReadableStream({
+      pull() {
+        throw new Error("the body was read");
+      },
+    });
+    const response = await POST(
+      new Request(URL_, {
+        method: "POST",
+        body,
+        headers: { "content-type": "multipart/form-data; boundary=x" },
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({
+      notice: {
+        tone: "attention",
+        title: "Too many test emails in a short time",
+        body: "No ticket was created. Wait 12 seconds, then try again. Your text is kept.",
+      },
+    });
+    expect(mocks.limitTestEmail).toHaveBeenCalledWith(SESSION.sid);
+    expect(mocks.submitTestEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not count the limit twice", async () => {
+    await POST(multipart(uploadForm(VALUES, ["invoice-1042"], [])));
+    expect(mocks.limitTestEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.submitTestEmail.mock.calls[0]?.[2]).toEqual({ limitChecked: true });
   });
 
   it("refuses a cross-site post", async () => {
@@ -146,7 +184,10 @@ describe("the form's upload call", () => {
     );
     expect(result).toMatchObject({
       ok: false,
-      notice: { title: "The test email could not be created" },
+      notice: {
+        title: "The test email could not be created",
+        body: "Nothing was created. Your text and attachments are kept; try again. If it keeps happening, check the API logs.",
+      },
     });
     expect(JSON.stringify(result)).not.toContain("too large");
   });

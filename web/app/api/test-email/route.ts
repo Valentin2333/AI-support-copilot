@@ -10,6 +10,7 @@ import {
   SESSION_ENDED,
   submitTestEmail,
   type TestEmailSubmission,
+  testEmailLimitRefusal,
   UPLOAD_BODY_LIMIT,
 } from "@/lib/server/test-email";
 import type { TestEmailResult } from "@/lib/test-email";
@@ -79,6 +80,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "cross_site" }, { status: 403, headers: NO_STORE });
   const session = await getSession();
   if (!session) return reply(SESSION_ENDED, 401);
+  const limited = await testEmailLimitRefusal(session);
+  if (limited) return reply(limited, 429);
 
   const type = request.headers.get("content-type") ?? "";
   if (!type.startsWith("multipart/form-data"))
@@ -93,5 +96,5 @@ export async function POST(request: Request) {
     .catch(() => null);
   const submission = form ? submissionFrom(form) : null;
   if (!submission) return reply(attachmentRefusal([ATTACHMENTS_NOT_SENT]), 400);
-  return reply(await submitTestEmail(session, submission));
+  return reply(await submitTestEmail(session, submission, { limitChecked: true }));
 }

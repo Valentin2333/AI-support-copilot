@@ -10,8 +10,10 @@ import {
 import { type AttachmentLimits, intakeResult } from "@/lib/schemas";
 import type { Session } from "@/lib/session-token";
 import {
+  API_REFUSED,
   type FieldErrors,
   isFormField,
+  NOT_CREATED,
   retryAfterMinutes,
   type TestEmailResult,
   type TestEmailValues,
@@ -84,9 +86,20 @@ function sentList(submission: TestEmailSubmission, titles: Map<string, string>):
   ];
 }
 
+export async function testEmailLimitRefusal(session: Session): Promise<TestEmailResult | null> {
+  const limit = await limitTestEmail(session.sid);
+  if (limit.ok) return null;
+  return refusal(
+    "attention",
+    "Too many test emails in a short time",
+    `No ticket was created. Wait ${limit.retryAfterS} seconds, then try again. Your text is kept.`,
+  );
+}
+
 export async function submitTestEmail(
   session: Session,
   submission: TestEmailSubmission,
+  options: { limitChecked: boolean } = { limitChecked: false },
 ): Promise<TestEmailResult> {
   const checked = validateTestEmail({
     from_email: String(submission.values?.from_email ?? ""),
@@ -99,13 +112,9 @@ export async function submitTestEmail(
   if (count > MAX_ATTACHMENT_ITEMS || !submission.samples.every(isSampleId))
     return attachmentRefusal([ATTACHMENTS_NOT_SENT]);
 
-  const limit = await limitTestEmail(session.sid);
-  if (!limit.ok) {
-    return refusal(
-      "attention",
-      "Too many test emails in a short time",
-      `No ticket was created. Wait ${limit.retryAfterS} seconds, then try again. Your text is kept.`,
-    );
+  if (!options.limitChecked) {
+    const limited = await testEmailLimitRefusal(session);
+    if (limited) return limited;
   }
 
   const config = await readDashboardConfig();
@@ -168,7 +177,7 @@ export async function submitTestEmail(
       }
       if (Object.keys(fieldErrors).length > 0 || attachmentErrors.length > 0)
         return { ok: false, fieldErrors, notice: null, attachmentErrors };
-      return refusal("danger", "The API refused this email", "Check the fields and try again.");
+      return API_REFUSED;
     }
     case "unavailable": {
       const turnedOff =
@@ -197,11 +206,7 @@ export async function submitTestEmail(
         "Check that the API is running, then try again. Your text is kept.",
       );
     default:
-      return refusal(
-        "danger",
-        "The test email could not be created",
-        "Try again. If it keeps happening, check the API logs.",
-      );
+      return NOT_CREATED;
   }
 }
 

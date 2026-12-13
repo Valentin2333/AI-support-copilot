@@ -13,18 +13,20 @@ export type ButtonVariant =
   | "danger-secondary";
 export type ButtonSize = "sm" | "md" | "lg";
 
+const FORCED_BOUNDARY =
+  "border border-transparent forced-colors:border-[color:ButtonText] forced-colors:disabled:border-[color:GrayText] forced-colors:aria-busy:border-[color:GrayText] forced-colors:aria-busy:text-[color:GrayText]";
+
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary:
-    "bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed disabled:bg-skeleton disabled:text-fg-disabled",
-  "primary-blocked": "bg-skeleton text-fg-disabled",
+  primary: `${FORCED_BOUNDARY} bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed disabled:bg-skeleton disabled:text-fg-disabled`,
+  "primary-blocked":
+    "border border-transparent bg-skeleton text-fg-disabled forced-colors:border-[color:GrayText] forced-colors:text-[color:GrayText]",
   secondary:
     "border border-line-strong bg-muted text-fg hover:bg-muted-hover active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled",
   ghost:
     "text-fg-secondary hover:bg-surface-hover hover:text-fg active:bg-surface-hover-canvas disabled:text-fg-disabled",
   "ghost-canvas":
     "text-fg-secondary hover:bg-surface-hover-canvas hover:text-fg disabled:text-fg-disabled",
-  danger:
-    "bg-danger-solid text-fg-on-danger hover:bg-danger-solid-hover disabled:bg-skeleton disabled:text-fg-disabled",
+  danger: `${FORCED_BOUNDARY} bg-danger-solid text-fg-on-danger hover:bg-danger-solid-hover disabled:bg-skeleton disabled:text-fg-disabled`,
   "danger-secondary":
     "border border-line-strong bg-muted text-danger-fg hover:bg-muted-hover active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled",
 };

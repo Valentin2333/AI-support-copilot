@@ -99,6 +99,78 @@ test.describe("test email attachments", () => {
     await expect(section.getByRole("heading", { level: 3 })).toHaveCount(2, { timeout: 30_000 });
   });
 
+  test("at the limit the other samples look unavailable and say why under the legend", async ({
+    page,
+  }) => {
+    await openForm(page);
+    const samples = page.getByTestId("sample-documents");
+    await expect(page.getByTestId("sample-limit")).toHaveCount(0);
+    for (const title of [
+      "Invoice for order #1042",
+      "Blurry photo of a receipt",
+      "Invoice whose total doesn't match the order",
+    ])
+      await sampleBox(page, title).check();
+
+    const limit = page.getByTestId("sample-limit");
+    await expect(limit).toHaveText("You have chosen 3 attachments. Remove one to add another.");
+    const limitId = await limit.getAttribute("id");
+    await expect(samples).toHaveAttribute("aria-describedby", limitId ?? "missing");
+
+    const labels = samples.locator("label");
+    const unavailable = samples.locator("label[data-unavailable]");
+    await expect(unavailable).toHaveCount((await labels.count()) - 3);
+    const look = await page.evaluate(() => {
+      const style = (element: Element | null) =>
+        element ? getComputedStyle(element) : ({} as CSSStyleDeclaration);
+      const off = document.querySelector(
+        '[data-testid="sample-documents"] label[data-unavailable]',
+      );
+      const on = document.querySelector(
+        '[data-testid="sample-documents"] label:not([data-unavailable])',
+      );
+      const probe = document.createElement("span");
+      probe.className = "text-fg-disabled";
+      document.body.append(probe);
+      const disabled = getComputedStyle(probe).color;
+      probe.remove();
+      const separator = off?.querySelector('[data-testid="meta-separator"]');
+      const fileName = off?.querySelector('[data-testid="meta-item"]');
+      return {
+        cursor: style(off).cursor,
+        texts: [...(off?.querySelectorAll(":scope > span > span") ?? [])].map(
+          (element) => getComputedStyle(element).color,
+        ),
+        chosenTitle: style(on?.querySelector(":scope > span > span") ?? null).color,
+        disabled,
+        separatorFont: style(separator ?? null).fontFamily,
+        fileFont: style(fileName ?? null).fontFamily,
+        separatorText: separator?.textContent,
+      };
+    });
+    expect(look.cursor).toBe("not-allowed");
+    expect(look.texts).toHaveLength(3);
+    for (const color of look.texts) expect(color).toBe(look.disabled);
+    expect(look.chosenTitle).not.toBe(look.disabled);
+    expect(look.separatorText).toBe("\u00a0·");
+    expect(look.separatorFont).not.toBe(look.fileFont);
+
+    const remove = page.getByRole("button", { name: "Remove Invoice for order #1042" });
+    const name = page
+      .getByTestId("chosen-attachments")
+      .getByText("Invoice for order #1042", { exact: true });
+    const [removeBox, nameBox] = [await remove.boundingBox(), await name.boundingBox()];
+    if (!removeBox || !nameBox) throw new Error("no layout");
+    expect(
+      Math.abs(removeBox.y + removeBox.height / 2 - (nameBox.y + nameBox.height / 2)),
+    ).toBeLessThanOrEqual(1);
+
+    await remove.click();
+    await expect(page.getByTestId("sample-limit")).toHaveCount(0);
+    await expect(samples.locator("label[data-unavailable]")).toHaveCount(0);
+    await expect(samples).not.toHaveAttribute("aria-describedby", /.+/);
+  });
+
   test("demo mode: samples only, the upload is hidden", async ({ page }) => {
     test.skip(!DEMO, "needs the stack started with DEMO_MODE=true");
     const attachments = await openForm(page);

@@ -20,12 +20,13 @@ import {
   FIELD_ORDER,
   type FieldErrors,
   LIMITS,
+  NOT_CREATED,
   type TestEmailField,
   type TestEmailResult,
   type TestEmailValues,
   validateTestEmail,
 } from "@/lib/test-email";
-import { NOT_CREATED, uploadTestEmail } from "@/lib/test-email-upload";
+import { uploadTestEmail } from "@/lib/test-email-upload";
 import {
   AttachmentPicker,
   type Chosen,

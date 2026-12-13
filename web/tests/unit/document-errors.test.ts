@@ -42,7 +42,7 @@ describe("confirm error mapping by detail.code", () => {
   it.each([
     ["ticket_processing", "attention", "reload", /processing this ticket again/],
     ["ticket_not_awaiting_approval", "danger", "reload", /decided or changed/],
-    ["field_changed", "danger", "reload", /decided or changed while you were checking it/],
+    ["field_changed", "attention", "reload", /^Someone else changed a value on this attachment/],
     ["document_not_found", "danger", "reload", /no longer on the ticket/],
     ["field_not_found", "danger", "reload", /no longer on the attachment/],
     ["ticket_not_found", "danger", "inbox", /^This ticket no longer exists\. Nothing was saved\.$/],
@@ -52,6 +52,28 @@ describe("confirm error mapping by detail.code", () => {
     const view = confirmErrorView(failure({ code }), context);
     expect(view).toMatchObject({ type: "notice", tone, action });
     if (view.type === "notice") expect(view.text).toMatch(text);
+  });
+
+  it.each([
+    ["order_number", "order number"],
+    ["total_amount", "total"],
+    ["currency", "currency"],
+    ["document_date", "document date"],
+  ])("field_changed names the %s", (field, words) => {
+    expect(confirmErrorView(failure({ code: "field_changed", field }), context)).toMatchObject({
+      type: "notice",
+      tone: "attention",
+      action: "reload",
+      text: `Someone else changed the ${words} on this attachment while you were checking it. Nothing was saved. Reload to see the new value, then check it again.`,
+    });
+  });
+
+  it("field_changed without a known field says a value", () => {
+    for (const field of [null, "seller_name", "__proto__"]) {
+      expect(confirmErrorView(failure({ code: "field_changed", field }), context)).toMatchObject({
+        text: "Someone else changed a value on this attachment while you were checking it. Nothing was saved. Reload to see the new value, then check it again.",
+      });
+    }
   });
 
   it("ticket_not_found mentions the daily reset only in demo mode", () => {
@@ -84,7 +106,12 @@ describe("confirm error mapping by detail.code", () => {
     expect(
       confirmErrorView(failure({ kind: "rate_limited", retryAfterS: 20 }), context),
     ).toMatchObject({
-      text: "Too many changes in a short time. Wait 20 seconds, then try again. Nothing was saved.",
+      tone: "attention",
+      action: null,
+      text: "Too many changes in a short time. Nothing was saved. Wait 20 seconds, then try again.",
+    });
+    expect(confirmErrorView(failure({ kind: "rate_limited" }), context)).toMatchObject({
+      text: "Too many changes in a short time. Nothing was saved. Wait 60 seconds, then try again.",
     });
     expect(confirmErrorView(failure({ kind: "not_configured" }), context)).toMatchObject({
       text: expect.stringContaining("DASHBOARD_API_TOKEN"),

@@ -63,6 +63,7 @@ export function DecisionBar({
       {blocked ? (
         <p
           id={BLOCKED_LINE_ID}
+          tabIndex={-1}
           data-testid="approval-blocked"
           className="mb-2 font-medium text-attention-fg text-small"
         >
@@ -75,7 +76,12 @@ export function DecisionBar({
           {block.fields > 0 ? (
             <>
               {" "}
-              <button type="button" className={linkClasses} onClick={onCheckFirst}>
+              <button
+                type="button"
+                data-check-first=""
+                className={linkClasses}
+                onClick={onCheckFirst}
+              >
                 Check the first field
               </button>
             </>
@@ -85,6 +91,7 @@ export function DecisionBar({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant={blocked ? "primary-blocked" : "primary"}
+          data-decision-primary=""
           size="lg"
           className="lg:h-control"
           loading={busy}

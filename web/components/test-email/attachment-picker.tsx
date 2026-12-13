@@ -51,6 +51,7 @@ export function AttachmentPicker({
   onPickErrors: (errors: string[]) => void;
 }) {
   const helperId = useId();
+  const sampleLimitId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
   const keySeed = useRef(0);
@@ -127,33 +128,70 @@ export function AttachmentPicker({
       ) : null}
 
       {list ? (
-        <fieldset className="min-w-0 space-y-2">
+        <fieldset
+          aria-describedby={atLimit ? sampleLimitId : undefined}
+          data-testid="sample-documents"
+          className="min-w-0 space-y-2"
+        >
           <legend className="pb-2 font-semibold text-fg text-small">Sample documents</legend>
+          {atLimit ? (
+            <p
+              id={sampleLimitId}
+              data-testid="sample-limit"
+              className="flex items-start gap-1.5 text-fg-secondary text-small"
+            >
+              <StateIcon name="Info" size={16} className="mt-px shrink-0 text-info-icon" />
+              {atLimitCopy(limits)}
+            </p>
+          ) : null}
           {list.map((sample) => {
             const id = sampleCheckboxId(sample.id);
             const checked = chosen.some((item) => item.kind === "sample" && item.id === sample.id);
+            const unavailable = !checked && atLimit;
             return (
               <label
                 key={sample.id}
                 htmlFor={id}
-                className="flex min-h-6 cursor-pointer items-start gap-2 rounded-md pointer-coarse:min-h-touch"
+                data-unavailable={unavailable || undefined}
+                className={cn(
+                  "flex min-h-6 items-start gap-2 rounded-md pointer-coarse:min-h-touch",
+                  unavailable ? "cursor-not-allowed" : "cursor-pointer",
+                )}
               >
                 <input
                   id={id}
                   type="checkbox"
                   value={sample.id}
                   checked={checked}
-                  disabled={!checked && atLimit}
+                  disabled={unavailable}
                   aria-describedby={`${id}-description`}
                   onChange={(event) => toggleSample(sample, event.target.checked)}
                   className="mt-0.5 size-4 shrink-0 accent-accent pointer-coarse:size-6"
                 />
                 <span className="min-w-0 space-y-0.5">
-                  <span className="block font-medium text-body text-fg">{sample.title}</span>
-                  <span id={`${id}-description`} className="block text-small text-fg-secondary">
+                  <span
+                    className={cn(
+                      "block font-medium text-body",
+                      unavailable ? "text-fg-disabled" : "text-fg",
+                    )}
+                  >
+                    {sample.title}
+                  </span>
+                  <span
+                    id={`${id}-description`}
+                    className={cn(
+                      "block text-small",
+                      unavailable ? "text-fg-disabled" : "text-fg-secondary",
+                    )}
+                  >
                     {sample.description}
                   </span>
-                  <span className="block text-caption text-fg-tertiary">
+                  <span
+                    className={cn(
+                      "block text-caption",
+                      unavailable ? "text-fg-disabled" : "text-fg-tertiary",
+                    )}
+                  >
                     <MetaItems
                       items={[
                         { text: sample.filename, mono: true },
@@ -229,6 +267,7 @@ export function AttachmentPicker({
                     ) : null}
                   </span>
                   <Button
+                    className="-mt-1 self-start pointer-coarse:-mt-2"
                     ref={(element) => {
                       if (element) removeRefs.current.set(item.key, element);
                       else removeRefs.current.delete(item.key);

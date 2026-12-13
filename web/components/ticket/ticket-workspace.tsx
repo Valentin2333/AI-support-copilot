@@ -2,7 +2,7 @@
 
 import { ArrowClockwise } from "@phosphor-icons/react/ssr";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   decideTicket,
   reprocessTicket,
@@ -30,6 +30,7 @@ import { approvedToast, emptyEditError, replyWasEmailed, sendMode } from "@/lib/
 import {
   approvalBlock,
   blockedLine,
+  focusAfterReload,
   foundThroughLine,
   isBlocked,
   reprocessNotice,
@@ -47,7 +48,7 @@ import { Analysis } from "./analysis";
 import { ApprovalSlip } from "./approval-slip";
 import { Citations } from "./citations";
 import { CustomerEmail } from "./customer-email";
-import { DecisionBar } from "./decision-bar";
+import { BLOCKED_LINE_ID, DecisionBar } from "./decision-bar";
 import {
   DiscardEditsDialog,
   MoneyApproveDialog,
@@ -129,12 +130,30 @@ export function TicketWorkspace({
   const pendingCheck = useRef<(() => void) | null>(null);
   const reloadRef = useRef<HTMLButtonElement>(null);
   const [focusReload, setFocusReload] = useState(false);
+  const [reloading, startReload] = useTransition();
+  const reloadRequested = useRef(false);
+  const [settleReload, setSettleReload] = useState(false);
 
   useEffect(() => {
     if (!focusReload || !reloadRef.current) return;
     reloadRef.current.focus();
     setFocusReload(false);
   }, [focusReload]);
+
+  useEffect(() => {
+    if (reloading || !reloadRequested.current) return;
+    reloadRequested.current = false;
+    setBarError(null);
+    setSettleReload(true);
+  }, [reloading]);
+
+  useEffect(() => {
+    if (!settleReload) return;
+    setSettleReload(false);
+    const plan = focusAfterReload(ticket);
+    moveFocusAfterReload(plan.target);
+    announce(plan.sentence);
+  }, [settleReload, ticket, announce]);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const split = useContainerWidth(articleRef) >= SPLIT_PX;
@@ -556,10 +575,11 @@ export function TicketWorkspace({
           <Button
             ref={reloadRef}
             size="sm"
+            loading={reloading}
             icon={<ArrowClockwise size={16} aria-hidden="true" />}
             onClick={() => {
-              setBarError(null);
-              router.refresh();
+              reloadRequested.current = true;
+              startReload(() => router.refresh());
             }}
           >
             Reload
@@ -721,6 +741,33 @@ export function TicketWorkspace({
       />
     </>
   );
+}
+
+const RELOAD_FOCUS_ORDER = ["check-first", "blocked-line", "primary", "heading"] as const;
+
+function reloadTarget(target: (typeof RELOAD_FOCUS_ORDER)[number]): HTMLElement | null {
+  const page = window.document;
+  switch (target) {
+    case "check-first":
+      return page.querySelector<HTMLElement>("[data-check-first]");
+    case "blocked-line":
+      return page.getElementById(BLOCKED_LINE_ID);
+    case "primary":
+      return page.querySelector<HTMLElement>("[data-decision-primary]");
+    default:
+      return page.getElementById("ticket-subject");
+  }
+}
+
+function moveFocusAfterReload(first: (typeof RELOAD_FOCUS_ORDER)[number]) {
+  const start = RELOAD_FOCUS_ORDER.indexOf(first);
+  for (const target of RELOAD_FOCUS_ORDER.slice(start)) {
+    const element = reloadTarget(target);
+    if (element) {
+      element.focus();
+      return;
+    }
+  }
 }
 
 function SectionSkeleton({ label }: { label: string }): ReactNode {

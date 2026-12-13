@@ -1,5 +1,5 @@
 import { formatDay, formatMoney, formatNumber, plural } from "./format";
-import { knownLabel, type StateIconName, type Tone } from "./labels";
+import { knownLabel, type StateIconName, TICKET_STATUS, type Tone } from "./labels";
 import type {
   AttachmentLimits,
   DocumentField,
@@ -821,6 +821,29 @@ export function blockedLine(block: ApprovalBlock): string {
   return `${fields} Also, ${unparsed}`;
 }
 
+export type ReloadFocus = {
+  target: "check-first" | "blocked-line" | "primary" | "heading";
+  sentence: string;
+};
+
+export const NOTHING_BLOCKS = "Nothing blocks approval any more.";
+
+export function ticketStatusSentence(status: TicketStatus): string {
+  if (status === "received" || status === "processing")
+    return "The agent is working on this ticket.";
+  const meta = Object.hasOwn(TICKET_STATUS, status) ? TICKET_STATUS[status] : null;
+  return `Ticket processed: ${(meta?.label ?? status).toLowerCase()}.`;
+}
+
+export function focusAfterReload(ticket: Pick<Ticket, "status" | "documents">): ReloadFocus {
+  if (ticket.status !== "awaiting_approval")
+    return { target: "heading", sentence: ticketStatusSentence(ticket.status) };
+  const block = approvalBlock(ticket);
+  if (block.fields > 0) return { target: "check-first", sentence: blockedLine(block) };
+  if (block.unparsed > 0) return { target: "blocked-line", sentence: blockedLine(block) };
+  return { target: "primary", sentence: NOTHING_BLOCKS };
+}
+
 export function refusedForFields(count: number): string {
   if (count <= 0)
     return "Approval was refused because document fields still need checking. Nothing was sent.";
@@ -855,7 +878,13 @@ export function confirmAccessibleName(
 ) {
   if (unit.kind === "pair") {
     const [total, currency] = unit.fields;
-    return `Confirm total ${total ? valueText("total_amount", total.value, attachment) : ""} and currency ${currency?.value ?? ""}`;
+    const values = [
+      total ? valueText("total_amount", total.value, attachment) : "",
+      currency?.value ?? "",
+    ]
+      .filter((value) => value.length > 0)
+      .join(" ");
+    return values ? `Confirm total and currency, ${values}` : "Confirm total and currency";
   }
   const [field] = unit.fields;
   if (!field) return "Confirm";
@@ -876,4 +905,58 @@ export function anotherCustomersOrder(unit: CheckUnit): boolean {
     field?.name === "order_number" &&
     field.reasons.some((reason) => reason.code === "order_email_mismatch")
   );
+}
+
+export type OrderNumberGuidance = { above: string | null; below: string | null };
+
+const NO_GUIDANCE: OrderNumberGuidance = { above: null, below: null };
+
+function hasReason(field: DocumentField, code: string): boolean {
+  return field.reasons.some((reason) => reason.code === code);
+}
+
+function emailOrderNumber(field: DocumentField): string | null {
+  const expected = field.reasons.find((reason) => reason.code === "conflicts_with_email")?.expected;
+  return expected && /^\d+$/.test(expected) ? `#${expected}` : null;
+}
+
+export function orderNumberGuidance(
+  unit: CheckUnit,
+  ticket: Pick<Ticket, "approval_reasons">,
+): OrderNumberGuidance {
+  const [field] = unit.fields;
+  if (unit.kind !== "single" || unit.mode !== "check" || field?.name !== "order_number")
+    return NO_GUIDANCE;
+  const mismatch = hasReason(field, "order_email_mismatch");
+  const conflict = hasReason(field, "conflicts_with_email");
+  const emailNumber = emailOrderNumber(field);
+  if (mismatch && field.will_reprocess)
+    return {
+      above:
+        "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+      below: null,
+    };
+  if (mismatch && conflict)
+    return {
+      above: `This number belongs to another customer, and the email names a different order${emailNumber ? `, ${emailNumber}` : ""}. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.`,
+      below: null,
+    };
+  if (mismatch) {
+    const ticketHasReason = ticket.approval_reasons.includes("order_email_mismatch");
+    return {
+      above: `This order belongs to another customer${ticketHasReason ? ", as the email's order number does" : ""}. Confirming only records that the number was read correctly: the order stays out of the reply.`,
+      below: null,
+    };
+  }
+  if (conflict)
+    return {
+      above: `The email names ${emailNumber ? `order ${emailNumber}` : "a different order"}. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.`,
+      below: null,
+    };
+  if (field.will_reprocess)
+    return {
+      above: null,
+      below: "Confirming looks up this order and has the agent write a new draft.",
+    };
+  return NO_GUIDANCE;
 }

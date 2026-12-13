@@ -73,6 +73,26 @@ export type TestEmailResult =
       attachmentErrors?: string[];
     };
 
+export const NOT_CREATED: TestEmailResult = {
+  ok: false,
+  fieldErrors: {},
+  notice: {
+    tone: "danger",
+    title: "The test email could not be created",
+    body: "Nothing was created. Your text and attachments are kept; try again. If it keeps happening, check the API logs.",
+  },
+};
+
+export const API_REFUSED: TestEmailResult = {
+  ok: false,
+  fieldErrors: {},
+  notice: {
+    tone: "danger",
+    title: "The API refused this email",
+    body: "It did not say which field. Check each field against its limit, then try again. Your text is kept.",
+  },
+};
+
 export const EXAMPLES: Array<{ id: string; label: string; values: TestEmailValues }> = [
   {
     id: "order-status",

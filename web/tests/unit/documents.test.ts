@@ -11,11 +11,14 @@ import {
   expectedValues,
   fieldByName,
   fieldInputError,
+  focusAfterReload,
   foundThroughLine,
   hasFormatProblem,
   historyCopy,
   missingFieldNames,
+  NOTHING_BLOCKS,
   normalizeValue,
+  orderNumberGuidance,
   reasonContext,
   reasonCopy,
   reasonKey,
@@ -28,6 +31,7 @@ import {
   sourceView,
   statusExplanation,
   summaryLine,
+  ticketStatusSentence,
   unchangedValues,
   valueText,
   verdictView,
@@ -192,7 +196,7 @@ describe("check units", () => {
     const pair = units[1];
     if (!pair) throw new Error("no pair");
     expect(confirmAccessibleName(pair, document, false)).toBe(
-      "Confirm total €312.95 and currency EUR",
+      "Confirm total and currency, €312.95 EUR",
     );
   });
 
@@ -583,5 +587,144 @@ describe("tolerant parsing", () => {
       "amount_mismatch:98.10",
       "order_unknown:",
     ]);
+  });
+});
+
+describe("accessible names start with the visible label", () => {
+  it("every Confirm name begins with its button text", () => {
+    const document = firstDocument(unknownOrderTicket());
+    for (const unit of checkUnits(document, awaiting)) {
+      const visible = unit.kind === "pair" ? "Confirm total and currency" : "Confirm";
+      expect(confirmAccessibleName(unit, document, false).startsWith(visible)).toBe(true);
+    }
+    const order = checkUnits(document, awaiting).find((unit) => unit.key.endsWith(":order_number"));
+    if (!order) throw new Error("no unit");
+    expect(confirmAccessibleName(order, document, true).startsWith("Confirm anyway")).toBe(true);
+  });
+});
+
+describe("order number guidance before Confirm", () => {
+  function orderUnit(reasons: { code: string; expected: string | null }[], reprocess: boolean) {
+    const document = withField(firstDocument(unknownOrderTicket()), "order_number", {
+      reasons,
+      will_reprocess: reprocess,
+    });
+    const unit = checkUnits(document, awaiting).find((item) => item.key.endsWith(":order_number"));
+    if (!unit) throw new Error("no unit");
+    return unit;
+  }
+  const mismatch = { code: "order_email_mismatch", expected: null };
+  const conflict = (expected: string | null) => ({ code: "conflicts_with_email", expected });
+  const ticketWith = (reasons: string[]) =>
+    ({ approval_reasons: reasons }) as Pick<Ticket, "approval_reasons">;
+
+  it("another customer's number while the email states none promises the security reason", () => {
+    const guidance = orderNumberGuidance(orderUnit([mismatch], true), ticketWith([]));
+    expect(guidance.above).toBe(
+      "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+    );
+    expect(guidance.below).toBeNull();
+  });
+
+  it("another customer's number while the email names a different order", () => {
+    const guidance = orderNumberGuidance(
+      orderUnit([mismatch, conflict("1041")], false),
+      ticketWith([]),
+    );
+    expect(guidance.above).toBe(
+      "This number belongs to another customer, and the email names a different order, #1041. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+    );
+    expect(guidance.above).not.toContain("security reason");
+    expect(
+      orderNumberGuidance(orderUnit([mismatch, conflict(null)], false), ticketWith([])).above,
+    ).toBe(
+      "This number belongs to another customer, and the email names a different order. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+    );
+  });
+
+  it("another customer's number that the email also states", () => {
+    expect(
+      orderNumberGuidance(orderUnit([mismatch], false), ticketWith(["order_email_mismatch"])).above,
+    ).toBe(
+      "This order belongs to another customer, as the email's order number does. Confirming only records that the number was read correctly: the order stays out of the reply.",
+    );
+    expect(orderNumberGuidance(orderUnit([mismatch], false), ticketWith([])).above).toBe(
+      "This order belongs to another customer. Confirming only records that the number was read correctly: the order stays out of the reply.",
+    );
+  });
+
+  it("a number that differs from the email's, with no other customer involved", () => {
+    const guidance = orderNumberGuidance(orderUnit([conflict("1041")], false), ticketWith([]));
+    expect(guidance).toEqual({
+      above:
+        "The email names order #1041. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+      below: null,
+    });
+    expect(guidance.above).not.toContain("another customer");
+    expect(orderNumberGuidance(orderUnit([conflict(null)], false), ticketWith([])).above).toMatch(
+      /^The email names a different order\. /,
+    );
+  });
+
+  it("a confirmation that looks the order up says so under the buttons", () => {
+    expect(
+      orderNumberGuidance(
+        orderUnit([{ code: "read_by_vision_only", expected: null }], true),
+        ticketWith([]),
+      ),
+    ).toEqual({
+      above: null,
+      below: "Confirming looks up this order and has the agent write a new draft.",
+    });
+    expect(
+      orderNumberGuidance(
+        orderUnit([{ code: "order_not_found", expected: null }], false),
+        ticketWith([]),
+      ),
+    ).toEqual({ above: null, below: null });
+  });
+
+  it("says nothing for other fields", () => {
+    const document = firstDocument(unknownOrderTicket());
+    const pair = checkUnits(document, awaiting).find((unit) => unit.kind === "pair");
+    if (!pair) throw new Error("no pair");
+    expect(orderNumberGuidance(pair, ticketWith([]))).toEqual({ above: null, below: null });
+  });
+});
+
+describe("focus after reloading a refused approval", () => {
+  it("goes to Check the first field while a field blocks", () => {
+    const parsed = unknownOrderTicket();
+    expect(focusAfterReload(parsed)).toEqual({
+      target: "check-first",
+      sentence: "Approval is blocked: 4 document fields need checking.",
+    });
+  });
+
+  it("goes to the blocked line when only an attachment can't be shown", () => {
+    const parsed = unknownOrderTicket();
+    const unparsedOnly = { ...parsed, documents: [{ ok: false as const, index: 0 }] };
+    expect(focusAfterReload(unparsedOnly)).toEqual({
+      target: "blocked-line",
+      sentence:
+        "Approval is blocked: an attachment could not be shown. The dashboard and the API disagree on its format.",
+    });
+  });
+
+  it("goes to the primary button when nothing blocks any more", () => {
+    expect(focusAfterReload({ status: "awaiting_approval", documents: [] })).toEqual({
+      target: "primary",
+      sentence: NOTHING_BLOCKS,
+    });
+    expect(NOTHING_BLOCKS).toBe("Nothing blocks approval any more.");
+  });
+
+  it("goes to the heading once the ticket is no longer awaiting approval", () => {
+    expect(focusAfterReload({ status: "approved", documents: [] })).toEqual({
+      target: "heading",
+      sentence: ticketStatusSentence("approved"),
+    });
+    expect(ticketStatusSentence("processing")).toBe("The agent is working on this ticket.");
+    expect(ticketStatusSentence("rejected")).toMatch(/^Ticket processed: .+\.$/);
   });
 });

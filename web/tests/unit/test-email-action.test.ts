@@ -206,6 +206,33 @@ describe("submitTestEmail (shared by the action and the upload route)", () => {
     );
     const result = await submitTestEmail(SESSION, { values: VALUES, samples: [], files: [] });
     expect(JSON.stringify(result)).not.toContain("Traceback");
-    expect(result).toMatchObject({ notice: { title: "The API refused this email" } });
+    expect(result).toMatchObject({
+      notice: {
+        title: "The API refused this email",
+        body: "It did not say which field. Check each field against its limit, then try again. Your text is kept.",
+      },
+    });
+  });
+
+  it("an unknown failure says nothing was created and the input is kept", async () => {
+    mocks.apiRequest.mockResolvedValue(failure({ kind: "unknown", status: 500 }));
+    const result = await submitTestEmail(SESSION, { values: VALUES, samples: [], files: [] });
+    expect(result).toMatchObject({
+      notice: {
+        title: "The test email could not be created",
+        body: "Nothing was created. Your text and attachments are kept; try again. If it keeps happening, check the API logs.",
+      },
+    });
+  });
+
+  it("skips its own rate limit when the upload route already counted it", async () => {
+    mocks.limitTestEmail.mockResolvedValue({ ok: false, retryAfterS: 30 });
+    await submitTestEmail(
+      SESSION,
+      { values: VALUES, samples: [], files: [] },
+      { limitChecked: true },
+    );
+    expect(mocks.limitTestEmail).not.toHaveBeenCalled();
+    expect(mocks.apiRequest).toHaveBeenCalled();
   });
 });
