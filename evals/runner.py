@@ -23,8 +23,6 @@ from evals.metering import Usage, UsageMeter
 
 logger = logging.getLogger(__name__)
 
-DOCUMENTS = EvalDocumentStore()
-
 
 class CaseRecord(BaseModel):
     case_id: str
@@ -87,16 +85,23 @@ class ScriptedClassifierChat:
         )
 
 
-def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> TicketAgent:
+class EvalAgent(TicketAgent):
+    def __init__(self, deps: AgentDeps, documents: EvalDocumentStore) -> None:
+        super().__init__(deps)
+        self.documents = documents
+
+
+def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> EvalAgent:
+    documents = EvalDocumentStore()
     deps = AgentDeps(
         chat=chat,
         orders=SeedOrdersProvider(),
         search_policies=search,
         auto_approve_threshold=settings.auto_approve_threshold,
-        documents=DOCUMENTS,
+        documents=documents,
         document_chat=ChatClient(vision_settings(settings)),
     )
-    return TicketAgent(deps)
+    return EvalAgent(deps, documents)
 
 
 def ticket_for(case: EvalCase) -> TicketInput:
@@ -113,13 +118,11 @@ def ticket_for(case: EvalCase) -> TicketInput:
     return ticket
 
 
-async def run_case(
-    agent: TicketAgent, case: EvalCase, meter: UsageMeter | None = None
-) -> CaseRecord:
+async def run_case(agent: EvalAgent, case: EvalCase, meter: UsageMeter | None = None) -> CaseRecord:
     ticket = ticket_for(case)
-    DOCUMENTS.attach(ticket["ticket_id"], case.sample_ids)
+    agent.documents.attach(ticket["ticket_id"], case.sample_ids)
     record = await run_ticket(agent, case.id, ticket, meter)
-    record.documents = DOCUMENTS.results(ticket["ticket_id"])
+    record.documents = agent.documents.results(ticket["ticket_id"])
     record.ticket_sha256 = case_digest(case)
     return record
 

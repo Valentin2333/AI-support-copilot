@@ -223,19 +223,34 @@ def field_record(row: dict[str, Any]) -> FieldRecord:
 async def save_extraction(
     conn: AsyncConnection, document_id: UUID, result: ExtractionResult
 ) -> None:
-    try:
-        await write_extraction(conn, document_id, result)
-    except psycopg.DataError as error:
-        logger.warning(
-            "Document %s: extraction result refused by the database (%s)",
-            document_id,
-            type(error).__name__,
-        )
-        await write_extraction(
-            conn,
-            document_id,
-            ExtractionResult(status="failed", error_type="invalid_output"),
-        )
+    for attempt in (result, *fallback_results(result)):
+        try:
+            await write_extraction(conn, document_id, attempt)
+            return
+        except (psycopg.DataError, psycopg.IntegrityError) as error:
+            logger.warning(
+                "Document %s: extraction result refused by the database (%s)",
+                document_id,
+                type(error).__name__,
+            )
+    raise RuntimeError(f"document {document_id}: no extraction result could be saved")
+
+
+def fallback_results(result: ExtractionResult) -> tuple[ExtractionResult, ...]:
+    return (
+        ExtractionResult(
+            status="failed",
+            error_type="invalid_output",
+            pages=result.pages,
+            method=result.method,
+            injection_signals=result.injection_signals,
+        ),
+        ExtractionResult(
+            status="failed",
+            error_type="invalid_output",
+            injection_signals=result.injection_signals,
+        ),
+    )
 
 
 async def write_extraction(

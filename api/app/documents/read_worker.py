@@ -25,8 +25,8 @@ def read_file(detected_type: str, content: bytes) -> dict[str, Any]:
         return {
             "status": "read",
             "pages": reading.page_count,
-            "text_pages": reading.text_pages,
             "page_texts": reading.page_texts,
+            "text_layer_pages": sorted(reading.text_pages),
             "images": [image_answer(image.page, image.jpeg) for image in reading.images],
         }
     if detected_type in ("png", "jpeg"):

@@ -24,6 +24,7 @@ RefusalCode = Literal[
     "document_not_found",
     "field_not_found",
     "invalid_value",
+    "field_changed",
     "ticket_not_awaiting_approval",
     "ticket_processing",
     "llm_budget_reached",
@@ -67,12 +68,14 @@ async def confirm_fields(
     values: Mapping[UsedField, str],
     *,
     actor: str,
+    expected: Mapping[UsedField, str] | None = None,
 ) -> ConfirmOutcome:
     normalized = normalized_values(values)
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         async with conn.transaction():
             source = await require_awaiting_approval(conn, ticket_id)
             changes, reprocess = await locked_changes(conn, ticket_id, document_id, normalized)
+            await require_expected(conn, ticket_id, document_id, changes, expected or {})
             if reprocess:
                 await refuse_without_budget(settings)
                 if is_capped(source, settings):
@@ -119,6 +122,27 @@ async def locked_changes(
         changes.append(Change(name=name, value=value, field=field))
     stated = await repository.email_stated_order(conn, ticket_id)
     return changes, needs_reprocess(changes, email_stated_order=stated)
+
+
+async def require_expected(
+    conn: AsyncConnection,
+    ticket_id: UUID,
+    document_id: UUID,
+    changes: Sequence[Change],
+    expected: Mapping[UsedField, str],
+) -> None:
+    locked = {change.name: change.field for change in changes}
+    for name, seen in expected.items():
+        field = locked.get(name) or await repository.lock_field(conn, ticket_id, document_id, name)
+        if field is None:
+            raise ConfirmRefused("field_not_found", "the attachment has no such field", name)
+        if field.current != seen:
+            raise ConfirmRefused(
+                "field_changed",
+                "someone else changed this field since the page was loaded; reload and "
+                "check it again (nothing was saved)",
+                name,
+            )
 
 
 async def require_awaiting_approval(conn: AsyncConnection, ticket_id: UUID) -> TicketSource:

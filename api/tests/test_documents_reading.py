@@ -14,10 +14,11 @@ from pydantic import BaseModel, SecretStr
 
 from app.agent.factory import vision_settings
 from app.config import Settings
+from app.documents import file_reader
 from app.documents.checks import OrderNumberContext, check_order_numbers
 from app.documents.extraction import DocumentExtractor, PendingDocument
 from app.documents.fields import extracted_values
-from app.documents.file_reader import WorkerFileReader
+from app.documents.file_reader import ReaderUnavailable, WorkerFileReader
 from app.documents.make_samples import Line, build_pdf
 from app.documents.mock_extract import parse_text
 from app.documents.models import (
@@ -145,7 +146,8 @@ def test_the_worker_returns_every_page_text_and_rendered_images() -> None:
     result = answer("pdf", text_pdf("Invoice INV-1 for order 1042 " * 3, "Short page"))
 
     assert result["pages"] == 2
-    assert list(result["text_pages"]) == [1]
+    assert result["text_layer_pages"] == [1]
+    assert "text_pages" not in result
     assert result["page_texts"][2].strip() == "Short page"
     assert [image["page"] for image in result["images"]] == [2]
     json.dumps(result)
@@ -390,3 +392,38 @@ def test_an_upright_image_is_shrunk_then_turned_and_loses_its_exif() -> None:
 
     assert prepared.size == (523, 1568)
     assert dict(prepared.getexif()) == {}
+
+
+def test_a_page_text_is_cut_to_the_reading_limit() -> None:
+    line = "Lorem ipsum dolor sit amet, consectetur adipiscing elit " * 3
+    content = build_pdf([[Line(line, size=1) for _ in range(400)]])
+
+    result = answer("pdf", content)
+
+    assert len(line) * 400 > 60_000
+    assert 49_000 < len(result["page_texts"][1]) <= 50_000
+
+
+@pytest.mark.asyncio
+async def test_a_reader_that_answers_too_much_is_stopped_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(file_reader, "MAX_WORKER_OUTPUT_BYTES", 1000)
+    endless = "import sys\nwhile True:\n    sys.stdout.write('x' * 65536)\n"
+    reader = WorkerFileReader(command=(sys.executable, "-c", endless), timeout_seconds=30)
+    chat = AnsweringChat(DocumentExtraction(document_type="invoice"))
+
+    started = asyncio.get_running_loop().time()
+    result = await DocumentExtractor(chat, chat, reader).extract(document(b"%PDF-1.4"))
+
+    assert (result.status, result.error_type) == ("failed", "unreadable_file")
+    assert asyncio.get_running_loop().time() - started < 15
+
+
+@pytest.mark.asyncio
+async def test_a_reader_that_cannot_start_is_a_server_problem_not_a_bad_file() -> None:
+    broken = WorkerFileReader(command=("/no/such/python-for-documents",))
+    chat = AnsweringChat(DocumentExtraction(document_type="invoice"))
+
+    with pytest.raises(ReaderUnavailable, match="FileNotFoundError"):
+        await DocumentExtractor(chat, chat, broken).extract(document(b"%PDF-1.4"))

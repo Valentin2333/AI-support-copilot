@@ -436,6 +436,41 @@ async def test_an_invalid_answer_gets_one_more_try(
 
 
 @pytest.mark.asyncio
+async def test_the_second_try_says_what_was_wrong_without_echoing_the_answer(
+    litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
+) -> None:
+    invalid = '{"category": "teapot-SECRET", "confidence": 0.9}'
+    result, script = await classify(litellm, monkeypatch, [invalid, VALID], FakeClock())
+
+    first, second = (call["messages"] for call in script.calls)
+    correction = second[-1]
+    assert result.order_number == "1042"
+    assert second[:-1] == first
+    assert correction["role"] == "user"
+    assert correction["content"].startswith("Your previous answer could not be used: category: ")
+    assert "intent: Field required" in correction["content"]
+    assert "SECRET" not in correction["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "expected"),
+    [("not json", "it was not valid JSON"), ("cut", "the answer stopped early")],
+)
+async def test_the_second_try_after_broken_json_or_a_cut_off_answer_says_so(
+    litellm: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    sink: ListSink,
+    first: str,
+    expected: str,
+) -> None:
+    opening: str | Truncated = Truncated(VALID[:30]) if first == "cut" else first
+    _, script = await classify(litellm, monkeypatch, [opening, VALID], FakeClock())
+
+    assert expected in script.calls[1]["messages"][-1]["content"]
+
+
+@pytest.mark.asyncio
 async def test_two_invalid_answers_fail(
     litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, sink: ListSink
 ) -> None:

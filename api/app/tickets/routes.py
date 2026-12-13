@@ -60,7 +60,8 @@ _CONFIRM_ERRORS: Responses = {
         "description": "detail.code ticket_not_found, document_not_found or field_not_found"
     },
     status.HTTP_409_CONFLICT: {
-        "description": "detail.code ticket_not_awaiting_approval, ticket_processing or "
+        "description": "detail.code ticket_not_awaiting_approval, ticket_processing, "
+        "field_changed (a value in `expected` is no longer current; nothing was saved) or "
         "llm_budget_reached (a reprocess is needed and the daily budget is used up; nothing "
         "was saved)"
     },
@@ -82,6 +83,7 @@ _CONFIRM_STATUS: dict[documents.RefusalCode, int] = {
     "document_not_found": status.HTTP_404_NOT_FOUND,
     "field_not_found": status.HTTP_404_NOT_FOUND,
     "invalid_value": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "field_changed": status.HTTP_409_CONFLICT,
     "ticket_not_awaiting_approval": status.HTTP_409_CONFLICT,
     "ticket_processing": status.HTTP_409_CONFLICT,
     "llm_budget_reached": status.HTTP_409_CONFLICT,
@@ -312,7 +314,9 @@ async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
         "answer is 409 llm_budget_reached and nothing is saved. For test-form and demo\n"
         "tickets, and for every ticket in DEMO_MODE, that run also counts against the test\n"
         "form's spend caps (429 test_form_limit_reached or 503 test_form_turned_off; nothing\n"
-        "is saved). Errors carry `detail.code`."
+        "is saved). Send `expected` (the values the page showed) to get 409 field_changed,\n"
+        "with nothing saved, if someone changed a field meanwhile. Errors carry\n"
+        "`detail.code`."
     ),
     responses=_CONFIRM_ERRORS,
 )
@@ -337,6 +341,7 @@ async def confirm_document_fields(
             document_id,
             confirmation.fields,
             actor=actor,
+            expected=confirmation.expected,
         )
     except documents.ConfirmRefused as error:
         raise HTTPException(

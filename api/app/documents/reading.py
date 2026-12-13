@@ -7,6 +7,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.documents.models import (
     MAX_IMAGE_PIXELS,
     MAX_PDF_PAGES,
+    MAX_READ_PAGE_TEXT_CHARS,
     TEXT_LAYER_MIN_CHARS,
     VISION_MAX_EDGE_PX,
 )
@@ -82,7 +83,11 @@ def read_pages(document: pdfium.PdfDocument, page_count: int) -> PdfReading:
 def page_text(page: pdfium.PdfPage) -> str:
     text_page = page.get_textpage()
     try:
-        return str(text_page.get_text_range()).replace("\r\n", "\n")
+        count = min(text_page.count_chars(), MAX_READ_PAGE_TEXT_CHARS)
+        if count <= 0:
+            return ""
+        text = str(text_page.get_text_range(count=count))
+        return text.replace("\r\n", "\n")[:MAX_READ_PAGE_TEXT_CHARS]
     finally:
         text_page.close()
 

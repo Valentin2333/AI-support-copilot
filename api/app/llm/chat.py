@@ -40,6 +40,7 @@ MAX_OUTPUT_TOKENS: dict[str, int] = {
     "extract_document": 1500,
 }
 IMAGE_TOKEN_ESTIMATE = 1600
+MAX_REPORTED_ISSUES = 5
 DEFAULT_MAX_OUTPUT_TOKENS = 1000
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -181,8 +182,11 @@ class ChatClient:
             return await self._parse_or_mark(task, reply, output_model)
         except LLMError as error:
             logger.warning("%s; asking once more", error)
+            correction = correction_message(error)
         once_more = ModelPlan(reply.plan.model, 1, reply.plan.is_fallback)
-        reply = await self._send_with_retries(task, messages, output_model, [once_more], budget)
+        reply = await self._send_with_retries(
+            task, [*messages, correction], output_model, [once_more], budget
+        )
         return await self._parse_or_mark(task, reply, output_model)
 
     async def _parse_or_mark[OutputT: BaseModel](
@@ -397,6 +401,27 @@ def response_format_for(output_model: type[BaseModel]) -> dict[str, Any]:
             "strict": False,
         },
     }
+
+
+def correction_message(error: LLMError) -> ChatMessage:
+    return ChatMessage(
+        role="user",
+        content=f"Your previous answer could not be used: {rejection_reason(error)}. Answer "
+        "again with only the JSON object, following the schema and its limits exactly.",
+    )
+
+
+def rejection_reason(error: LLMError) -> str:
+    cause = error.__cause__
+    if isinstance(cause, ValidationError):
+        problems = [
+            f"{'.'.join(str(part) for part in issue['loc']) or 'answer'}: {issue['msg']}"
+            for issue in cause.errors(include_url=False, include_input=False)[:MAX_REPORTED_ISSUES]
+        ]
+        return "; ".join(problems)
+    if isinstance(cause, json.JSONDecodeError):
+        return "it was not valid JSON"
+    return str(error).split(": ", 1)[-1]
 
 
 def max_output_tokens(task: str) -> int:

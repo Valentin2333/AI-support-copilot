@@ -6,11 +6,12 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.agent.graph import TicketAgent
+from app.agent.graph import AgentNodeError, TicketAgent
 from app.agent.nodes import AgentDeps
 from app.agent.schemas import CHECK_DOCUMENT_ORDER_TOOL, LOOKUP_ORDER_TOOL, TicketInput
 from app.agent.state import AgentState
 from app.documents.extraction import ExtractionResult
+from app.documents.file_reader import WorkerFileReader
 from app.documents.intake import Attachment, NewDocument, new_document
 from app.documents.make_samples import build_pdf, invoice_lines
 from app.documents.models import DocumentRecord, FieldRecord
@@ -98,7 +99,11 @@ def extracted(document: StoredDocument, result: ExtractionResult) -> StoredDocum
     )
 
 
-def agent_with(store: MemoryDocumentStore, chat: ScriptedChat | None = None) -> TicketAgent:
+def agent_with(
+    store: MemoryDocumentStore,
+    chat: ScriptedChat | None = None,
+    reader: WorkerFileReader | None = None,
+) -> TicketAgent:
     chat = chat or ScriptedChat()
     deps = AgentDeps(
         chat=chat,
@@ -107,6 +112,7 @@ def agent_with(store: MemoryDocumentStore, chat: ScriptedChat | None = None) -> 
         auto_approve_threshold=0.85,
         documents=store,
         document_chat=chat,
+        file_reader=reader,
     )
     return TicketAgent(deps)
 
@@ -332,3 +338,16 @@ async def test_a_ticket_without_attachments_skips_the_document_step() -> None:
     assert state["documents"] == []
     assert "has_document" not in state["approval_reasons"]
     assert state["final_status"] == "auto_approved"
+
+
+@pytest.mark.asyncio
+async def test_a_reader_that_cannot_start_fails_the_run_and_keeps_the_file() -> None:
+    store = MemoryDocumentStore()
+    store.attach("t-1", samples("invoice-1042"))
+    broken = WorkerFileReader(command=("/no/such/python-for-documents",))
+
+    with pytest.raises(AgentNodeError, match="read_documents"):
+        await agent_with(store, reader=broken).start(ticket(*WHEN, EMMA))
+
+    [document] = await store.load("t-1")
+    assert (document.status, document.content is not None) == ("pending", True)

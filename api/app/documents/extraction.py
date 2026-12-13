@@ -7,7 +7,12 @@ from typing import Literal
 
 from app.agent.safety import detect_prompt_injection
 from app.documents.fields import extracted_values, parse_line_items
-from app.documents.file_reader import FileReader, ReadableContent, WorkerFileReader
+from app.documents.file_reader import (
+    FileReader,
+    ReadableContent,
+    ReaderUnavailable,
+    WorkerFileReader,
+)
 from app.documents.mock_extract import mock_extraction
 from app.documents.models import (
     MAX_STORED_PAGES,
@@ -75,6 +80,8 @@ class DocumentExtractor:
             return ExtractionResult(status="failed", error_type="file_missing")
         try:
             readable = await self.reader.read(document.detected_type, document.content)
+        except ReaderUnavailable:
+            raise
         except TooLarge as error:
             return ExtractionResult(status="too_large", pages=stored_pages(error.pages))
         except Exception as error:

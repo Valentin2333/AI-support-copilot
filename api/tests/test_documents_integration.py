@@ -579,16 +579,34 @@ def b64(content: bytes) -> str:
     return base64.b64encode(content).decode()
 
 
-def test_a_value_the_database_refuses_still_ends_the_extraction(settings: Settings) -> None:
-    refused = ExtractionResult(
-        status="extracted",
-        pages=1,
-        method="text_layer",
-        document_type="invoice",
-        fields=[
-            ExtractedField(name="seller_name", value="Quill\x00moss", source="text_layer", page=1)
-        ],
-    )
+@pytest.mark.parametrize(
+    "refused",
+    [
+        ExtractionResult(
+            status="extracted",
+            pages=1,
+            method="text_layer",
+            document_type="invoice",
+            fields=[
+                ExtractedField(
+                    name="seller_name", value="Quill\x00moss", source="text_layer", page=1
+                )
+            ],
+            injection_signals=["ignore_instructions"],
+        ),
+        ExtractionResult(
+            status="extracted",
+            pages=1,
+            method=None,
+            document_type="invoice",
+            injection_signals=["ignore_instructions"],
+        ),
+    ],
+    ids=["data_error", "check_violation"],
+)
+def test_a_value_the_database_refuses_still_ends_the_extraction(
+    settings: Settings, refused: ExtractionResult
+) -> None:
 
     async def run() -> UUID:
         pool = create_pool(settings.database_url)
@@ -608,10 +626,11 @@ def test_a_value_the_database_refuses_still_ends_the_extraction(settings: Settin
 
     rows = query(
         settings,
-        "SELECT status, error_type FROM ticket_documents WHERE ticket_id = %s",
+        "SELECT status, error_type, pages, method, injection_signals FROM ticket_documents "
+        "WHERE ticket_id = %s",
         (ticket_id,),
     )
-    assert rows == [("failed", "invalid_output")]
+    assert rows == [("failed", "invalid_output", 1, refused.method, ["ignore_instructions"])]
     assert count_bytes(settings, ticket_id) == 0
 
 
@@ -774,3 +793,62 @@ def test_demo_mode_keeps_the_test_form_body_small(settings: Settings) -> None:
         response = signed_post(client, "/webhooks/test-form", payload)
 
     assert response.status_code == 413
+
+
+def test_a_stale_page_cannot_undo_someone_elses_correction(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        url = f"/tickets/{ticket['id']}/documents/{ticket['documents'][0]['id']}/confirm"
+        corrected = client.post(
+            url,
+            json={"fields": {"total_amount": "98.10"}, "expected": {"total_amount": "109.00"}},
+            headers=ACTOR_HEADERS,
+        )
+        wait_idle(client)
+        stale = client.post(
+            url,
+            json={"fields": {"total_amount": "109.00"}, "expected": {"total_amount": "109.00"}},
+            headers=ACTOR_HEADERS,
+        )
+        stale_other_field = client.post(
+            url,
+            json={"fields": {"currency": "EUR"}, "expected": {"total_amount": "109.00"}},
+            headers=ACTOR_HEADERS,
+        )
+        current = client.post(
+            url,
+            json={"fields": {"currency": "EUR"}, "expected": {"total_amount": "98.10"}},
+            headers=ACTOR_HEADERS,
+        )
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert corrected.status_code == 200
+    assert stale.status_code == stale_other_field.status_code == 409
+    assert stale.json()["detail"] == {
+        "code": "field_changed",
+        "message": "someone else changed this field since the page was loaded; reload and "
+        "check it again (nothing was saved)",
+        "field": "total_amount",
+    }
+    assert current.status_code == 200
+    assert [(event["field"], event["value"]) for event in detail["history"]] == [
+        ("total_amount", "98.10"),
+        ("currency", "EUR"),
+    ]
+    total = fields_of(detail["documents"][0])["total_amount"]
+    assert total["confirmed_value"] == "98.10"
+
+
+def test_an_order_number_in_the_wrong_format_cannot_be_confirmed_as_is(
+    settings: Settings,
+) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        refused = confirm(client, ticket, {"order_number": "INV-2024-0042"})
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == {
+        "code": "invalid_value",
+        "message": "an order number is 3 to 10 digits, '#' allowed",
+        "field": "order_number",
+    }

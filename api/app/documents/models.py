@@ -15,6 +15,7 @@ TEXT_LAYER_MIN_CHARS = 40
 VISION_MAX_EDGE_PX = 1568
 MAX_LINE_ITEMS = 20
 MAX_PAGE_TEXT_CHARS = 6000
+MAX_READ_PAGE_TEXT_CHARS = 50_000
 DATE_WINDOW_DAYS = 120
 AMOUNT_TOLERANCE = Decimal("0.01")
 MAX_STORED_PAGES = 9999
@@ -258,6 +259,7 @@ class TicketEvent(BaseModel):
 
 
 ConfirmValue = Annotated[str, Field(min_length=1, max_length=40)]
+SeenValue = Annotated[str, Field(min_length=1, max_length=200)]
 
 
 class FieldConfirmation(BaseModel):
@@ -274,6 +276,13 @@ class FieldConfirmation(BaseModel):
         min_length=1,
         description="Field name to value. order_number: digits, '#' allowed; total_amount: "
         "e.g. 197.00; currency: ISO 4217 such as EUR; document_date: YYYY-MM-DD.",
+    )
+    expected: dict[UsedField, SeenValue] | None = Field(
+        default=None,
+        description="Optional precondition: field name to the value the client showed (the "
+        "confirmed value if there is one, else the value read). If any differs from the "
+        "current value, the answer is 409 field_changed and nothing is saved, so a stale "
+        "page cannot undo someone else's correction.",
     )
 
 

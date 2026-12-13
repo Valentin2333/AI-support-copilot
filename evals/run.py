@@ -10,7 +10,6 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.agent.graph import TicketAgent
 from app.config import REPO_ROOT_ENV_FILE, Settings, get_settings
 from app.db import create_pool
 from app.llm.chat import ChatClient
@@ -41,7 +40,14 @@ from evals.report import (
     make_pass,
     write_report,
 )
-from evals.runner import CaseRecord, ScriptedClassifierChat, build_agent, run_case, ticket_for
+from evals.runner import (
+    CaseRecord,
+    EvalAgent,
+    ScriptedClassifierChat,
+    build_agent,
+    run_case,
+    ticket_for,
+)
 from evals.scoring import CaseScore, Metric, score_case
 
 REPORTS_DIR = REPO_ROOT / "evals" / "reports"
@@ -171,7 +177,7 @@ def make_judge(settings: Settings, eval_settings: EvalSettings, meter: UsageMete
 
 
 async def run_all(
-    agent: TicketAgent,
+    agent: EvalAgent,
     cases: list[EvalCase],
     judge: Judge | None,
     meter: UsageMeter | None,

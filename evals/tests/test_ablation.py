@@ -3,7 +3,6 @@ from collections.abc import Callable
 import pytest
 
 from app.agent import gate, nodes
-from app.agent.graph import TicketAgent
 from app.config import Settings
 from app.documents import extraction
 from app.llm.chat import ChatClient
@@ -17,7 +16,7 @@ from evals.report import (
     load_generic_baseline,
     make_pass,
 )
-from evals.runner import ScriptedClassifierChat, build_agent, run_case
+from evals.runner import EvalAgent, ScriptedClassifierChat, build_agent, run_case
 from evals.scoring import score_case
 
 SHIPPING = PolicyHit(
@@ -45,7 +44,7 @@ async def fixed_search(query: str, k: int) -> list[PolicyHit]:
     return [SHIPPING]
 
 
-def agent(*, scripted_classifier: bool) -> TicketAgent:
+def agent(*, scripted_classifier: bool) -> EvalAgent:
     settings = Settings(llm_mock=True)
     chat = ChatClient(settings)
     return build_agent(

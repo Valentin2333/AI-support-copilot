@@ -4,6 +4,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,8 +58,8 @@ class WorkerAnswer(BaseModel):
 
     status: Literal["read", "too_large", "unreadable"]
     pages: int | None = None
-    text_pages: dict[int, str] = {}
     page_texts: dict[int, str] = {}
+    text_layer_pages: list[int] = []
     images: list[WorkerImage] = []
     error: str | None = None
 
@@ -73,27 +74,78 @@ class WorkerFileReader:
         self.timeout_seconds = timeout_seconds
 
     async def read(self, detected_type: DetectedType, content: bytes) -> ReadableContent:
-        output = await asyncio.to_thread(self.run, detected_type, content)
+        try:
+            output = await asyncio.to_thread(self.run, detected_type, content)
+        except ReaderUnavailable:
+            raise
+        except RuntimeError as error:
+            raise ReaderUnavailable(type(error).__name__) from error
         return readable_from(parsed_answer(output))
 
     def run(self, detected_type: DetectedType, content: bytes) -> bytes:
+        process = self.start(detected_type)
+        timed_out = threading.Event()
+
+        def stop() -> None:
+            timed_out.set()
+            process.kill()
+
+        timer = threading.Timer(self.timeout_seconds, stop)
         try:
-            completed = subprocess.run(  # noqa: S603
+            timer.start()
+        except RuntimeError as error:
+            process.kill()
+            process.wait()
+            raise ReaderUnavailable(type(error).__name__) from error
+        try:
+            output = exchange(process, content)
+            returncode = process.wait()
+        finally:
+            timer.cancel()
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if timed_out.is_set():
+            raise UnreadableFile("reading the file took too long")
+        if len(output) > MAX_WORKER_OUTPUT_BYTES:
+            raise UnreadableFile("the file reader answered too much")
+        if returncode != 0:
+            raise UnreadableFile(f"the file reader stopped with code {returncode}")
+        return output
+
+    def start(self, detected_type: DetectedType) -> subprocess.Popen[bytes]:
+        try:
+            return subprocess.Popen(  # noqa: S603
                 [*self.command, detected_type],
-                input=content,
-                capture_output=True,
-                timeout=self.timeout_seconds,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 cwd=API_ROOT,
                 env=worker_environment(),
-                check=False,
             )
-        except subprocess.TimeoutExpired as error:
-            raise UnreadableFile("reading the file took too long") from error
-        if completed.returncode != 0:
-            raise UnreadableFile(f"the file reader stopped with code {completed.returncode}")
-        if len(completed.stdout) > MAX_WORKER_OUTPUT_BYTES:
-            raise UnreadableFile("the file reader answered too much")
-        return completed.stdout
+        except OSError as error:
+            raise ReaderUnavailable(type(error).__name__) from error
+
+
+class ReaderUnavailable(RuntimeError):
+    def __init__(self, cause: str) -> None:
+        super().__init__(f"the file reader could not be started ({cause})")
+
+
+def exchange(process: subprocess.Popen[bytes], content: bytes) -> bytes:
+    stdin, stdout = process.stdin, process.stdout
+    if stdin is None or stdout is None:
+        raise UnreadableFile("the file reader has no pipes")
+    try:
+        stdin.write(content)
+        stdin.close()
+    except OSError:
+        pass
+    output = stdout.read(MAX_WORKER_OUTPUT_BYTES + 1)
+    if len(output) > MAX_WORKER_OUTPUT_BYTES:
+        process.kill()
+    stdout.close()
+    return output
 
 
 def worker_environment() -> dict[str, str]:
@@ -114,11 +166,16 @@ def readable_from(answer: WorkerAnswer) -> ReadableContent:
     if answer.status == "unreadable":
         logger.info("A document could not be read (%s)", answer.error or "unknown")
         raise UnreadableFile(answer.error or "unreadable")
-    if not answer.pages or (not answer.text_pages and not answer.images):
+    text_pages = {
+        page: answer.page_texts[page]
+        for page in answer.text_layer_pages
+        if page in answer.page_texts
+    }
+    if not answer.pages or (not text_pages and not answer.images):
         raise UnreadableFile("the file reader found nothing to read")
     return ReadableContent(
         pages=answer.pages,
-        text_pages=dict(answer.text_pages),
+        text_pages=text_pages,
         images=[
             PageImage(page=image.page, jpeg=base64.b64decode(image.jpeg_base64, validate=True))
             for image in answer.images
