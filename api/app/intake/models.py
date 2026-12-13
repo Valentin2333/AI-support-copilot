@@ -33,7 +33,13 @@ MessageId = Annotated[
 
 
 class IncomingEmail(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        json_schema_extra={
+            "description": "A customer email: the fields both intake endpoints accept."
+        },
+    )
 
     message_id: MessageId = Field(description="The email's Message-ID; the idempotency key.")
     from_email: str = Field(max_length=MAX_EMAIL_CHARS, pattern=EMAIL_SHAPE)
@@ -85,10 +91,29 @@ class IncomingEmail(BaseModel):
 
 
 class EmailWebhook(IncomingEmail):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "A customer email as n8n sends it to `POST /webhooks/email`. `source` must be\n"
+                '"n8n": the test form has its own endpoint and secret.'
+            )
+        },
+    )
+
     source: Literal["n8n"]
 
 
 class FormEmail(IncomingEmail):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "An email from the dashboard's test form (`POST /webhooks/test-form`). "
+                "There is no\n"
+                "source field: the endpoint sets 'test_form' itself."
+            )
+        },
+    )
+
     pass
 
 

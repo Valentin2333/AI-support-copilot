@@ -81,6 +81,7 @@ main() {
   umask 077
   local tmp_file
   tmp_file="$(mktemp "${env_file}.XXXXXX")"
+  # shellcheck disable=SC2064
   trap "rm -f '$tmp_file'" EXIT
 
   cat >"$tmp_file" <<EOF

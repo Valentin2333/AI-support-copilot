@@ -32,6 +32,7 @@ def get_orders_provider(request: Request) -> OrdersProvider:
 
 @router.get(
     "/orders/{number}",
+    description="One order by its number, without the '#'.",
     responses={status.HTTP_404_NOT_FOUND: {"description": "No order with this number"}},
 )
 async def get_order(
@@ -44,7 +45,10 @@ async def get_order(
     return OrderEnvelope(order=order)
 
 
-@router.get("/orders")
+@router.get(
+    "/orders",
+    description="A customer's orders, newest first. An unknown email returns an empty list.",
+)
 async def find_orders(
     request: Request,
     email: Annotated[str, Query(max_length=254, pattern=EMAIL_PATTERN)],

@@ -4,7 +4,7 @@ from datetime import datetime
 import psycopg
 from fastapi import APIRouter, Request
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.analytics.scheduler import next_run_at, utc_now
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
@@ -24,6 +24,14 @@ POOL_TIMEOUT_S = 2.0
 
 
 class LLMBudget(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "The daily LLM budget (LLM_DAILY_BUDGET_USD) and today's spend against it."
+            )
+        },
+    )
+
     daily_budget_usd: float = Field(description="0 allows no real LLM call at all.")
     applies: bool = Field(description="False in mock mode: mock calls cost nothing.")
     spent_today_usd: float | None = Field(
@@ -58,7 +66,13 @@ class DashboardConfig(BaseModel):
     llm_budget: LLMBudget
 
 
-@router.get("/config")
+@router.get(
+    "/config",
+    description=(
+        "Settings the dashboard needs: the approval threshold, mock and demo mode, "
+        "the test form's caps and today's LLM budget."
+    ),
+)
 async def dashboard_config(request: Request) -> DashboardConfig:
     settings: Settings = request.app.state.settings
     now = utc_now()

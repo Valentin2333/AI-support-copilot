@@ -56,7 +56,14 @@ _RETRY_CONFLICT: Responses = {
 }
 
 
-@router.get("", responses=_UNAVAILABLE)
+@router.get(
+    "",
+    description=(
+        "Tickets, newest (or oldest) first. Follow `next_cursor` for the next page, with\n"
+        "the same filters and order."
+    ),
+    responses=_UNAVAILABLE,
+)
 async def list_tickets(
     request: Request,
     statuses: Annotated[
@@ -88,7 +95,11 @@ async def list_tickets(
         raise database_unavailable(error) from error
 
 
-@router.get("/summary", responses=_UNAVAILABLE)
+@router.get(
+    "/summary",
+    description=("Tickets per status and replies that need a person, for the navigation badges."),
+    responses=_UNAVAILABLE,
+)
 async def ticket_counts(request: Request) -> TicketCounts:
     try:
         return await service.ticket_counts(pool_of(request), outbox.STUCK_AFTER_MINUTES)
@@ -96,7 +107,11 @@ async def ticket_counts(request: Request) -> TicketCounts:
         raise database_unavailable(error) from error
 
 
-@router.get("/{ticket_id}", responses=_NOT_FOUND | _UNAVAILABLE)
+@router.get(
+    "/{ticket_id}",
+    description=("One ticket with its order snapshot, cited policy text, tool calls and decision."),
+    responses=_NOT_FOUND | _UNAVAILABLE,
+)
 async def get_ticket(request: Request, ticket_id: UUID) -> Ticket:
     settings: Settings = request.app.state.settings
     try:
@@ -111,6 +126,10 @@ async def get_ticket(request: Request, ticket_id: UUID) -> Ticket:
 
 @router.post(
     "/{ticket_id}/decision",
+    description=(
+        "Approve, edit or reject the draft of a ticket that waits for approval. The\n"
+        "operator in X-Copilot-Actor is stored as `decided_by`."
+    ),
     responses=_NOT_FOUND | _CONFLICT | _UNAVAILABLE,
 )
 async def decide(
@@ -140,7 +159,18 @@ async def decide(
         raise database_unavailable(error) from error
 
 
-@router.post("/{ticket_id}/reply/retry", responses=_NOT_FOUND | _RETRY_CONFLICT | _UNAVAILABLE)
+@router.post(
+    "/{ticket_id}/reply/retry",
+    description=(
+        "Queue a failed reply, or one stuck in 'sending' for 15 minutes, for sending again.\n"
+        "The operator in X-Copilot-Actor is stored as `reply_retried_by`.\n"
+        "\n"
+        "A reply stuck in 'sending' may already have reached the customer (the sender can\n"
+        "crash after sending and before reporting), so a retry can deliver it twice.\n"
+        "With DEMO_MODE on, always 409: the demo never emails anyone."
+    ),
+    responses=_NOT_FOUND | _RETRY_CONFLICT | _UNAVAILABLE,
+)
 async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
     settings: Settings = request.app.state.settings
     pool = pool_of(request)
@@ -157,6 +187,15 @@ async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket
 
 @router.post(
     "/{ticket_id}/reprocess",
+    description=(
+        "Run the agent again on a failed ticket that came in through the webhook (n8n or\n"
+        "the test form), for example after a model provider outage. It runs in the background,\n"
+        "like a new email, with the API's model (a real one costs money); the ticket returned\n"
+        "is still 'failed'. The operator in X-Copilot-Actor is stored as `reprocessed_by`.\n"
+        "\n"
+        "A test-form ticket's run counts against the test form's caps (429 or 503 like the\n"
+        "test form). While the API shuts down, the answer is 503 and nothing is recorded."
+    ),
     status_code=status.HTTP_202_ACCEPTED,
     responses=_NOT_FOUND | _REPROCESS_ERRORS,
 )

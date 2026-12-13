@@ -31,7 +31,7 @@ pytestmark = pytest.mark.usefixtures("unmetered_llm")
 FAKE_KEY = "sk-test-not-a-real-key"
 MAIN_MODEL = "openrouter/test/main"
 FALLBACK_MODEL = "openrouter/test/fallback"
-SECRET_TEXT = "Order #1042 for jane.doe@example.com, card ending 4242"  # noqa
+SECRET_TEXT = "Order #1042 for jane.doe@example.com, card ending 4242"  # noqa: S105
 MESSAGES: list[ChatMessage] = [
     {"role": "system", "content": "Classify."},
     {"role": "user", "content": f"<ticket>{SECRET_TEXT}</ticket>"},
@@ -156,7 +156,7 @@ async def classify(
 
     script = Script(litellm, outcomes)
     monkeypatch.setattr(litellm, "acompletion", script)
-    client = ChatClient(real_settings(**overrides), sleep=clock.sleep, rng=random.Random(7))  # noqa
+    client = ChatClient(real_settings(**overrides), sleep=clock.sleep, rng=random.Random(7))  # noqa: S311
     try:
         result = await client.complete(
             task="classify",
@@ -336,7 +336,7 @@ async def test_no_attempt_starts_when_the_deadline_leaves_too_little_time(
     settings = real_settings(
         llm_call_deadline_s=10.0, llm_max_retries=5, llm_fallback_model=FALLBACK_MODEL
     )
-    client = ChatClient(settings, sleep=clock.sleep, clock=clock, rng=random.Random(7))  # noqa
+    client = ChatClient(settings, sleep=clock.sleep, clock=clock, rng=random.Random(7))  # noqa: S311
 
     with pytest.raises(
         LLMError, match=r"^classify: chat request failed \(RateLimitError, deadline exceeded\)$"

@@ -73,7 +73,7 @@ def test_search_failures_become_503_with_a_reason(
         raise error
 
     monkeypatch.setattr(routes, "search_policies", failing_search)
-    client.app.state.pool = None  # type: ignore[attr-defined]  # lifespan not started
+    client.app.state.pool = None  # type: ignore[attr-defined]
     response = client.get("/policies/search", params={"q": "refund"})
 
     assert response.status_code == 503

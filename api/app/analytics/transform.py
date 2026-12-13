@@ -99,7 +99,7 @@ def optional_float(value: object) -> float | None:
     if value is None:
         return None
     try:
-        number = float(value)  # type: ignore[arg-type]  # Decimal, int, float or str
+        number = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
     return None if pd.isna(number) else number

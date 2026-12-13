@@ -30,6 +30,9 @@ class PolicySearchResponse(BaseModel):
 
 @router.get(
     "/search",
+    description=(
+        "Find the policy chunks most relevant to a question. Each hit has a citable chunk_id."
+    ),
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Search is unavailable"}},
 )
 async def search_policies_endpoint(

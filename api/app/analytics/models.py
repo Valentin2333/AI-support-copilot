@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.analytics.weeks import WeekState
 
@@ -33,6 +33,10 @@ class DayCount(BaseModel):
 
 
 class VolumeMetrics(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Tickets that arrived in the week (by `received_at`)."},
+    )
+
     tickets: int
     previous_week_tickets: int
     change: int = Field(description="tickets - previous_week_tickets.")
@@ -52,6 +56,16 @@ class TopIssues(BaseModel):
 
 
 class ApprovalMetrics(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Same counts and rates as `/stats`. "
+                "The time to a person's decision is reported as\n"
+                "median and p90 (`/stats`: p50 and p95)."
+            )
+        },
+    )
+
     auto_approved: int
     approved: int
     edited: int
@@ -71,6 +85,10 @@ class ApprovalMetrics(BaseModel):
 
 
 class DeliveryMetrics(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Reply delivery through the outbox (`reply_status`)."},
+    )
+
     by_reply_status: dict[str, int]
     to_send: int = Field(description="Tickets with a reply to deliver (status other than none).")
     sent_rate: float | None = Field(description="sent / to_send.")
@@ -78,6 +96,14 @@ class DeliveryMetrics(BaseModel):
 
 
 class ModelCost(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real calls only (unlike `/stats`, whose per-model list also has mock rows)."
+            )
+        },
+    )
+
     model: str
     calls: int
     errors: int = Field(description="status 'error'.")
@@ -88,6 +114,14 @@ class ModelCost(BaseModel):
 
 
 class LLMMetrics(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real (non-mock) attempts logged in the week (by `created_at`); retries count."
+            )
+        },
+    )
+
     calls: int
     errors: int
     timeouts: int
@@ -112,6 +146,14 @@ class LLMMetrics(BaseModel):
 
 
 class MockMetrics(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Mock-mode calls: counted apart so they never skew cost, latency or rates."
+            )
+        },
+    )
+
     calls: int
     estimated_tokens: int
     tickets_with_calls: int

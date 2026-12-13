@@ -45,7 +45,15 @@ MAX_SUBJECT_CHARS = 500
 
 
 class NewTicket(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        json_schema_extra={
+            "description": (
+                "A customer email to turn into a ticket. `message_id` is the idempotency key."
+            )
+        },
+    )
 
     message_id: str = Field(min_length=1, max_length=255)
     customer_email: str = Field(max_length=MAX_EMAIL_CHARS, pattern=EMAIL_SHAPE)
@@ -64,6 +72,10 @@ class NewTicket(BaseModel):
 
 
 class Citation(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "A policy chunk the reply cites, as the agent saw it."},
+    )
+
     chunk_id: str
     doc_slug: str
     doc_title: str
@@ -85,6 +97,14 @@ class ToolCall(BaseModel):
 
 
 class LLMUsage(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "What the LLM calls for one ticket cost and took: every attempt, retries included."
+            )
+        },
+    )
+
     calls: int = Field(description="Chat and embedding attempts logged for this ticket.")
     prompt_tokens: int
     completion_tokens: int
@@ -105,6 +125,10 @@ class LLMUsage(BaseModel):
 
 
 class TicketSummary(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "One row of the ticket list."},
+    )
+
     id: UUID
     message_id: str
     customer_email: str
@@ -138,6 +162,10 @@ class TicketSummary(BaseModel):
 
 
 class Ticket(TicketSummary):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Everything about one ticket, for the detail view."},
+    )
+
     body: str
     intent: str | None
     order_snapshot: dict[str, Any] | None
@@ -189,6 +217,14 @@ class TicketPage(BaseModel):
 
 
 class TicketCounts(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Live counts for the dashboard's navigation badges (all tickets, any age)."
+            )
+        },
+    )
+
     total: int
     by_status: dict[TicketStatus, int] = Field(description="Every status, zeros included.")
     replies_failed: int = Field(description="Replies the sender reported as failed.")

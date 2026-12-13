@@ -37,6 +37,10 @@ _FORM_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 @router.post(
     "/email",
+    description=(
+        "Store a customer email from n8n as a ticket (202) and process it in the background.\n"
+        "A duplicate message_id returns the existing ticket (200, created=false)."
+    ),
     status_code=status.HTTP_202_ACCEPTED,
     responses=_RESPONSES,
     openapi_extra=signed_endpoint_docs(EmailWebhook),
@@ -53,6 +57,10 @@ async def receive_email(
 
 @router.post(
     "/test-form",
+    description=(
+        "Store an email from the dashboard's test form, within its spend caps. Its reply\n"
+        "is shown in the dashboard only, never emailed."
+    ),
     status_code=status.HTTP_202_ACCEPTED,
     responses=_FORM_RESPONSES,
     openapi_extra=signed_endpoint_docs(FormEmail),

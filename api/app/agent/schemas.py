@@ -49,7 +49,10 @@ DecisionAction = Literal["approve", "edit", "reject"]
 
 
 class TicketClassification(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"description": "What the classify step returns."},
+    )
 
     category: Category
     confidence: float = Field(ge=0.0, le=1.0, description="How sure the category is, 0 to 1.")
@@ -62,7 +65,10 @@ class TicketClassification(BaseModel):
 
 
 class DraftReply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"description": "What the draft step returns."},
+    )
 
     reply: str = Field(min_length=1, max_length=4000, description="The email to the customer.")
     cited_chunk_ids: list[str] = Field(
@@ -76,7 +82,12 @@ class DraftReply(BaseModel):
 
 
 class HumanDecision(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "description": "A staff member's decision on a ticket that waits for approval."
+        },
+    )
 
     action: DecisionAction
     reply_text: str | None = Field(default=None, max_length=10_000)
@@ -93,7 +104,19 @@ class HumanDecision(BaseModel):
 
 
 class ResumePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "description": (
+                "What `TicketAgent.resume` hands to the paused graph: "
+                "the decision and who made it.\n"
+                "\n"
+                "Kept in the checkpoint, so the ticket row can be rebuilt "
+                "from the graph if saving\n"
+                "the row ever fails after the graph finished."
+            )
+        },
+    )
 
     decision: HumanDecision
     decided_by: str = Field(min_length=1, max_length=200)

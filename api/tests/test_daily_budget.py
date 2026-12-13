@@ -230,7 +230,7 @@ async def test_each_retry_checks_the_budget_again(
     async def no_wait(seconds: float) -> None:
         await asyncio.sleep(0)
 
-    client = ChatClient(real_settings(), sleep=no_wait, rng=random.Random(1))  # noqa
+    client = ChatClient(real_settings(), sleep=no_wait, rng=random.Random(1))  # noqa: S311
     monkeypatch.setattr(client, "_send_once", timing_out)
 
     with pytest.raises(DailyBudgetReached):

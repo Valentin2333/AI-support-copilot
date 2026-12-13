@@ -23,7 +23,16 @@ _RESULT_ERRORS: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.post("/claim", responses=SIGNED_RESPONSES, openapi_extra=signed_endpoint_docs(ClaimRequest))
+@router.post(
+    "/claim",
+    description=(
+        "Claim up to `limit` approved replies to send. Repeating a claim_id returns the\n"
+        "replies of that claim still waiting for a result, and claims nothing new. With\n"
+        "DEMO_MODE on, always an empty list: the demo never emails anyone."
+    ),
+    responses=SIGNED_RESPONSES,
+    openapi_extra=signed_endpoint_docs(ClaimRequest),
+)
 async def claim(
     request: Request, body: Annotated[ClaimRequest, Depends(signed_json(ClaimRequest, "outbox"))]
 ) -> list[OutboxReply]:
@@ -38,6 +47,7 @@ async def claim(
 
 @router.post(
     "/{ticket_id}/result",
+    description="Record whether a claimed reply was sent. Repeating the same result is a no-op.",
     responses=SIGNED_RESPONSES | _RESULT_ERRORS,
     openapi_extra=signed_endpoint_docs(ResultReport),
 )

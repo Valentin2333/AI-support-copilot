@@ -20,6 +20,9 @@ POOL_TIMEOUT_SECONDS = 5.0
 
 @router.get(
     "",
+    description=(
+        "Tickets, approvals, LLM calls (latency, errors, tokens, cost) and a daily series."
+    ),
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Database unavailable"}},
 )
 async def get_stats(

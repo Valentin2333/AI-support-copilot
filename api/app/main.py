@@ -82,12 +82,21 @@ def create_app(
     )
     app.state.settings = settings
     app.state.orders_provider = orders
-    app.add_api_route("/health", liveness, methods=["GET"], tags=["health"])
+    app.add_api_route(
+        "/health",
+        liveness,
+        methods=["GET"],
+        tags=["health"],
+        description="The process is up and serving requests. Never touches the database.",
+    )
     app.add_api_route(
         "/health/ready",
         readiness,
         methods=["GET"],
         tags=["health"],
+        description=(
+            "The API can do real work: the database is reachable and pgvector is installed."
+        ),
         responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ReadinessResponse}},
     )
     app.include_router(policies_router)

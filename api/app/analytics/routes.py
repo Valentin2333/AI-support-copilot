@@ -28,7 +28,11 @@ UNAVAILABLE: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.get("", responses=UNAVAILABLE)
+@router.get(
+    "",
+    description="Which weeks have a report, newest first.",
+    responses=UNAVAILABLE,
+)
 async def list_weekly_reports(
     request: Request,
     limit: Annotated[int, Query(ge=1, le=104, description="Most recent weeks first")] = 26,
@@ -39,6 +43,7 @@ async def list_weekly_reports(
 
 @router.get(
     "/{week_start}",
+    description="One week's metrics and its rendered markdown. `week_start` is a Monday (UTC).",
     responses={
         **UNAVAILABLE,
         status.HTTP_404_NOT_FOUND: {"description": "No report for that week"},

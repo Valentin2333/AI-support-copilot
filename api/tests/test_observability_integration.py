@@ -292,7 +292,7 @@ async def insert_call(
     } | values
     columns = ", ".join(row)
     placeholders = ", ".join(f"%({name})s" for name in row)
-    await conn.execute(f"INSERT INTO llm_calls ({columns}) VALUES ({placeholders})", row)  # noqa
+    await conn.execute(f"INSERT INTO llm_calls ({columns}) VALUES ({placeholders})", row)  # noqa: S608
 
 
 @pytest_asyncio.fixture

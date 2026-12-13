@@ -75,7 +75,7 @@ Eval suite (from the repository root; runs in the API's environment; needs the d
 - Money-related approval (refunds, discounts) is enforced by deterministic application logic, never only by LLM classification or confidence.
 - No secrets in the repository. All configuration comes from environment variables, documented in `.env.example`.
 - Code should be readable by a junior engineer: clear names, short functions, type hints.
-- No comments or docstrings in code (owner's decision). Only CSS files and `.env.example` may have comments. Tool directives stay: shebangs, `# syntax=`, `# noqa`, `# type: ignore`, `# fmt: skip` and `biome-ignore` (Biome requires its short reason).
+- No comments or docstrings in code (owner's decision). Only CSS files and `.env.example` may have comments. Tool directives stay, without explanations: shebangs, `# syntax=`, `# noqa: CODE`, `# type: ignore[code]`, `# fmt: skip`, `# shellcheck disable=CODE`, and `biome-ignore` (Biome requires its short reason). API documentation lives in strings: `description=` on routes and models, so `/docs` keeps its text.
 - Never fabricate test results, skill usage, screenshots, reviewer approval or deployment status.
 - No paid infrastructure and no credentials exposed without the owner's explicit approval.
 

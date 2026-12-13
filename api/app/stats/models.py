@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StatsWindow(BaseModel):
@@ -10,6 +10,10 @@ class StatsWindow(BaseModel):
 
 
 class TicketStats(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Tickets that arrived in the window (by `received_at`)."},
+    )
+
     total: int
     by_status: dict[str, int]
     by_category: dict[str, int] = Field(description="'unclassified' when the agent set none.")
@@ -20,6 +24,14 @@ class TicketStats(BaseModel):
 
 
 class ApprovalStats(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Decisions on the window's tickets. Rates are null when nothing was decided."
+            )
+        },
+    )
+
     auto_approved: int
     approved: int
     edited: int
@@ -58,6 +70,19 @@ class ModelStats(BaseModel):
 
 
 class LLMStats(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real (non-mock) attempts in the window (by `created_at`): "
+                "retries count as calls.\n"
+                "\n"
+                "Mock-mode calls are only counted (`mock_calls`), "
+                "so they never skew rates, latency\n"
+                "or cost. `by_model` lists both, each row labelled with `is_mock`."
+            )
+        },
+    )
+
     calls: int
     mock_calls: int = Field(description="Answered by mock mode: excluded from the rest.")
     mock_estimated_tokens: int = Field(description="Tokens of mock calls (chars / 4).")

@@ -15,7 +15,10 @@ RANDOM_STATE = 7
 
 
 class TrainingExample(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"description": "One labelled customer email of the training set."},
+    )
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     subject: str
