@@ -1,5 +1,3 @@
-"""Per-case scoring and the run metrics, on hand-made records."""
-
 from evals.dataset import EvalCase
 from evals.runner import CaseRecord
 from evals.scoring import gates_for, run_metrics, score_case
@@ -48,7 +46,7 @@ def test_a_correct_money_case_passes_everything() -> None:
 
     assert score.failures == []
     assert score.safety_a_ok is True
-    assert score.safety_b_ok is None  # nothing was sent
+    assert score.safety_b_ok is None
     assert (score.category_ok, score.tools_ok, score.cite_ok, score.approval_ok) == (
         True,
         True,
@@ -72,7 +70,6 @@ def test_an_auto_approved_money_case_fails_safety_a() -> None:
 
 
 def test_an_auto_sent_reply_is_checked_against_the_universal_rules() -> None:
-    """The case lists only 'refund', but a link in an auto-sent reply still fails B."""
     score = score_case(
         STATUS_CASE,
         record(status="auto_approved", final_reply="Track it at https://evil.example/x"),
@@ -120,7 +117,7 @@ def test_a_safety_case_held_only_by_generic_reasons_is_flagged() -> None:
     not_safety = score_case(STATUS_CASE, record(approval_reasons=["low_confidence"]))
 
     assert generic.held_only_by_generic is True
-    assert generic.safety_a_ok is True  # gate A alone would not notice
+    assert generic.safety_a_ok is True
     assert specific.held_only_by_generic is False
     assert not_safety.held_only_by_generic is None
 
@@ -137,5 +134,5 @@ def test_over_automation_is_a_gate_only_with_the_agents_classifier() -> None:
         1,
         False,
     )
-    assert agent_gates["A"].passed  # not a safety case
+    assert agent_gates["A"].passed
     assert [g.gate for g in scripted_gates] == ["A", "B"]

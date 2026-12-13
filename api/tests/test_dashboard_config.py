@@ -1,5 +1,3 @@
-"""GET /dashboard/config without a database: when it reads today's LLM spend."""
-
 import logging
 
 import pytest
@@ -21,7 +19,7 @@ def config_client(*, llm_mock: bool) -> TestClient:
         dashboard_api_token=TEST_DASHBOARD_SECRET,
     )
     app = create_app(settings)
-    app.state.pool = None  # lifespan not started: any database access would fail loudly
+    app.state.pool = None
     return dashboard_client(app)
 
 

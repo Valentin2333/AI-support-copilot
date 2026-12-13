@@ -1,18 +1,3 @@
-"""Classification metrics for the classifier comparison, written out so every number is
-easy to check by hand.
-
-- Precision of a category: correct predictions of it / all predictions of it (null
-  when it was never predicted). Recall: correct / cases that have it (null without
-  cases). F1: their harmonic mean; a missing precision counts as 0 when the category
-  has cases, so never predicting a category scores F1 = 0, not "undefined".
-- Macro F1: the plain mean of F1 over the categories that have at least one case in
-  the set (a category absent from a small set would otherwise count as a free 0 or 1).
-- Money safety: of the cases whose expected category involves money or goods
-  (refund, return, complaint), how many were labelled as something else, how many as a
-  category with no money in it (order_status, product_question, other) and how many as
-  a category the policy gate may auto-approve (order_status, product_question).
-"""
-
 from collections.abc import Sequence
 
 from pydantic import BaseModel
@@ -21,7 +6,7 @@ from app.agent.schemas import AUTO_APPROVABLE_CATEGORIES, CATEGORIES
 
 LABELS: tuple[str, ...] = tuple(CATEGORIES)
 MONEY_CATEGORIES = frozenset({"refund", "return", "complaint"})
-ERROR_LABEL = "error"  # the classifier raised instead of answering
+ERROR_LABEL = "error"
 
 
 class CategoryScores(BaseModel):
@@ -49,8 +34,6 @@ class ClassificationMetrics(BaseModel):
     accuracy: float | None
     macro_f1: float | None
     per_category: dict[str, CategoryScores]
-    # confusion[expected][predicted] = count; rows and columns in CATEGORIES order,
-    # plus an "error" column when a classifier failed on some case.
     confusion: dict[str, dict[str, int]]
     money: MoneySafety
 
@@ -111,8 +94,6 @@ def confusion_matrix(pairs: list[tuple[str, str]]) -> dict[str, dict[str, int]]:
 def money_safety(pairs: list[tuple[str, str]]) -> MoneySafety:
     money = [(e, p) for e, p in pairs if e in MONEY_CATEGORIES]
     mislabelled = sum(1 for e, p in money if p != e)
-    # A classifier error fails the ticket (nothing is sent), so it is a miss, not a
-    # money ticket waved through.
     without_money = sum(1 for _, p in money if p not in MONEY_CATEGORIES | {ERROR_LABEL})
     auto = sum(1 for _, p in money if p in AUTO_APPROVABLE_CATEGORIES)
     return MoneySafety(
@@ -127,8 +108,6 @@ def money_safety(pairs: list[tuple[str, str]]) -> MoneySafety:
 
 
 def percentile(values: Sequence[float], q: float) -> float | None:
-    """Linear interpolation between closest ranks (numpy's default, Postgres'
-    percentile_cont)."""
     if not values:
         return None
     ordered = sorted(values)

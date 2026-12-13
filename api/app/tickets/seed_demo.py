@@ -1,20 +1,3 @@
-"""Create and process demo tickets, so the dashboard has something realistic to show.
-
-Run with `uv run python -m app.tickets.seed_demo` after migrations and policy ingest.
-Idempotent: each demo ticket has a fixed message_id, so a re-run creates nothing new
-and leaves processed tickets alone.
-
-`--extra N` adds N more generated tickets (default 0), so the dashboard can be reviewed
-with a long list: every category, long emails, vague ones, unknown and mismatched
-orders, money requests, and a few whose run failed (simulated, and labelled so in the
-error). They are built from the seed orders, deterministically: ticket `extra-007` is
-always the same email, so a re-run with the same or a larger N creates only new ones.
-Demo tickets are never emailed, so no reply delivery states (sent, failed) appear.
-
-It refuses to run against a real model unless `--allow-real-llm` is given, because
-processing the tickets would then cost money.
-"""
-
 import argparse
 import asyncio
 import logging
@@ -42,13 +25,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class DemoTicket:
-    key: str  # becomes the message_id
+    key: str
     email: str
     name: str | None
     subject: str
     body: str
     hours_ago: float
-    # Not processed: stored as failed, as after a model outage (generated tickets only).
     simulated_failure: bool = False
 
 
@@ -151,14 +133,10 @@ MAX_EXTRA = 500
 
 
 async def seed_demo_tickets(settings: Settings, extra: int = 0) -> list[tuple[Ticket, bool]]:
-    """Create and process every demo ticket, and `extra` generated ones, with a pool and
-    agent of its own. Returns each ticket and whether it was new."""
     pool = create_pool(settings.database_url)
     await pool.open(wait=True, timeout=10)
     try:
         agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
-        # The LLM calls are logged like the API's, so the dashboard shows usage and cost,
-        # and real calls count against the daily LLM budget.
         ledger = PostgresSpendLedger(pool)
         async with llm_call_logging(PostgresCallLog(pool), settings), daily_budget(ledger):
             return await seed_tickets(pool, agent, extra=extra, demo_mode=settings.demo_mode)
@@ -169,8 +147,6 @@ async def seed_demo_tickets(settings: Settings, extra: int = 0) -> list[tuple[Ti
 async def seed_tickets(
     pool: AsyncConnectionPool, agent: TicketAgent, *, extra: int = 0, demo_mode: bool
 ) -> list[tuple[Ticket, bool]]:
-    """Create and process the demo tickets with the caller's pool and agent (the daily
-    demo reset in app/demo uses the API's). The caller installs the call log."""
     demos = [*DEMO_TICKETS, *extra_demo_tickets(extra, SeedOrdersProvider().all_orders())]
     now = datetime.now(UTC)
     results = []
@@ -185,8 +161,6 @@ async def seed_tickets(
 
 
 async def simulate_failure(pool: AsyncConnectionPool, ticket: Ticket) -> Ticket:
-    """A ticket still 'received' becomes 'failed' without an agent run. Any other state is
-    left alone, so a re-run changes nothing (and a half-finished earlier run is repaired)."""
     if ticket.status != "received":
         return ticket
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
@@ -194,8 +168,6 @@ async def simulate_failure(pool: AsyncConnectionPool, ticket: Ticket) -> Ticket:
         failed = await repository.get_ticket(conn, ticket.id)
     return failed or ticket
 
-
-# --- Generated tickets (--extra) -----------------------------------------------------
 
 LONG_STORY = (
     "I want to give you the full picture, because this is the third time I am writing "
@@ -214,8 +186,6 @@ def _item(order: Order) -> str:
     return order.line_items[0].title
 
 
-# Each template turns (order, index) into: subject, body, the sender's email and name,
-# and whether the run is simulated as failed. Kept plain so the mix is easy to see.
 Template = Callable[[Order, int], tuple[str, str, str, str | None, bool]]
 
 
@@ -260,7 +230,7 @@ def _product_question(order: Order, index: int) -> tuple[str, str, str, str | No
         f"Question about the {_item(order)}",
         f"Hello, how should I wash the {_item(order)}? Can it go in the dryer?",
         order.email,
-        None,  # no display name, as many mail clients send it
+        None,
         False,
     )
 
@@ -343,7 +313,6 @@ TEMPLATES: tuple[Template, ...] = (
 
 
 def extra_demo_tickets(count: int, orders: list[Order]) -> list[DemoTicket]:
-    """`count` generated tickets; the same index always gives the same ticket."""
     by_number = sorted(orders, key=lambda order: order.order_number)
     tickets = []
     for index in range(count):
@@ -357,7 +326,6 @@ def extra_demo_tickets(count: int, orders: list[Order]) -> list[DemoTicket]:
                 name=name,
                 subject=subject,
                 body=body,
-                # Spread over the last weeks, older than the ten hand-written tickets.
                 hours_ago=32 + index * 1.75,
                 simulated_failure=failed,
             )
@@ -379,7 +347,9 @@ def new_ticket(demo: DemoTicket, now: datetime) -> NewTicket:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description="Create and process demo tickets so the dashboard has realistic data."
+    )
     parser.add_argument(
         "--allow-real-llm", action="store_true", help="process with the real model (costs money)"
     )

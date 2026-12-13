@@ -1,12 +1,3 @@
-"""The outbox against a real PostgreSQL: which replies become pending, claims (SKIP
-LOCKED, idempotent claim_id), results, retries and the migration's backfill.
-
-A claim takes any pending reply in the database, so these tests run in a scratch
-database of their own (created and dropped here), and each test starts with an empty
-queue. Start the server with `docker compose up -d db`; without it these tests skip
-locally and fail in CI.
-"""
-
 import asyncio
 import shutil
 from collections.abc import AsyncIterator, Iterator
@@ -44,7 +35,6 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture(scope="module")
 def settings(database_url: str) -> Iterator[Settings]:
-    """A scratch database, migrated and with the seed policies ingested."""
     with scratch_database(database_url) as url:
         mock_settings = Settings(
             database_url=url,
@@ -70,7 +60,6 @@ async def pool(settings: Settings) -> AsyncIterator[AsyncConnectionPool]:
     connection_pool = create_pool(settings.database_url)
     await connection_pool.open(wait=True)
     try:
-        # Each test starts with an empty queue (earlier tests leave pending replies).
         async with connection_pool.connection() as conn:
             await conn.execute(
                 "UPDATE tickets SET reply_status = 'none' WHERE reply_status = 'pending'"
@@ -88,8 +77,6 @@ async def approved_reply(
     reply_status: str = "pending",
     source: TicketSource = "n8n",
 ) -> UUID:
-    """An auto-approved ticket with a reply in the given delivery state, stored directly
-    (no agent run)."""
     async with pool.connection() as conn:
         cursor = await conn.execute(
             """
@@ -139,9 +126,6 @@ def ids(replies: list[Any]) -> list[UUID]:
     return [reply.ticket_id for reply in replies]
 
 
-# --- Which replies become pending -------------------------------------------------
-
-
 def new_ticket(subject: str, body: str, source: TicketSource, email: str) -> NewTicket:
     return NewTicket(
         message_id=f"<outbox-{uuid4()}@mail.example.com>",
@@ -178,8 +162,6 @@ async def test_only_an_auto_approved_email_ticket_is_queued(
         "auto_approved"
     }
     assert from_email.reply_status == "pending"
-    # The test form's reply is shown in the dashboard only; demo and eval tickets have
-    # made-up addresses. None of them is ever emailed.
     assert from_test_form.reply_status == "none"
     assert from_demo.reply_status == "none"
     assert from_eval.reply_status == "none"
@@ -250,7 +232,6 @@ async def test_the_database_refuses_to_queue_what_must_never_be_sent(
 def test_the_migration_backfills_existing_approved_tickets_to_none(
     database_url: str, tmp_path: Path
 ) -> None:
-    """Tickets approved before the outbox existed are never emailed."""
     before_outbox = tmp_path / "migrations"
     before_outbox.mkdir()
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
@@ -273,9 +254,6 @@ def test_the_migration_backfills_existing_approved_tickets_to_none(
     assert row == ("none",)
 
 
-# --- Claims -----------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_a_claim_hands_out_pending_replies_oldest_first(pool: AsyncConnectionPool) -> None:
     newer = await approved_reply(pool, subject="Re: Second", decided_minutes_ago=1)
@@ -288,7 +266,7 @@ async def test_a_claim_hands_out_pending_replies_oldest_first(pool: AsyncConnect
     first = claimed[0]
     assert first.to == "emma.janssens@example.com"
     assert first.subject == "Re: First"
-    assert claimed[1].subject == "Re: Second"  # not "Re: Re: Second"
+    assert claimed[1].subject == "Re: Second"
     assert first.text == "Reply to First"
     assert first.in_reply_to.startswith("outbox-")
     state = await delivery(pool, older)
@@ -327,7 +305,6 @@ async def test_repeating_a_claim_id_returns_its_batch_and_claims_nothing_new(
     assert ids(first) == ids(repeat) == batch
     assert repeat == first
 
-    # Once a result is in, a repeat only returns what still waits for one.
     await outbox.record_result(pool, batch[0], ResultReport(claim_id=claim_id, sent=True))
     assert ids(await outbox.claim_replies(pool, claim_id, 2, demo_mode=False)) == [batch[1]]
     assert ids(await outbox.claim_replies(pool, uuid4(), 2, demo_mode=False)) == [later]
@@ -365,21 +342,15 @@ async def test_a_claim_skips_replies_locked_by_another_claim(pool: AsyncConnecti
     second = await approved_reply(pool, decided_minutes_ago=1)
 
     async with pool.connection() as holder, holder.transaction(force_rollback=True):
-        # Another claim holds the oldest reply and has not committed yet.
         held = await outbox_repository.claim_pending(holder, uuid4(), 1)
         assert [row["id"] for row in held] == [first]
 
-        # It does not wait for that claim, and does not get its reply.
         claimed = await asyncio.wait_for(
             outbox.claim_replies(pool, uuid4(), 5, demo_mode=False), timeout=5
         )
         assert ids(claimed) == [second]
 
-    # The other claim rolled back: the reply is pending again.
     assert ids(await outbox.claim_replies(pool, uuid4(), 5, demo_mode=False)) == [first]
-
-
-# --- Results (through the signed API) ---------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -396,16 +367,14 @@ async def test_results(pool: AsyncConnectionPool, settings: Settings) -> None:
         with dashboard_client(create_app(settings)) as client:
             return [
                 signed_post(client, f"/outbox/{to_send}/result", sent),
-                signed_post(client, f"/outbox/{to_send}/result", sent),  # repeated
-                signed_post(client, f"/outbox/{to_send}/result", failed),  # contradicts
+                signed_post(client, f"/outbox/{to_send}/result", sent),
+                signed_post(client, f"/outbox/{to_send}/result", failed),
                 signed_post(client, f"/outbox/{to_fail}/result", failed),
-                signed_post(client, f"/outbox/{to_fail}/result", failed),  # repeated
-                signed_post(client, f"/outbox/{to_fail}/result", sent),  # contradicts
-                signed_post(  # another claim
-                    client, f"/outbox/{to_send}/result", sent | {"claim_id": str(uuid4())}
-                ),
-                signed_post(client, f"/outbox/{unclaimed_id}/result", sent),  # never claimed
-                signed_post(client, f"/outbox/{uuid4()}/result", sent),  # no such ticket
+                signed_post(client, f"/outbox/{to_fail}/result", failed),
+                signed_post(client, f"/outbox/{to_fail}/result", sent),
+                signed_post(client, f"/outbox/{to_send}/result", sent | {"claim_id": str(uuid4())}),
+                signed_post(client, f"/outbox/{unclaimed_id}/result", sent),
+                signed_post(client, f"/outbox/{uuid4()}/result", sent),
             ]
 
     responses = await asyncio.to_thread(calls)
@@ -414,7 +383,7 @@ async def test_results(pool: AsyncConnectionPool, settings: Settings) -> None:
     assert codes == [200, 200, 409, 200, 200, 409, 409, 409, 404]
     assert responses[0].json()["reply_status"] == "sent"
     assert responses[0].json()["reply_sent_at"] is not None
-    assert responses[1].json() == responses[0].json()  # a repeat changes nothing
+    assert responses[1].json() == responses[0].json()
     assert responses[3].json()["reply_status"] == "failed"
     assert responses[3].json()["reply_error"] == "550 5.1.1 User unknown"
     assert responses[4].json() == responses[3].json()
@@ -435,9 +404,6 @@ async def test_a_long_send_error_is_stored_short(pool: AsyncConnectionPool) -> N
 
     assert result.reply_status == "failed"
     assert result.reply_error == "x" * 300
-
-
-# --- Retry (dashboard) ------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -480,16 +446,11 @@ async def test_retry(pool: AsyncConnectionPool, settings: Settings) -> None:
     assert responses[3].json() == {
         "detail": "only a failed or stuck reply can be retried (reply is sent)"
     }
-    # The stuck reply's old claim is gone: its late result is refused, and the next claim
-    # hands it out again (it may reach the customer twice; that is the trade-off).
     assert (await delivery(pool, stuck))["claim_id"] is None
     assert set(ids(await outbox.claim_replies(pool, uuid4(), 5, demo_mode=False))) == {
         failed,
         stuck,
     }
-
-
-# --- Stats ------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

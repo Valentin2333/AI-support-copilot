@@ -1,15 +1,10 @@
-"""`GET /dashboard/config`: the API settings the dashboard shows or adapts to.
-
-Only values that are safe to show an operator: never secrets, URLs or model names.
-"""
-
 import logging
 from datetime import datetime
 
 import psycopg
 from fastapi import APIRouter, Request
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.analytics.scheduler import next_run_at, utc_now
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
@@ -29,7 +24,13 @@ POOL_TIMEOUT_S = 2.0
 
 
 class LLMBudget(BaseModel):
-    """The daily LLM budget (LLM_DAILY_BUDGET_USD) and today's spend against it."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "The daily LLM budget (LLM_DAILY_BUDGET_USD) and today's spend against it."
+            )
+        },
+    )
 
     daily_budget_usd: float = Field(description="0 allows no real LLM call at all.")
     applies: bool = Field(description="False in mock mode: mock calls cost nothing.")
@@ -65,7 +66,13 @@ class DashboardConfig(BaseModel):
     llm_budget: LLMBudget
 
 
-@router.get("/config")
+@router.get(
+    "/config",
+    description=(
+        "Settings the dashboard needs: the approval threshold, mock and demo mode, "
+        "the test form's caps and today's LLM budget."
+    ),
+)
 async def dashboard_config(request: Request) -> DashboardConfig:
     settings: Settings = request.app.state.settings
     now = utc_now()
@@ -82,16 +89,12 @@ async def dashboard_config(request: Request) -> DashboardConfig:
 
 
 async def spend_if_metered(request: Request, settings: Settings) -> DailySpend | None:
-    """Today's spend in real mode. Mock mode spends nothing, so it does not query: the
-    dashboard polls this endpoint, and a demo deployment's sign-in page loads it too."""
     if settings.llm_mock:
         return None
     return await read_spend(request.app.state.pool)
 
 
 async def read_spend(pool: AsyncConnectionPool) -> DailySpend | None:
-    """Today's spend, or None if the database cannot be read: the rest of the config is
-    still useful to the dashboard then."""
     try:
         async with pool.connection(timeout=POOL_TIMEOUT_S) as conn:
             return await spent_today(conn)
@@ -113,7 +116,7 @@ def llm_budget(settings: Settings, spend: DailySpend | None, now: datetime) -> L
 
 def budget_reached(settings: Settings, spend: DailySpend | None) -> bool | None:
     if settings.llm_mock:
-        return False  # mock calls are never refused
+        return False
     if spend is None:
         return None
     return is_budget_reached(settings, spend)

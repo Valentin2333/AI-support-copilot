@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// D-50: a server warning once per process for each cause, with the cause only, never the
-// password.
 const PASSWORD = "demo-password-1234";
 
 vi.mock("server-only", () => ({}));

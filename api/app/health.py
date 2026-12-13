@@ -1,5 +1,3 @@
-"""Readiness checks: can the API reach PostgreSQL, and is pgvector installed?"""
-
 import logging
 from typing import Literal
 
@@ -9,7 +7,6 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-# How long readiness waits for a pooled connection before reporting the database as down.
 READINESS_TIMEOUT_SECONDS = 2.0
 
 PGVECTOR_INSTALLED_QUERY = "SELECT 1 FROM pg_extension WHERE extname = 'vector'"

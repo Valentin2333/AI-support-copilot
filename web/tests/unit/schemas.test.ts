@@ -13,9 +13,6 @@ import {
   weeklyReportList,
 } from "@/lib/schemas";
 
-// Responses captured from the running API (LLM_MOCK=true, seed_demo --extra 60) on
-// 2026-12-12. If the API changes shape, these files are captured again and this fails
-// first, instead of a screen at runtime.
 function fixture(name: string): unknown {
   const path = fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
   return JSON.parse(readFileSync(path, "utf-8"));

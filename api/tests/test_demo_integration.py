@@ -1,12 +1,3 @@
-"""Milestone 9 against a real PostgreSQL: the daily LLM budget, demo mode's no-email
-rule, the daily demo reset and what GET /dashboard/config reports about them.
-
-A scratch database of its own (created and dropped here): the budget sums every row of
-`llm_calls`, the outbox claims any pending reply and the reset deletes every ticket.
-Costs are simulated by inserting call-log rows; no model is ever called. Start the server
-with `docker compose up -d db`; without it these tests skip locally and fail in CI.
-"""
-
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, time, timedelta
@@ -53,7 +44,6 @@ BUDGET_REACHED = "classify failed: daily LLM budget reached (resets at 00:00 UTC
 
 @pytest.fixture(scope="module")
 def database(database_url: str) -> Iterator[str]:
-    """A scratch database, migrated and with the seed policies ingested (mock model)."""
     with scratch_database(database_url) as url:
 
         async def ingest() -> None:
@@ -68,10 +58,9 @@ def database(database_url: str) -> Iterator[str]:
 
 @pytest.fixture
 def empty_database(database: str) -> str:
-    """No tickets, call-log rows, test-form runs or reports: each test starts from zero."""
     with psycopg.connect(database) as conn:
         for table in ("tickets", "llm_calls", "test_form_runs", "weekly_reports"):
-            conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
+            conn.execute(f"DELETE FROM {table}")  # noqa: S608
     return database
 
 
@@ -100,7 +89,6 @@ def settings_for(database: str, **changes: Any) -> Settings:
 
 
 def real_settings(database: str, **changes: Any) -> Settings:
-    """Real mode with a fake key. The budget refuses every call before it is made."""
     return settings_for(
         database, llm_mock=False, openrouter_api_key=SecretStr("sk-test-not-a-real-key"), **changes
     )
@@ -133,7 +121,6 @@ async def log_call(
     ticket_id: UUID | None = None,
     yesterday: bool = False,
 ) -> None:
-    """A simulated call-log row."""
     start_of_today = datetime.combine(datetime.now(UTC).date(), time(), UTC)
     created_at = start_of_today - timedelta(hours=1) if yesterday else datetime.now(UTC)
     async with pool.connection() as conn:
@@ -173,22 +160,17 @@ async def scalar(pool: AsyncConnectionPool, query: LiteralString, *params: Any) 
     return row[0]
 
 
-# --- The daily LLM budget --------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_todays_spend_counts_real_calls_and_unpriced_ones_that_may_have_been_billed(
     pool: AsyncConnectionPool,
 ) -> None:
     await log_call(pool, cost=0.30)
     await log_call(pool, cost=0.20)
-    await log_call(pool, cost=None)  # answered, but no known price: counted at the estimate
-    await log_call(pool, cost=None, tokens=None)  # answered without reporting usage
-    await log_call(  # paid for, but the answer was unusable (and reported no usage)
-        pool, cost=None, tokens=None, status="error", error_type=INVALID_OUTPUT_ERROR
-    )
-    await log_call(pool, cost=None, tokens=None, status="timeout")  # may have been billed
-    await log_call(pool, cost=None, tokens=None, status="error")  # refused: not billed
+    await log_call(pool, cost=None)
+    await log_call(pool, cost=None, tokens=None)
+    await log_call(pool, cost=None, tokens=None, status="error", error_type=INVALID_OUTPUT_ERROR)
+    await log_call(pool, cost=None, tokens=None, status="timeout")
+    await log_call(pool, cost=None, tokens=None, status="error")
     await log_call(pool, cost=0.0, is_mock=True)
     await log_call(pool, cost=5.0, yesterday=True)
 
@@ -209,7 +191,7 @@ async def test_at_the_budget_the_agent_run_fails_visibly_and_can_be_retried_late
         raise AssertionError("the model was called although the budget is reached")
 
     monkeypatch.setattr(litellm, "acompletion", provider_must_not_be_called)
-    await log_call(pool, cost=1.0)  # today's spend is the whole default budget
+    await log_call(pool, cost=1.0)
     settings = real_settings(empty_database)
     created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
     agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
@@ -222,8 +204,6 @@ async def test_at_the_budget_the_agent_run_fails_visibly_and_can_be_retried_late
     assert failed.failure_reason == "llm_budget"
     assert failed.final_reply is None
     assert failed.reply_status == "none"
-    # Retryable: an operator can reprocess it once the budget allows (here: the next day,
-    # simulated by running it in mock mode).
     marked = await service.mark_for_reprocessing(
         pool,
         created.ticket.id,
@@ -231,7 +211,7 @@ async def test_at_the_budget_the_agent_run_fails_visibly_and_can_be_retried_late
         caps=service.FormSpendCaps(per_hour=1, per_day=1),
     )
     assert marked.status == "failed"
-    assert marked.failure_reason == "llm_budget"  # still failed until the new run starts
+    assert marked.failure_reason == "llm_budget"
     retried = await service.process_ticket(
         pool, mock_agent(pool, empty_database), created.ticket.id, demo_mode=False
     )
@@ -338,9 +318,6 @@ def test_the_dashboard_config_reports_demo_mode_the_next_reset_and_the_budget(
     assert datetime.fromisoformat(budget["resets_at"]).time() == time(0)
 
 
-# --- Demo mode: no email --------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_in_demo_mode_an_approved_email_reply_is_recorded_as_not_sent(
     pool: AsyncConnectionPool, empty_database: str
@@ -362,14 +339,12 @@ async def test_in_demo_mode_an_approved_email_reply_is_recorded_as_not_sent(
 
     for ticket in (auto_approved, approved):
         assert ticket.status in ("auto_approved", "approved")
-        assert ticket.final_reply  # the reply is there, shown in the dashboard
+        assert ticket.final_reply
         assert ticket.reply_status == "none"
         assert ticket.reply_error == DEMO_REPLY_NOT_SENT
 
 
 async def reply_in_state(pool: AsyncConnectionPool, reply_status: str, claim_id: UUID) -> UUID:
-    """An approved email reply stored directly in a delivery state (as if from before demo
-    mode was turned on)."""
     claimed = reply_status in ("sending", "failed")
     async with pool.connection() as conn:
         cursor = await conn.execute(
@@ -409,9 +384,8 @@ async def test_in_demo_mode_the_outbox_hands_out_nothing_not_even_an_earlier_cla
 
     assert await outbox.claim_replies(pool, uuid4(), 10, demo_mode=True) == []
     assert await outbox.claim_replies(pool, earlier_claim, 10, demo_mode=True) == []
-    assert await reply_status_of(pool, pending) == "pending"  # untouched, never 'sending'
+    assert await reply_status_of(pool, pending) == "pending"
     assert await reply_status_of(pool, sending) == "sending"
-    # The same queue outside demo mode, to show the claim above had work to refuse.
     claimed = await outbox.claim_replies(pool, uuid4(), 10, demo_mode=False)
     assert [reply.ticket_id for reply in claimed] == [pending]
 
@@ -482,8 +456,6 @@ def test_in_demo_mode_an_email_from_n8n_is_processed_but_its_reply_is_not_queued
 async def test_in_demo_mode_a_decision_repaired_from_its_graph_is_not_queued_either(
     pool: AsyncConnectionPool, empty_database: str
 ) -> None:
-    """The repair branch of decide_ticket (the graph has the decision, the row missed it)
-    also follows demo mode."""
     agent = mock_agent(pool, empty_database)
     created = await service.create_ticket(pool, new_ticket(REFUND))
     paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=True)
@@ -519,9 +491,6 @@ async def test_process_pending_follows_demo_mode(
     assert ticket.reply_error == DEMO_REPLY_NOT_SENT
 
 
-# --- The daily demo reset -------------------------------------------------------------------
-
-
 async def ticket_ids(pool: AsyncConnectionPool) -> set[UUID]:
     async with pool.connection() as conn:
         cursor = await conn.execute("SELECT id FROM tickets")
@@ -529,8 +498,6 @@ async def ticket_ids(pool: AsyncConnectionPool) -> set[UUID]:
 
 
 async def visitor_data(pool: AsyncConnectionPool, database: str) -> Ticket:
-    """What a day of public demo leaves behind: a processed test-form ticket with its agent
-    run, call-log rows, an old test-form run and a weekly report."""
     agent = mock_agent(pool, database)
     created = await service.create_ticket(pool, new_ticket(ORDER_STATUS, source="test_form"))
     ticket = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=True)
@@ -546,10 +513,10 @@ async def visitor_data(pool: AsyncConnectionPool, database: str) -> Ticket:
             "INSERT INTO weekly_reports (week_start, generated_at, is_complete, report_version, "
             "metrics, markdown) VALUES ('2020-01-06', now(), true, 1, '{}', '# old')"
         )
-    await log_call(pool, cost=0.40, ticket_id=ticket.id)  # today, real: still counts
+    await log_call(pool, cost=0.40, ticket_id=ticket.id)
     await log_call(pool, cost=0.40, ticket_id=ticket.id, yesterday=True)
     await log_call(pool, cost=0.0, is_mock=True, ticket_id=ticket.id)
-    await log_call(pool, cost=0.0, is_mock=True)  # a policy search, not tied to a ticket
+    await log_call(pool, cost=0.0, is_mock=True)
     return ticket
 
 
@@ -572,17 +539,13 @@ async def test_the_reset_deletes_every_ticket_and_its_data_and_reseeds_the_demo(
     assert len(seeded) == len(DEMO_TICKETS)
     assert visitor_ticket.id not in seeded
     assert await scalar(pool, "SELECT count(*) FROM tickets WHERE source <> 'demo'") == 0
-    # LangGraph threads: only the new tickets'.
     threads = await scalar(pool, "SELECT array_agg(DISTINCT thread_id) FROM checkpoints")
     assert {UUID(thread) for thread in threads} <= seeded
-    # Call log: today's real call stays (detached) so the budget still counts it.
     assert await scalar(pool, "SELECT count(*) FROM llm_calls WHERE ticket_id IS NOT NULL") == 0
     assert await scalar(pool, "SELECT count(*) FROM llm_calls") == 2
     assert await current_spend(pool) == spend_before
-    # Test-form runs: the one inside the 24-hour window keeps counting for the caps.
     assert await scalar(pool, "SELECT count(*) FROM test_form_runs") == 1
     assert await scalar(pool, "SELECT count(ticket_id) FROM test_form_runs") == 0
-    # Weekly reports: the old one is gone; the due ones are rebuilt from the new data.
     weeks = await scalar(pool, "SELECT array_agg(week_start) FROM weekly_reports")
     assert weeks
     assert set(weeks) == set(result.reports)

@@ -1,10 +1,3 @@
-"""The webhook and outbox payloads, and the background runner, without a database.
-
-Payload checks happen after the signature and before any database work, so the app
-runs without its lifespan. Database behaviour is in test_intake_integration.py and
-test_outbox_integration.py.
-"""
-
 import asyncio
 import logging
 from typing import Any
@@ -58,12 +51,9 @@ def client() -> TestClient:
             dashboard_api_token=TEST_DASHBOARD_SECRET,
         )
     )
-    app.state.pool = None  # lifespan not started: any database access would fail loudly
+    app.state.pool = None
     app.state.intake = None
     return dashboard_client(app)
-
-
-# --- POST /webhooks/email payload ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -117,14 +107,11 @@ def test_required_fields(client: TestClient, missing: str) -> None:
     assert response.json()["detail"][0]["loc"] == ["body", missing]
 
 
-# --- POST /webhooks/test-form ---------------------------------------------------------
-
 FORM_EMAIL = {key: value for key, value in VALID_EMAIL.items() if key != "source"}
 
 
 @pytest.mark.parametrize("source", ["test_form", "n8n"])
 def test_the_test_form_payload_has_no_source(client: TestClient, source: str) -> None:
-    """The endpoint sets 'test_form' itself; a source field is refused, not ignored."""
     response = signed_post(client, "/webhooks/test-form", FORM_EMAIL | {"source": source})
 
     assert response.status_code == 422
@@ -141,7 +128,6 @@ def test_each_intake_route_takes_only_its_own_secret(client: TestClient) -> None
     "caps", [{"test_form_max_per_hour": 0}, {"test_form_max_per_day": 0}], ids=["hour", "day"]
 )
 def test_a_cap_of_zero_turns_the_test_form_off(client: TestClient, caps: dict[str, int]) -> None:
-    """Refused before any database work (this app has no pool), without Retry-After."""
     app = client.app
     app.state.settings = app.state.settings.model_copy(update=caps)  # type: ignore[attr-defined]
 
@@ -166,7 +152,7 @@ def test_tabs_and_newlines_are_fine_in_the_text_fields() -> None:
         VALID_EMAIL | {"text": "Line one\r\n\tLine two\n", "subject": "A\tB"}
     )
 
-    assert email.text == "Line one\r\n\tLine two"  # surrounding whitespace is stripped
+    assert email.text == "Line one\r\n\tLine two"
     assert email.subject == "A\tB"
 
 
@@ -187,10 +173,7 @@ def test_an_email_becomes_a_ticket_for_the_from_address() -> None:
     assert ticket.subject == ""
     assert ticket.body == VALID_EMAIL["text"]
     assert ticket.message_id == "CAF=abc123@mail.example.com"
-    assert ticket.received_at.tzinfo is not None  # defaulted to now
-
-
-# --- Outbox payloads ----------------------------------------------------------------
+    assert ticket.received_at.tzinfo is not None
 
 
 @pytest.mark.parametrize(
@@ -242,7 +225,7 @@ def test_valid_results() -> None:
         ("Re: Where is my order?", "Re: Where is my order?"),
         ("RE:Where", "RE:Where"),
         ("re : Where", "re : Where"),
-        ("Return policy", "Re: Return policy"),  # 'Re' inside a word is not a prefix
+        ("Return policy", "Re: Return policy"),
         ("Line one\r\nBcc: attacker@evil.example", "Re: Line one Bcc: attacker@evil.example"),
         ("", "Re:"),
         ("  spaced   out  ", "Re: spaced out"),
@@ -262,12 +245,7 @@ def test_send_errors_are_one_short_line() -> None:
     assert short_error("bad\x00byte\x1b") == "bad byte"
 
 
-# --- The background runner ----------------------------------------------------------
-
-
 class FakeProcessing:
-    """Stands in for service.process_ticket: records calls and concurrency."""
-
     def __init__(self, delay: float = 0.01, fail_with: Exception | None = None) -> None:
         self.delay = delay
         self.fail_with = fail_with
@@ -323,7 +301,7 @@ async def test_a_ticket_already_scheduled_is_not_scheduled_twice(
     assert runner.schedule(ticket_id) is True
     assert runner.schedule(ticket_id) is False
     await runner.wait_idle()
-    assert runner.schedule(ticket_id) is True  # finished: may be scheduled again
+    assert runner.schedule(ticket_id) is True
     await runner.wait_idle()
 
     assert fake.calls == [ticket_id, ticket_id]
@@ -343,7 +321,7 @@ async def test_failures_are_logged_by_class_only(
 
     assert "RuntimeError" in caplog.text
     assert "4242" not in caplog.text
-    assert runner.schedule(uuid4()) is True  # the runner keeps working
+    assert runner.schedule(uuid4()) is True
     await runner.wait_idle()
 
 
@@ -354,12 +332,12 @@ async def test_close_cancels_what_is_still_running_and_refuses_new_work(
     fake = FakeProcessing(delay=30)
     runner = runner_with(monkeypatch, fake, concurrency=1)
     runner.schedule(uuid4())
-    runner.schedule(uuid4())  # waits for the single slot
+    runner.schedule(uuid4())
     await asyncio.sleep(0.01)
 
     await asyncio.wait_for(runner.close(grace_seconds=0.05), timeout=5)
 
-    assert fake.cancelled == 1  # the running one; the queued one never started
+    assert fake.cancelled == 1
     assert len(fake.calls) == 1
     assert runner.schedule(uuid4()) is False
 
@@ -372,12 +350,12 @@ async def test_queued_runs_do_not_start_once_shutdown_has_begun(
     runner = runner_with(monkeypatch, fake, concurrency=1)
     running, queued = uuid4(), uuid4()
     runner.schedule(running)
-    runner.schedule(queued)  # gets the slot during close()'s grace period
+    runner.schedule(queued)
     await asyncio.sleep(0.01)
 
     await runner.close(grace_seconds=5)
 
-    assert fake.calls == [running]  # the queued ticket stays 'received' for the next start
+    assert fake.calls == [running]
     assert fake.cancelled == 0
 
 
@@ -386,7 +364,7 @@ async def test_close_lets_quick_runs_finish(monkeypatch: pytest.MonkeyPatch) -> 
     fake = FakeProcessing(delay=0.01)
     runner = runner_with(monkeypatch, fake)
     runner.schedule(uuid4())
-    await asyncio.sleep(0.001)  # the run has started
+    await asyncio.sleep(0.001)
 
     await runner.close(grace_seconds=5)
 
@@ -428,12 +406,7 @@ async def test_startup_recovery_survives_an_unreachable_database(
     assert "process_pending" in caplog.text
 
 
-# --- Database unavailable -----------------------------------------------------------
-
-
 class UnavailablePool:
-    """A pool whose every connection attempt times out."""
-
     def connection(self, timeout: float | None = None) -> Any:
         raise PoolTimeout("no connection")
 
@@ -456,8 +429,6 @@ def test_a_database_outage_is_a_503(client: TestClient, path: str, payload: Any)
 
 
 class RefusingPool:
-    """A pool whose database refuses the data (like a NUL byte in a text column)."""
-
     def connection(self, timeout: float | None = None) -> Any:
         raise psycopg.DataError("invalid byte sequence")
 
@@ -477,9 +448,6 @@ def test_retry_during_a_database_outage_is_a_503(client: TestClient) -> None:
     response = client.post(f"/tickets/{uuid4()}/reply/retry", headers=ACTOR_HEADERS)
 
     assert response.status_code == 503
-
-
-# --- The process_pending command ----------------------------------------------------
 
 
 def test_process_pending_refuses_a_real_model_without_the_flag(

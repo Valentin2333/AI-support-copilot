@@ -1,6 +1,3 @@
-"""The pieces of the call log that need no database: retry policy, cost, record building
-and the Langfuse switch. The LiteLLM callback is fed a faked provider response here."""
-
 import importlib
 import importlib.util
 import os
@@ -23,9 +20,6 @@ from app.llm.retry import backoff_delay, is_retryable, is_timeout
 def litellm() -> ModuleType:
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     return importlib.import_module("litellm")
-
-
-# --- Retry policy -------------------------------------------------------------------------
 
 
 def with_status(code: int) -> Exception:
@@ -70,7 +64,6 @@ def test_litellm_exceptions_are_classified_by_their_status(litellm: ModuleType) 
 
 
 def wrapped_in_api_connection_error(litellm: ModuleType, cause: Exception | None) -> Exception:
-    """What LiteLLM raises: an APIConnectionError (status 500) raised from `cause`."""
     try:
         try:
             if cause is not None:
@@ -105,15 +98,12 @@ def test_api_connection_errors_are_retried_only_for_real_network_failures(
 
 
 def test_backoff_grows_exponentially_up_to_the_cap_with_jitter_below_it() -> None:
-    rng = random.Random(1)  # noqa: S311 - jitter in a test
+    rng = random.Random(1)  # noqa: S311
     for retry, ceiling in [(1, 0.5), (2, 1.0), (3, 2.0), (4, 4.0), (5, 5.0), (9, 5.0)]:
         delays = [backoff_delay(retry, 0.5, 5.0, rng) for _ in range(200)]
         assert all(0 <= delay <= ceiling for delay in delays)
-        assert max(delays) > ceiling * 0.8  # spread over the range, not stuck at 0
-        assert len(set(delays)) > 100  # jitter: not the same wait every time
-
-
-# --- Small helpers ------------------------------------------------------------------------
+        assert max(delays) > ceiling * 0.8
+        assert len(set(delays)) > 100
 
 
 def test_tasks_map_to_purposes() -> None:
@@ -132,8 +122,6 @@ def test_token_estimates_and_ticket_ids() -> None:
     some_id = uuid4()
     assert as_uuid(str(some_id)) == some_id
 
-
-# --- Records from LiteLLM callbacks -------------------------------------------------------
 
 START = datetime(2026, 12, 11, 10, 0, 0)
 END = START + timedelta(milliseconds=1234)
@@ -206,7 +194,6 @@ def test_without_a_reported_cost_the_price_map_is_used_if_it_knows_the_model(
 def test_an_unknown_price_stays_unknown_not_zero(litellm: ModuleType) -> None:
     from app.llm.litellm_logging import success_record
 
-    # LiteLLM's own cost_per_token answers (0.0, 0.0) for this model; we must not.
     record = success_record(
         callback_kwargs("openrouter/anthropic/claude-haiku-5.5"), provider_response(), START, END
     )
@@ -229,9 +216,6 @@ def test_failure_record_keeps_the_class_name_only(litellm: ModuleType) -> None:
     assert "jane.doe" not in repr(record)
     assert record.cost_usd is None
     assert record.prompt_tokens is None
-
-
-# --- Langfuse -------------------------------------------------------------------------------
 
 
 LANGFUSE: dict[str, Any] = {
@@ -260,9 +244,9 @@ def clean_langfuse(litellm: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Modu
             langfuse_public_key=None,
             langfuse_secret_key=None,
             langfuse_host=None,
-        ),  # not configured
-        Settings(llm_mock=False, app_env="test", **LANGFUSE),  # never in tests or CI
-        Settings(llm_mock=True, app_env="development", **LANGFUSE),  # never in mock mode
+        ),
+        Settings(llm_mock=False, app_env="test", **LANGFUSE),
+        Settings(llm_mock=True, app_env="development", **LANGFUSE),
     ],
 )
 def test_langfuse_stays_off(clean_langfuse: ModuleType, settings: Settings) -> None:
@@ -298,7 +282,7 @@ def test_langfuse_is_added_to_litellm_callbacks_when_configured(
     settings = Settings(llm_mock=False, app_env="development", **LANGFUSE)
 
     assert litellm_logging.enable_langfuse(settings) is True
-    assert litellm_logging.enable_langfuse(settings) is True  # idempotent
+    assert litellm_logging.enable_langfuse(settings) is True
 
     assert clean_langfuse.success_callback == ["langfuse"]
     assert clean_langfuse.failure_callback == ["langfuse"]

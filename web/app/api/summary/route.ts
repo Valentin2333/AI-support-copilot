@@ -3,11 +3,6 @@ import { budgetReachedUntil } from "@/lib/budget-copy";
 import { getTicketCounts, readDashboardConfig } from "@/lib/server/data";
 import { NO_STORE, sessionOrResponse } from "@/lib/server/route-auth";
 
-/**
- * Counts for the navigation and the queue's notices: `GET /tickets/summary`, plus when the
- * daily LLM budget resets if it is reached now (`GET /dashboard/config`, D-49; null when it is
- * not reached, does not apply or is unknown).
- */
 export async function GET() {
   const auth = await sessionOrResponse();
   if (auth.response) return auth.response;

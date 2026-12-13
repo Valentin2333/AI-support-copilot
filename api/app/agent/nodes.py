@@ -1,10 +1,3 @@
-"""The graph's nodes. Each takes the state and returns only the keys it changes.
-
-Two nodes call the model (classify, draft_reply), two call tools (lookup_order,
-search_policies), and the rest is plain code: compose_reply (the only source of
-auto-sent text), the policy gate, the human-approval interrupt and finalize.
-"""
-
 import logging
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -47,7 +40,6 @@ from app.rag.search import MAX_QUERY_CHARS, PolicyHit
 logger = logging.getLogger(__name__)
 
 POLICY_SEARCH_K = 4
-# The search query keeps the start of the body; the intent and subject carry the gist.
 SEARCH_BODY_CHARS = 300
 
 PolicySearch = Callable[[str, int], Awaitable[list[PolicyHit]]]
@@ -55,8 +47,6 @@ PolicySearch = Callable[[str, int], Awaitable[list[PolicyHit]]]
 
 @dataclass(frozen=True)
 class AgentDeps:
-    """Everything the nodes need from outside. Tests swap any of these."""
-
     chat: StructuredChat
     orders: OrdersProvider
     search_policies: PolicySearch
@@ -181,8 +171,6 @@ class AgentNodes:
         )
 
     async def compose_reply(self, state: AgentState) -> AgentState:
-        """Build the reply from verified material, if this ticket allows it. The model's
-        draft is not used here: auto-approval can only ever send this text."""
         composed = composed_reply_for(state)
         if composed is None:
             return AgentState(composed_reply=None, composed_citations=[])
@@ -199,7 +187,6 @@ class AgentNodes:
                 draft_reply=state["draft_reply"],
                 order_lookup=state["order_lookup"],
                 order_email_mismatch=withheld,
-                # A withheld order is no source of verified facts for the draft.
                 order=None if withheld else state["order"],
                 order_number=None if withheld else state.get("order_number"),
                 cited_texts=[citation["content"] for citation in state["citations"]],
@@ -213,8 +200,6 @@ class AgentNodes:
         return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
 
     async def human_approval(self, state: AgentState) -> AgentState:
-        # Pauses the graph here. The state is already checkpointed, so the process can
-        # stop; `TicketAgent.resume` continues from this line with the staff decision.
         answer = interrupt(
             {
                 "ticket_id": state["ticket"]["ticket_id"],
@@ -238,9 +223,7 @@ class AgentNodes:
         if not state["approval_required"]:
             composed = state["composed_reply"]
             if composed is None:
-                # The gate never auto-approves without a composed reply; never send a draft.
                 raise RuntimeError("auto-approval without a composed reply")
-            # The citations of the reply that is sent: the composed reply's sources.
             return AgentState(
                 final_status="auto_approved",
                 final_reply=composed,
@@ -248,8 +231,6 @@ class AgentNodes:
             )
         decision = state.get("human_decision")
         if decision is None:
-            # The graph only reaches finalize through human_approval when approval is
-            # required, so this is a bug guard: never send without the decision.
             raise RuntimeError("approval is required but no human decision was recorded")
         if decision["action"] == "approve":
             return AgentState(final_status="approved", final_reply=state["draft_reply"])
@@ -265,7 +246,6 @@ def composed_reply_for(state: AgentState) -> ComposedReply | None:
         return compose_product_answer(state["policy_hits"], cited)
     if category != "order_status":
         return None
-    # Only an order the customer named, that is theirs: not a guess from their email.
     if state["order_lookup"] != "found" or state["order_email_mismatch"] or not state["order"]:
         return None
     order = Order.model_validate(state["order"])
@@ -284,9 +264,6 @@ def sender_names(ticket: TicketInput) -> list[str]:
     return [name for name in (ticket["customer_name"], ticket["customer_email"]) if name]
 
 
-# --- Routing (conditional edges) ---------------------------------------------------------
-
-
 def route_after_classify(state: AgentState) -> Literal["lookup_order", "search_policies"]:
     if state.get("order_number") or state["category"] in ORDER_CATEGORIES:
         return "lookup_order"
@@ -297,19 +274,11 @@ def route_after_gate(state: AgentState) -> Literal["human_approval", "finalize"]
     return "human_approval" if state["approval_required"] else "finalize"
 
 
-# --- Helpers --------------------------------------------------------------------------
-
-
 def ticket_text(ticket: TicketInput) -> str:
     return f"{ticket['subject']}\n{ticket['body']}"
 
 
 def stated_order_number(model_answer: str | None, ticket: TicketInput) -> str | None:
-    """The order number the ticket states, or None.
-
-    A number from the model is kept only if it actually appears in the ticket, so a
-    hallucinated number can never trigger a lookup. Otherwise a regex looks for one.
-    """
     number = normalize_order_number(model_answer) if model_answer else None
     if number and re.search(rf"(?<!\d){number}(?!\d)", ticket_text(ticket)):
         return number
@@ -354,7 +323,6 @@ def no_order_note(state: AgentState) -> str:
 def split_citations(
     cited_ids: Sequence[str], hits: Sequence[PolicyHitRecord]
 ) -> tuple[list[PolicyHitRecord], list[str]]:
-    """Keep citations of retrieved chunks (in cited order, once each); return the rest."""
     retrieved = {hit["chunk_id"]: hit for hit in hits}
     valid: list[PolicyHitRecord] = []
     invalid: list[str] = []

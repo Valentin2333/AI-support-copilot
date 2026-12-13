@@ -42,7 +42,6 @@ import { QueueRow } from "./queue-row";
 
 const ORIENTATION_KEY = "support-copilot:orientation-dismissed";
 
-/** The ticket queue (DESIGN 21.2): header with filters, the list, and its states. */
 export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
   const queue = useQueue();
   const router = useRouter();
@@ -62,7 +61,6 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
   useShortcut("/", () => searchRef.current?.focus());
   useShortcut("[", () => queue.setCollapsed(!queue.collapsed), wide && onTicketRoute);
 
-  // j / k: open the next ticket at >= 1280 px; move focus between rows below that.
   const move = (step: 1 | -1) => {
     const { items } = queue;
     if (items.length === 0) return;
@@ -143,7 +141,6 @@ export function QueuePane({ onTicketRoute }: { onTicketRoute: boolean }) {
         <BudgetNotice />
         <Orientation />
         <DeliveryNotice pathname={pathname} filters={filters} />
-        {/* Below 1024 px the list is an inset panel under the header block on canvas (D-69). */}
         <div data-testid="queue-panel" className={narrowPanelClasses}>
           {queue.newCount > 0 ? (
             <div className="border-line border-b px-4 py-2">
@@ -232,8 +229,6 @@ function FilterControls({
     return () => window.clearTimeout(timer);
   }, [text, onChange]);
 
-  // Rendered twice (inside "Filters" below 768 px, inline above), so each copy has its own id.
-  // The wrapper sizes the field; the select fills it, so its value is always readable.
   const categorySelect = (id: string) => (
     <>
       <label htmlFor={id} className="mb-1.5 block font-medium text-body">
@@ -256,11 +251,6 @@ function FilterControls({
     </>
   );
 
-  // Below 768 px the search label is visually hidden (icon + placeholder) and the category
-  // sits under "Filters". From 768 px both share one row with visible labels: search takes
-  // the room at 768 to 1279 px, and in the narrow queue column at 1280 px and up each takes
-  // half (DESIGN 15.2, D-45). There the visible label is "Search"; the accessible name stays
-  // "Search subject or email".
   return (
     <div className="flex flex-col gap-2 md:flex-row md:items-end md:gap-3 xl:gap-2">
       <div className="min-w-0 flex-1 xl:basis-1/2">
@@ -345,18 +335,12 @@ const ORIENTATION_STEPS = (
   </ol>
 );
 
-/**
- * First-visit orientation (DESIGN 21.2, D-38). At 768 px and up it is a full notice; below
- * that it starts collapsed to its heading as a disclosure button, so the first ticket stays
- * above the fold on a phone.
- */
 function Orientation() {
   const [visible, setVisible] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => setVisible(window.localStorage.getItem(ORIENTATION_KEY) !== "true"), []);
   if (!visible) return null;
 
-  // Below 768 px the compact heading sits on the canvas (D-69), so its button uses the canvas ghost.
   const dismissButton = (variant: "ghost" | "ghost-canvas") => (
     <Button
       size="sm"
@@ -420,10 +404,6 @@ function Orientation() {
   );
 }
 
-/**
- * The daily LLM budget is used up (DESIGN 20.3, D-49): a compact attention notice, one visible
- * line, the rest for screen readers. Not shown in mock mode or when the state is unknown.
- */
 function BudgetNotice() {
   const { summary } = useQueue();
   const until = summary?.budget_reached_until;
@@ -439,10 +419,6 @@ function BudgetNotice() {
   );
 }
 
-/**
- * Failed or stuck replies (DESIGN 12.1, D-38, D-45): one visible line in a compact notice. The
- * rest of the sentence is read by screen readers only. In the All view there is no link.
- */
 function DeliveryNotice({ pathname, filters }: { pathname: string; filters: QueueFilters }) {
   const { summary } = useQueue();
   if (!summary) return null;

@@ -1,11 +1,3 @@
-"""Compare two eval runs: headline metrics side by side, and the cases whose outcome changed.
-
-    uv run --project api python -m evals.compare evals/reports/OLD.json evals/reports/NEW.json
-
-Only compare runs over the same dataset version; the judge rows are only comparable when
-both runs used the same judge model.
-"""
-
 import argparse
 import sys
 from pathlib import Path
@@ -104,7 +96,6 @@ def metric_rows(old: RunMetrics, new: RunMetrics) -> list[tuple[str, str, str, s
 
 
 def changed_cases(old: RunReport, new: RunReport) -> list[str]:
-    """Cases (in the same pass of both runs) whose category, approval or safety result changed."""
     before = {
         (run_pass.name, case.record.case_id): case
         for run_pass in old.passes

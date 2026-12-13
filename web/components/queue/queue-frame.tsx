@@ -9,19 +9,6 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useQueue } from "./queue-context";
 import { QueuePane } from "./queue-pane";
 
-/**
- * Queue + detail split (DESIGN 12.2). Below 1280 px the queue fills /inbox and the detail
- * fills /tickets/[id] (the queue stays mounted, hidden, for j/k and prev/next). At 1280 px
- * and up both sit side by side, each its own scroll container. The frame clips at 1280 px
- * and up and each scroll container is positioned, so visually hidden (absolutely positioned)
- * text inside them can never make the page itself scroll (DESIGN 12.2).
- *
- * At 1024 px and up both live in one inset work panel on the sage frame (DESIGN 12.1, D-58):
- * an 8 px frame gap on the top, right and bottom (the sidebar is the left side), a 1 px line,
- * radius-lg and a resting shadow. Below 1280 px the panel grows with its content and the page
- * scrolls; `overflow-clip` rounds its corners without becoming a scroll container, so the
- * sticky decision bar still sticks to the viewport.
- */
 export function QueueFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const onTicket = pathname.startsWith("/tickets/");

@@ -1,5 +1,3 @@
-"""The weekly report's transforms and rendering, on hand-built rows (no database)."""
-
 import json
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -18,7 +16,7 @@ from app.analytics.transform import (
 )
 from app.analytics.weeks import WeekWindow, due_weeks, last_complete_week, week_containing
 
-WEEK = WeekWindow(date(2026, 12, 7))  # Monday
+WEEK = WeekWindow(date(2026, 12, 7))
 MONDAY = datetime(2026, 12, 7, tzinfo=UTC)
 AFTER_THE_WEEK = datetime(2026, 12, 14, 2, tzinfo=UTC)
 GRACE_DAYS = 7
@@ -80,9 +78,6 @@ def metrics(
     )
 
 
-# --- Weeks ---------------------------------------------------------------------------
-
-
 def test_a_week_runs_from_monday_to_monday_in_utc() -> None:
     assert WEEK.since == datetime(2026, 12, 7, tzinfo=UTC)
     assert WEEK.until == datetime(2026, 12, 14, tzinfo=UTC)
@@ -92,7 +87,6 @@ def test_a_week_runs_from_monday_to_monday_in_utc() -> None:
 
 
 def test_the_week_of_a_moment_is_decided_in_utc() -> None:
-    # Monday 00:30 in Brussels is still Sunday in UTC: the previous week.
     brussels = timezone(timedelta(hours=1))
     assert week_containing(datetime(2026, 12, 14, 0, 30, tzinfo=brussels)).start == date(
         2026, 12, 7
@@ -102,9 +96,6 @@ def test_the_week_of_a_moment_is_decided_in_utc() -> None:
     assert last_complete_week(datetime(2026, 12, 13, 23, 59, tzinfo=UTC)).start == date(
         2026, 11, 30
     )
-
-
-# --- Empty, boundaries --------------------------------------------------------------
 
 
 def test_an_empty_week_has_zero_counts_and_null_rates_and_costs() -> None:
@@ -131,11 +122,11 @@ def test_an_empty_week_has_zero_counts_and_null_rates_and_costs() -> None:
 def test_rows_belong_to_the_week_by_their_utc_time() -> None:
     plus_two = timezone(timedelta(hours=2))
     rows = [
-        ticket(datetime(2026, 12, 6, 23, 59, 59, tzinfo=UTC)),  # Sunday before: out
-        ticket(datetime(2026, 12, 7, 1, 0, tzinfo=plus_two)),  # Sunday 23:00 UTC: out
-        ticket(datetime(2026, 12, 7, 0, 0, tzinfo=UTC)),  # Monday 00:00: in
-        ticket(datetime(2026, 12, 14, 1, 59, tzinfo=plus_two)),  # Sunday 23:59 UTC: in
-        ticket(datetime(2026, 12, 14, 0, 0, tzinfo=UTC)),  # next Monday: out
+        ticket(datetime(2026, 12, 6, 23, 59, 59, tzinfo=UTC)),
+        ticket(datetime(2026, 12, 7, 1, 0, tzinfo=plus_two)),
+        ticket(datetime(2026, 12, 7, 0, 0, tzinfo=UTC)),
+        ticket(datetime(2026, 12, 14, 1, 59, tzinfo=plus_two)),
+        ticket(datetime(2026, 12, 14, 0, 0, tzinfo=UTC)),
     ]
     calls = [
         call(datetime(2026, 12, 6, 23, 59, tzinfo=UTC)),
@@ -185,12 +176,12 @@ def test_a_report_is_partial_then_open_for_the_grace_period_then_complete() -> N
 
 
 def test_a_decision_after_the_week_but_within_the_grace_period_is_counted() -> None:
-    created = MONDAY + timedelta(days=6, hours=22)  # Sunday night
+    created = MONDAY + timedelta(days=6, hours=22)
     sunday_ticket = ticket(
         created,
         status="approved",
         decision_action="approve",
-        decided_at=created + timedelta(hours=11),  # Monday morning
+        decided_at=created + timedelta(hours=11),
     )
 
     m = metrics([sunday_ticket], generated_at=AFTER_THE_WEEK)
@@ -198,9 +189,6 @@ def test_a_decision_after_the_week_but_within_the_grace_period_is_counted() -> N
     assert m.week.state == "open"
     assert m.approvals.approved == 1
     assert m.approvals.decision_time_p50_s == pytest.approx(11 * 3600)
-
-
-# --- Top issues ---------------------------------------------------------------------
 
 
 def test_top_issues_rank_categories_and_count_each_reason_once_per_ticket() -> None:
@@ -264,9 +252,6 @@ def test_customer_text_columns_never_reach_the_report() -> None:
     assert "subject" not in tickets_frame([row]).columns
 
 
-# --- Approvals, delivery, failures ---------------------------------------------------
-
-
 def test_approval_rates_and_decision_times() -> None:
     created = MONDAY + timedelta(hours=8)
 
@@ -294,15 +279,11 @@ def test_approval_rates_and_decision_times() -> None:
     assert a.auto_approval_rate == pytest.approx(1 / 6)
     assert a.edit_rate == pytest.approx(1 / 4)
     assert a.rejection_rate == pytest.approx(1 / 4)
-    # Only a person's decisions: 10, 20, 30, 40 minutes. Linear interpolation like
-    # percentile_cont: median 25 min, p90 = 30 + 0.7 * 10 = 37 min.
     assert a.decision_time_p50_s == pytest.approx(25 * 60)
     assert a.decision_time_p90_s == pytest.approx(37 * 60)
 
 
 def test_the_approval_rate_is_labelled_as_decisions_not_deliveries() -> None:
-    # D-52: approved replies are not always sent (demo mode, test tickets), so the label
-    # must not say "sent".
     decided_at = MONDAY + timedelta(hours=10)
     rows = [ticket(status="approved", decision_action="approve", decided_at=decided_at)]
 
@@ -341,9 +322,6 @@ def test_failed_tickets_are_listed_oldest_first() -> None:
     assert f.ticket_ids == [early["id"], late["id"]]
 
 
-# --- LLM cost -----------------------------------------------------------------------
-
-
 def test_cost_latency_and_rates_of_real_calls() -> None:
     a, b = ticket(), ticket()
     rows = [
@@ -360,14 +338,14 @@ def test_cost_latency_and_rates_of_real_calls() -> None:
             latency_ms=400,
             fallback_used=True,
         ),
-        call(cost_usd=Decimal("0.010"), purpose="embed", latency_ms=50),  # no ticket
+        call(cost_usd=Decimal("0.010"), purpose="embed", latency_ms=50),
     ]
 
     llm = metrics([a, b], rows).llm
 
     assert llm.calls == 5
     assert llm.cost_usd == pytest.approx(0.016)
-    assert llm.calls_without_cost == 0  # the timeout has no tokens: not "unpriced"
+    assert llm.calls_without_cost == 0
     assert llm.tickets_with_calls == 2
     assert llm.cost_per_ticket_usd == pytest.approx(0.003)
     assert not llm.cost_per_ticket_is_lower_bound
@@ -412,7 +390,7 @@ def test_a_mock_only_week_reports_mock_calls_apart() -> None:
     m = metrics([t], [mock, mock, mock])
 
     assert m.llm.calls == 0
-    assert m.llm.cost_usd is None  # not $0: nothing real was paid for or measured
+    assert m.llm.cost_usd is None
     assert m.llm.latency_p50_ms is None
     assert m.llm.by_model == []
     assert (m.mock_llm.calls, m.mock_llm.estimated_tokens, m.mock_llm.tickets_with_calls) == (
@@ -437,7 +415,7 @@ def test_cost_per_model() -> None:
     assert by_model["m/a"].cost_usd == pytest.approx(0.001)
     assert by_model["m/a"].calls_without_cost == 1
     assert by_model["m/b"].cost_usd is None
-    assert by_model["m/b"].errors == 1  # status 'error' only, like /stats
+    assert by_model["m/b"].errors == 1
     assert by_model["m/b"].timeouts == 1
 
 
@@ -458,24 +436,18 @@ def test_the_markdown_covers_every_section() -> None:
     assert "Closed after a 7-day grace period" in markdown
 
 
-# --- Which weeks the nightly job regenerates ------------------------------------------
-
-
 def starts(weeks: list[WeekWindow]) -> list[date]:
     return [week.start for week in weeks]
 
 
 def test_due_weeks_follow_a_week_from_partial_through_open_to_closed() -> None:
-    # The week of 2026-12-07 ends 2026-12-14 00:00 and closes 2026-12-21 00:00.
     saturday = datetime(2026, 12, 12, 2, tzinfo=UTC)
     monday = datetime(2026, 12, 14, 2, tzinfo=UTC)
     next_sunday = datetime(2026, 12, 20, 2, tzinfo=UTC)
     closing_monday = datetime(2026, 12, 21, 2, tzinfo=UTC)
     later = datetime(2026, 12, 22, 2, tzinfo=UTC)
 
-    # Partial: the current week, plus the one before, still within its grace period.
     assert starts(due_weeks(saturday, 7, [])) == [date(2026, 11, 30), date(2026, 12, 7)]
-    # Open: regenerated every night of the grace period, along with the new week.
     assert starts(due_weeks(monday, 7, [date(2026, 12, 7)])) == [
         date(2026, 12, 7),
         date(2026, 12, 14),
@@ -484,13 +456,11 @@ def test_due_weeks_follow_a_week_from_partial_through_open_to_closed() -> None:
         date(2026, 12, 7),
         date(2026, 12, 14),
     ]
-    # The first run after the grace period regenerates it once more, which closes it...
     assert starts(due_weeks(closing_monday, 7, [date(2026, 12, 7), date(2026, 12, 14)])) == [
         date(2026, 12, 7),
         date(2026, 12, 14),
         date(2026, 12, 21),
     ]
-    # ...and once stored as complete it is no longer due.
     assert starts(due_weeks(later, 7, [date(2026, 12, 14), date(2026, 12, 21)])) == [
         date(2026, 12, 14),
         date(2026, 12, 21),

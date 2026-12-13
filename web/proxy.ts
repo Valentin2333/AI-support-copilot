@@ -1,11 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { isUsableSecret, SESSION_COOKIE, verifySessionToken } from "@/lib/session-token";
 
-/**
- * Every route except /sign-in and static assets needs a valid session. This is the first
- * check only: Server Components, Server Actions and route handlers check the session again
- * (lib/server/session.ts), because a matcher change could silently skip this file.
- */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (pathname === "/sign-in") return NextResponse.next();

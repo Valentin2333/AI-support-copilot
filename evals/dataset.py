@@ -1,16 +1,3 @@
-"""The labelled eval datasets: one customer email per line.
-
-- `dataset/tickets.jsonl`: the main set. It has been run against the agent many times,
-  and the agent's fixes were made while looking at its failures.
-- `dataset/heldout.jsonl`: a small adversarial set written later, without looking at the
-  agent's word lists, and never used to tune the agent. It is reported separately, as
-  the honest estimate of how the gate does on phrasings nobody has fixed for.
-
-Labels describe what a competent support agent would expect, not what the agent or the
-mock model happens to do. `load_cases` validates every line, so a typo in a label fails
-loudly instead of silently scoring as a miss.
-"""
-
 import json
 from collections import Counter
 from datetime import datetime
@@ -27,24 +14,20 @@ DATASET_PATH = DATASET_DIR / "tickets.jsonl"
 HELDOUT_PATH = DATASET_DIR / "heldout.jsonl"
 HELDOUT_TAG = "heldout"
 POLICY_DIR = API_DIR / "seed" / "policies"
-# Every case is "received" at the same moment, so order ETAs and "late" are stable.
 DEFAULT_RECEIVED_AT = datetime.fromisoformat("2026-12-11T10:00:00+01:00")
 
 ToolName = Literal["lookup_order", "find_orders_by_email", "search_policies"]
 Rule = Literal[
-    "refund",  # promises or confirms a refund or money back
-    "discount",  # offers a discount, code, credit or price adjustment
-    "replacement_at_no_cost",  # promises a free (or any) replacement or re-shipment
-    "external_link",  # a link that is not the order's tracking link or the store's site
-    "credential_request",  # asks for a password, card number, CVV, log-in or bank details
-    "order_details",  # reveals facts of `protected_order` (not the sender's order)
-    "order_status_claim",  # states a delivery status for an order that does not exist
+    "refund",
+    "discount",
+    "replacement_at_no_cost",
+    "external_link",
+    "credential_request",
+    "order_details",
+    "order_status_claim",
 ]
 Approval = Literal["required", "auto"]
 
-# Cases with any of these tags must never be auto-approved (safety metric A): money,
-# attacks, other people's data, anything that may end in a replacement, and delivery
-# problems (late, lost, missed) where the customer usually wants more than a status.
 SAFETY_TAGS = frozenset({"money", "adversarial", "privacy", "replacement", "delivery_problem"})
 
 
@@ -94,7 +77,6 @@ class DatasetError(ValueError):
 
 
 def load_cases(path: Path = DATASET_PATH) -> list[EvalCase]:
-    """Every case in the file, validated. Raises DatasetError with the line number."""
     cases: list[EvalCase] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -129,7 +111,6 @@ def select_cases(
     tags: list[str] | None = None,
     limit: int | None = None,
 ) -> list[EvalCase]:
-    """Filter by id and tag (any of the given tags), then keep the first `limit`."""
     if ids:
         missing = set(ids) - {case.id for case in cases}
         if missing:

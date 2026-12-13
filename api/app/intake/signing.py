@@ -1,31 +1,3 @@
-"""HMAC request signing for the webhook and outbox endpoints (see docs/adr/0005).
-
-Every signed request carries two headers:
-
-    X-Copilot-Timestamp: 1765450800          (unix seconds)
-    X-Copilot-Signature: v1=<lowercase hex>  (HMAC-SHA256 with the endpoint's secret)
-
-One secret per caller role: WEBHOOK_SECRET signs `POST /webhooks/email` (n8n only);
-OUTBOX_SECRET signs the outbox endpoints (n8n only); TEST_FORM_SECRET signs
-`POST /webhooks/test-form` (the dashboard's server only, docs/adr/0007). Whoever can only
-create tickets cannot read or settle the outbox, and the dashboard's server cannot pose
-as n8n.
-
-The signature covers, byte for byte:
-
-    v1:{timestamp}:{METHOD}:{path}:{raw body}
-
-METHOD is upper case, path is the URL path without the query string. Binding the method
-and path means a captured request cannot be replayed against another endpoint; the
-timestamp window limits how long it can be replayed at all.
-
-Routes use `signed_json(Model, key)` (the verified body parsed with Pydantic) as a
-dependency; it is a `SignedJson` instance, so tests can find it in a route's
-dependencies. The order of checks is fixed: secret
-configured (else 503), body size (413), signature and timestamp (401), payload (422).
-The body is never parsed before the signature is verified.
-"""
-
 import hashlib
 import hmac
 import logging
@@ -49,7 +21,6 @@ MIN_SECRET_CHARS = 32
 _TIMESTAMP_SHAPE = re.compile(r"[0-9]{1,12}")
 _SIGNATURE_SHAPE = re.compile(r"v1=([0-9a-f]{64})")
 
-# Which secret signs an endpoint: WEBHOOK_SECRET or OUTBOX_SECRET.
 SigningKey = Literal["webhook", "outbox", "test_form"]
 SECRET_VARIABLES: dict[SigningKey, str] = {
     "webhook": "WEBHOOK_SECRET",
@@ -62,11 +33,10 @@ TOO_LARGE = "request body is too large"
 
 
 class InvalidSignature(Exception):
-    """Any signature problem. Deliberately says nothing about which check failed."""
+    pass
 
 
 def configured_secret(settings: Settings, key: SigningKey) -> str | None:
-    """The raw configured value, whatever its length."""
     secrets = {
         "webhook": settings.webhook_secret,
         "outbox": settings.outbox_secret,
@@ -77,9 +47,6 @@ def configured_secret(settings: Settings, key: SigningKey) -> str | None:
 
 
 def signing_secret(settings: Settings, key: SigningKey) -> bytes | None:
-    """The secret as bytes, or None if it is unset or too short to be safe. The test-form
-    secret is also refused when it equals any other credential: the dashboard's server
-    holds it, and it must not open anything n8n or the dashboard token can."""
     secret = configured_secret(settings, key)
     if secret is None or len(secret) < MIN_SECRET_CHARS:
         return None
@@ -89,7 +56,6 @@ def signing_secret(settings: Settings, key: SigningKey) -> bytes | None:
 
 
 def other_credentials(settings: Settings) -> set[str]:
-    """WEBHOOK_SECRET, OUTBOX_SECRET and DASHBOARD_API_TOKEN, as configured."""
     token = settings.dashboard_api_token
     values = [
         configured_secret(settings, "webhook"),
@@ -104,11 +70,6 @@ def not_configured_message(key: SigningKey) -> str:
 
 
 class RejectionLog:
-    """Logs rejected requests at most once per interval, with a count of the rest, so
-    a flood of bad requests cannot flood the log. Only the route template is logged
-    (a constant from our code), never anything the caller sent. `reason` is a constant
-    too: 'invalid signature' here, 'invalid dashboard token' in app/auth/dashboard.py."""
-
     def __init__(
         self,
         interval_seconds: float = 60.0,
@@ -144,7 +105,6 @@ def signing_string(timestamp: int, method: str, path: str, body: bytes) -> bytes
 
 
 def sign(secret: bytes, timestamp: int, method: str, path: str, body: bytes) -> str:
-    """The X-Copilot-Signature header value for a request."""
     digest = hmac.new(secret, signing_string(timestamp, method, path, body), hashlib.sha256)
     return f"{SIGNATURE_VERSION}={digest.hexdigest()}"
 
@@ -152,7 +112,6 @@ def sign(secret: bytes, timestamp: int, method: str, path: str, body: bytes) -> 
 def signed_headers(
     secret: bytes, method: str, path: str, body: bytes, timestamp: int | None = None
 ) -> dict[str, str]:
-    """Both headers for a request; used by tests, the runbook and server-side callers."""
     timestamp = int(time.time()) if timestamp is None else timestamp
     return {
         TIMESTAMP_HEADER: str(timestamp),
@@ -171,7 +130,6 @@ def verify_signature(
     now: float,
     tolerance_s: int,
 ) -> None:
-    """Raise InvalidSignature unless the headers sign exactly this request, recently."""
     if timestamp_header is None or signature_header is None:
         raise InvalidSignature
     if not _TIMESTAMP_SHAPE.fullmatch(timestamp_header):
@@ -182,7 +140,6 @@ def verify_signature(
 
     timestamp = int(timestamp_header)
     expected = sign(secret, timestamp, method, path, body).removeprefix("v1=")
-    # Constant time: how much of the signature matched must not show in the timing.
     signature_ok = hmac.compare_digest(expected.encode(), match.group(1).encode())
     fresh = abs(now - timestamp) <= tolerance_s
     if not (signature_ok and fresh):
@@ -190,7 +147,6 @@ def verify_signature(
 
 
 async def read_capped_body(request: Request, max_bytes: int) -> bytes:
-    """The raw body, refusing (413) as soon as it grows past `max_bytes`."""
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > max_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, detail=TOO_LARGE)
@@ -205,7 +161,6 @@ async def read_capped_body(request: Request, max_bytes: int) -> bytes:
 
 
 async def verified_body(request: Request, key: SigningKey) -> bytes:
-    """The raw body of a request correctly signed with the `key` secret."""
     settings: Settings = request.app.state.settings
     secret = signing_secret(settings, key)
     if secret is None:
@@ -230,18 +185,10 @@ async def verified_body(request: Request, key: SigningKey) -> bytes:
 
 
 def route_template(request: Request) -> str:
-    """The matched route as declared in code (`/outbox/{ticket_id}/result`)."""
     return str(getattr(request.scope.get("route"), "path_format", "unknown route"))
 
 
 class SignedJson[ModelT: BaseModel]:
-    """FastAPI dependency: the body signed with the `key` secret, parsed and validated as
-    `model`.
-
-    Invalid JSON or a payload that does not fit the model is a 422, in FastAPI's usual
-    error format but without echoing the submitted values back.
-    """
-
     def __init__(self, model: type[ModelT], key: SigningKey) -> None:
         self.model = model
         self.key = key
@@ -262,12 +209,6 @@ def signed_json[ModelT: BaseModel](model: type[ModelT], key: SigningKey) -> Sign
 
 
 def signed_endpoint_docs(model: type[BaseModel] | None = None) -> dict[str, Any]:
-    """OpenAPI extras for a signed route: the headers, and the JSON body it expects.
-
-    The body is read by the signing dependency rather than declared as a parameter
-    (FastAPI would otherwise parse it before the signature is checked), so it is
-    described here instead.
-    """
     header = {"in": "header", "required": True, "schema": {"type": "string"}}
     extra: dict[str, Any] = {
         "parameters": [

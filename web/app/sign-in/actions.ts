@@ -21,7 +21,6 @@ const form = z.object({
   next: z.string().max(2000).optional(),
 });
 
-/** Same time whatever the guess: both sides are hashed first, then compared in constant time. */
 function passwordMatches(expected: string, given: string): boolean {
   const a = createHash("sha256").update(expected, "utf8").digest();
   const b = createHash("sha256").update(given, "utf8").digest();
@@ -40,8 +39,6 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
   const expected = dashboardPassword();
   if (!expected || !sessionSecret()) return { name: rawName, errors: {}, notice: "not_configured" };
 
-  // Only wrong passwords count against the budget. Check, compare and record run with no
-  // await in between, so parallel guesses cannot slip past the check together.
   const gate = await signInGate();
   const limit = gate.check();
   if (!limit.ok)

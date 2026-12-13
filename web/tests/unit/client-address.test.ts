@@ -9,7 +9,6 @@ describe("clientAddress", () => {
   });
 
   it("with one trusted proxy, takes the entry that proxy appended (the last)", () => {
-    // The client sent "6.6.6.6" itself; the proxy appended the real socket address.
     expect(clientAddress("6.6.6.6, 203.0.113.9", 1)).toBe("203.0.113.9");
     expect(clientAddress("203.0.113.9", 1)).toBe("203.0.113.9");
   });

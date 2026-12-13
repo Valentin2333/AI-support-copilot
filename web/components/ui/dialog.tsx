@@ -5,12 +5,6 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react"
 import { cn } from "./cn";
 import { Tooltip } from "./tooltip";
 
-/**
- * Modal dialog on the native <dialog> element with showModal() (DESIGN 15.5): focus is
- * trapped by the browser, Esc closes, the top layer needs no z-index. Focus goes to
- * `initialFocus` (or the title) on open and back to the trigger on close. Clicking the
- * scrim closes only while nothing has been changed (`dirty`).
- */
 export function Dialog({
   open,
   onClose,
@@ -31,7 +25,6 @@ export function Dialog({
   size?: "sm" | "md";
   initialFocus?: RefObject<HTMLElement | null>;
   dirty?: boolean;
-  /** Ctrl/Cmd + Enter inside the dialog (DESIGN 22.4). */
   onSubmitShortcut?: () => void;
   testId?: string;
 }) {

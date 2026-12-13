@@ -1,20 +1,9 @@
-"""The weekly report's metrics: stored as jsonb in `weekly_reports` and served by the API.
-
-Rates are null when their denominator is zero, never a misleading 0%. Costs are null
-when no call in the group has a known price, never a guessed zero; `calls_without_cost`
-says how many priced-less calls a total leaves out. Nothing here holds ticket text,
-names or email addresses: only counts, rates, reason codes, model names and ticket ids.
-"""
-
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.analytics.weeks import WeekState
 
-# Bump when the shape of WeeklyMetrics changes. Stored reports of another version are
-# served with `outdated: true` and no metrics (their markdown still reads fine) until
-# they are regenerated: `python -m app.analytics.weekly_report --week <monday>`.
 REPORT_VERSION = 2
 
 
@@ -44,7 +33,9 @@ class DayCount(BaseModel):
 
 
 class VolumeMetrics(BaseModel):
-    """Tickets that arrived in the week (by `received_at`)."""
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Tickets that arrived in the week (by `received_at`)."},
+    )
 
     tickets: int
     previous_week_tickets: int
@@ -65,8 +56,15 @@ class TopIssues(BaseModel):
 
 
 class ApprovalMetrics(BaseModel):
-    """Same counts and rates as `/stats`. The time to a person's decision is reported as
-    median and p90 (`/stats`: p50 and p95)."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Same counts and rates as `/stats`. "
+                "The time to a person's decision is reported as\n"
+                "median and p90 (`/stats`: p50 and p95)."
+            )
+        },
+    )
 
     auto_approved: int
     approved: int
@@ -87,7 +85,9 @@ class ApprovalMetrics(BaseModel):
 
 
 class DeliveryMetrics(BaseModel):
-    """Reply delivery through the outbox (`reply_status`)."""
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Reply delivery through the outbox (`reply_status`)."},
+    )
 
     by_reply_status: dict[str, int]
     to_send: int = Field(description="Tickets with a reply to deliver (status other than none).")
@@ -96,7 +96,13 @@ class DeliveryMetrics(BaseModel):
 
 
 class ModelCost(BaseModel):
-    """Real calls only (unlike `/stats`, whose per-model list also has mock rows)."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real calls only (unlike `/stats`, whose per-model list also has mock rows)."
+            )
+        },
+    )
 
     model: str
     calls: int
@@ -108,7 +114,13 @@ class ModelCost(BaseModel):
 
 
 class LLMMetrics(BaseModel):
-    """Real (non-mock) attempts logged in the week (by `created_at`); retries count."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real (non-mock) attempts logged in the week (by `created_at`); retries count."
+            )
+        },
+    )
 
     calls: int
     errors: int
@@ -134,7 +146,13 @@ class LLMMetrics(BaseModel):
 
 
 class MockMetrics(BaseModel):
-    """Mock-mode calls: counted apart so they never skew cost, latency or rates."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Mock-mode calls: counted apart so they never skew cost, latency or rates."
+            )
+        },
+    )
 
     calls: int
     estimated_tokens: int

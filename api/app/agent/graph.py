@@ -1,16 +1,3 @@
-"""The support agent as a LangGraph state graph, and `TicketAgent`, the way to run it.
-
-    START -> classify -> (lookup_order) -> search_policies -> draft_reply -> compose_reply
-          -> policy_gate -> human_approval (interrupt) -> finalize -> END
-                         \\-> finalize (auto-approve: sends the composed reply) ---^
-
-`lookup_order` runs when the ticket states an order number or its category needs an
-order. `human_approval` runs whenever the policy gate returns at least one reason.
-
-Each ticket is one LangGraph thread (thread_id = ticket id). With a Postgres
-checkpointer the paused state survives restarts: `resume` can run in another process.
-"""
-
 import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass
@@ -40,24 +27,21 @@ OutcomeStatus = Literal["awaiting_approval", "auto_approved", "approved", "rejec
 
 
 class Node(Protocol):
-    # LangGraph matches nodes by this exact signature, parameter name included.
     def __call__(self, state: AgentState) -> Awaitable[AgentState]: ...
 
 
 class AgentNodeError(RuntimeError):
-    """A node failed. `safe_message` can be stored and shown; details are in the log."""
-
     def __init__(
         self, node: str, safe_message: str, failure_reason: FailureReason | None = None
     ) -> None:
         super().__init__(f"{node}: {safe_message}")
         self.node = node
         self.safe_message = f"{node} failed: {safe_message}"
-        self.failure_reason = failure_reason  # machine-readable; stored with the ticket
+        self.failure_reason = failure_reason
 
 
 class NotAwaitingApproval(RuntimeError):
-    """`resume` was called for a ticket whose graph is not paused for approval."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -93,16 +77,13 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
 
 
 def guarded(name: str, node: Node) -> Node:
-    """Turn any failure inside a node into an AgentNodeError with a safe message."""
 
     async def run(state: AgentState) -> AgentState:
         try:
             return await node(state)
         except GraphBubbleUp:
-            raise  # interrupt() works by raising this; it is control flow, not a failure
+            raise
         except Exception as error:
-            # Only the ticket id and error class: messages and tracebacks can carry
-            # ticket text (e.g. Pydantic validation errors echo their input).
             logger.warning(
                 "Agent node %s failed for ticket %s: %s",
                 name,
@@ -115,16 +96,14 @@ def guarded(name: str, node: Node) -> Node:
 
 
 def failure_reason(error: Exception) -> FailureReason | None:
-    """The machine-readable reason, decided by the exception's type, never its text."""
     if isinstance(error, DailyBudgetReached):
         return "llm_budget"
     return None
 
 
 def safe_error_message(error: Exception) -> str:
-    """A short message without provider or database details (those can leak data)."""
     if isinstance(error, LLMError | DailyBudgetError):
-        return str(error)  # their messages are written to be safe
+        return str(error)
     if isinstance(error, EmbeddingError):
         return "the embedding service failed"
     if isinstance(error, psycopg.Error):
@@ -133,17 +112,12 @@ def safe_error_message(error: Exception) -> str:
 
 
 class TicketAgent:
-    """Start the agent on a ticket, and resume it with a staff decision."""
-
     def __init__(self, deps: AgentDeps, checkpointer: BaseCheckpointSaver[str] | None = None):
-        # Without a checkpointer (evals, unit tests) paused runs live in memory only.
         self.checkpointer = checkpointer or InMemorySaver()
         self.graph = build_agent_graph(deps, self.checkpointer)
 
     async def start(self, ticket: TicketInput) -> AgentOutcome:
-        """Run from the start until the graph finishes or pauses for approval."""
         thread_id = ticket["ticket_id"]
-        # A retry of a failed ticket starts clean instead of continuing the failed run.
         await self.checkpointer.adelete_thread(thread_id)
         config = thread_config(thread_id)
         await self.graph.ainvoke(initial_state(ticket), config)
@@ -156,8 +130,6 @@ class TicketAgent:
         decided_by: str,
         decided_at: datetime | None = None,
     ) -> AgentOutcome:
-        """Continue a paused run with a person's decision and finish it. `decided_by` is
-        who decided (the operator's name the dashboard sends)."""
         config = thread_config(ticket_id)
         snapshot = await self.graph.aget_state(config)
         if "human_approval" not in snapshot.next:
@@ -169,9 +141,6 @@ class TicketAgent:
         return await self.outcome(ticket_id)
 
     async def finish(self, ticket_id: str) -> AgentOutcome:
-        """The outcome of a run, first completing it if a staff decision was recorded but
-        the run stopped before `finalize` (a crash between the two checkpoints). The
-        recorded decision is applied; nothing new is decided here."""
         config = thread_config(ticket_id)
         snapshot = await self.graph.aget_state(config)
         state = cast(AgentState, snapshot.values)
@@ -182,7 +151,7 @@ class TicketAgent:
 
     async def outcome(self, ticket_id: str) -> AgentOutcome:
         snapshot = await self.graph.aget_state(thread_config(ticket_id))
-        state = cast(AgentState, snapshot.values)  # the graph's own state schema
+        state = cast(AgentState, snapshot.values)
         if "human_approval" in snapshot.next:
             return AgentOutcome(status="awaiting_approval", state=state)
         final_status = state.get("final_status")

@@ -6,16 +6,9 @@ export type Column<Row> = {
   header: ReactNode;
   align?: "left" | "right";
   cell: (row: Row) => ReactNode;
-  /** A header that is a control (sortable columns): rendered as is, with aria-sort. */
   sort?: "ascending" | "descending" | "none";
 };
 
-/**
- * Data table (DESIGN 15.1): caption, column headers, 36 px rows with hairline dividers,
- * numbers right-aligned. It scrolls inside its own focusable region with the first column
- * sticky, so it never widens the page. The scroll region is a named group, not a landmark,
- * so it never repeats the name of the panel around it.
- */
 export function DataTable<Row>({
   caption,
   captionHidden = true,

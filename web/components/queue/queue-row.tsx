@@ -16,10 +16,6 @@ import {
 } from "@/lib/labels";
 import type { TicketSummary } from "@/lib/schemas";
 
-/**
- * One queue row (DESIGN 14.8): a link, the whole row is the target. Its accessible name is
- * the visible text in order, risk tags included.
- */
 export function QueueRow({
   ticket,
   href,
@@ -51,7 +47,6 @@ export function QueueRow({
         data-ticket-id={ticket.id}
         aria-current={selected ? "page" : undefined}
         onClick={(event: MouseEvent) => {
-          // detail === 0: activated from the keyboard (Enter).
           setFocusIntent(event.detail === 0 ? "heading" : "keep");
         }}
         onKeyDown={(event: KeyboardEvent) => {
@@ -59,8 +54,6 @@ export function QueueRow({
         }}
         className={cn(
           "color-motion relative block border-l-2 px-4 py-3 focus-visible:-outline-offset-2",
-          // The divider starts where the text starts (DESIGN 14.8, v2): a border on a pseudo-element,
-          // so it survives forced-colors mode.
           "after:absolute after:right-0 after:bottom-0 after:left-4 after:border-line after:border-b",
           selected
             ? "border-l-indicator bg-surface-selected"
@@ -88,11 +81,6 @@ export function QueueRow({
         >
           {ticket.subject || "(no subject)"}
         </span>
-        {/* Line 3 stays one line (DESIGN 14.8, D-46): badges, order number and confidence never
-            shrink; the category takes what is left, truncates first and hides rather than
-            showing a few letters. Badges wrap, whole, when they do not fit with the order
-            number and confidence, which then stay on the first badge line (D-47): every item
-            is one badge high and the line aligns to the top. */}
         <span data-testid="row-meta" className="mt-2 flex items-start gap-2">
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
             {showStatus ? (

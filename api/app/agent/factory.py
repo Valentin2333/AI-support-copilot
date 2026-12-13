@@ -1,6 +1,3 @@
-"""Build the production `TicketAgent`: real policy search, the configured chat model and
-the Postgres checkpointer on the app's pool."""
-
 from psycopg_pool import AsyncConnectionPool
 
 from app.agent.checkpointer import postgres_checkpointer

@@ -3,10 +3,6 @@ import { PageTitle } from "@/components/shell/page-title";
 import { ButtonLink } from "./button";
 import { cn } from "./cn";
 
-/**
- * A single scrolling page on canvas (DESIGN 12.4): content up to --container-page, gutters
- * of 16 / 24 / 32 px, 32 px between major sections.
- */
 export function PageShell({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div
@@ -20,7 +16,6 @@ export function PageShell({ children, className }: { children: ReactNode; classN
   );
 }
 
-/** h1 (text-page), one line of context, and page-level controls that wrap below 768 px. */
 export function PageHeader({
   title,
   context,
@@ -31,9 +26,7 @@ export function PageHeader({
   title: ReactNode;
   context?: ReactNode;
   actions?: ReactNode;
-  /** Above the title, e.g. a back link. */
   before?: ReactNode;
-  /** Under the context line, e.g. a state badge with its explanation. */
   after?: ReactNode;
 }) {
   return (
@@ -53,7 +46,6 @@ export function PageHeader({
   );
 }
 
-/** Empty state (DESIGN 20.2): what is empty, why, and at most one action. No illustrations. */
 export function EmptyState({
   children,
   action,

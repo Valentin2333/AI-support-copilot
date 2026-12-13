@@ -1,10 +1,6 @@
 import { TicketColumn, ticketPageClasses } from "@/components/ticket/ticket-column";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 
-/**
- * Ticket skeleton shaped like the header, slip and email (DESIGN 20.1), with the same header
- * and panel split as the ticket below 1024 px (D-69).
- */
 export default function TicketLoading() {
   return (
     <SkeletonRegion label="Loading the ticket" className={ticketPageClasses}>

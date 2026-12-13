@@ -1,5 +1,3 @@
-"""Render the weekly metrics as markdown, for people (the dashboard and the CLI's --out)."""
-
 from datetime import datetime, timedelta
 
 from app.analytics.models import CountShare, LLMMetrics, WeeklyMetrics
@@ -159,9 +157,6 @@ def failures_section(m: WeeklyMetrics) -> str:
     if f.ticket_ids:
         lines.append(f"- Ticket ids: {', '.join(f'`{ticket_id}`' for ticket_id in f.ticket_ids)}")
     return "\n".join(lines)
-
-
-# --- Formatting ---------------------------------------------------------------------
 
 
 def share_table(key_title: str, count_title: str, rows: list[CountShare]) -> list[str]:

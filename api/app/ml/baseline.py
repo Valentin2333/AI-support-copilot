@@ -1,22 +1,3 @@
-"""A cheap baseline ticket classifier: TF-IDF features and logistic regression.
-
-It exists to be compared with the LLM classifier (`python -m evals.compare_classifiers`,
-docs/evals/classifier-comparison.md), and could later serve as an offline sanity check
-or fallback signal. It must never decide approval: the policy gate (app/agent/gate.py)
-stays deterministic whatever any classifier says.
-
-- Features: word unigrams and bigrams plus character 3-5-grams within word boundaries
-  (robust to typos and inflections), both TF-IDF with sublinear term frequency.
-- Model: multinomial logistic regression with balanced class weights, fixed
-  `random_state`. The settings were chosen before looking at any eval result and are
-  not tuned on the eval sets.
-- Trained on demand from a JSONL file (`evals/dataset/train.jsonl`), in well under a
-  second. Nothing is pickled or committed.
-
-scikit-learn is a development dependency: the API never imports this module, and the
-runtime image does not contain scikit-learn (docs/adr/0006-analytics-and-baseline.md).
-"""
-
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,9 +15,10 @@ RANDOM_STATE = 7
 
 
 class TrainingExample(BaseModel):
-    """One labelled customer email of the training set."""
-
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"description": "One labelled customer email of the training set."},
+    )
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     subject: str
@@ -51,7 +33,7 @@ class TrainingSetError(ValueError):
 @dataclass(frozen=True)
 class Prediction:
     category: Category
-    confidence: float  # the model's probability of that category
+    confidence: float
 
 
 def load_examples(path: Path) -> list[TrainingExample]:
@@ -67,7 +49,6 @@ def load_examples(path: Path) -> list[TrainingExample]:
 
 
 def classifier_text(subject: str, body: str) -> str:
-    """What the model reads: the same subject and body the LLM classifier gets."""
     return f"{subject}\n{body}"
 
 
@@ -136,8 +117,6 @@ class BaselineClassifier:
 def cross_validated_accuracy(
     examples: list[TrainingExample], folds: int = 5, random_state: int = RANDOM_STATE
 ) -> list[float]:
-    """Accuracy of each fold of a stratified k-fold split of the training set: how well
-    the model fits emails like the ones it was trained on (not the eval sets)."""
     splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=random_state)
     scores: Any = cross_val_score(
         build_pipeline(random_state),

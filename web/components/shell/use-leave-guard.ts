@@ -3,10 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-/**
- * Warns before unsaved text is lost (DESIGN 15.3): `beforeunload` for closing the tab, and
- * for in-app links a call to `onBlocked(proceed)` so the page can show its confirm dialog.
- */
 export function useLeaveGuard(dirty: boolean, onBlocked: (proceed: () => void) => void) {
   const router = useRouter();
   const blocked = useRef(onBlocked);

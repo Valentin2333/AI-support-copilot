@@ -4,7 +4,6 @@ import { ButtonLink } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Page not found" };
 
-/** DESIGN 21.8. Outside the signed-in shell, so it stands on its own. */
 export default function NotFound() {
   return (
     <main id="main" className="mx-auto max-w-reading space-y-3 px-4 py-16">

@@ -1,6 +1,3 @@
-"""Unit tests for policy search input validation. No database needed: bad input is
-rejected before the search runs."""
-
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +11,6 @@ from app.rag.search import MAX_K, MAX_QUERY_CHARS, PolicyHit, search_policies
 from app.rag.vectors import is_zero_vector, to_pgvector
 from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
-# A port nothing listens on, so connections are refused immediately.
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
 
@@ -41,8 +37,6 @@ def client() -> TestClient:
     ],
 )
 def test_invalid_search_requests_are_rejected(client: TestClient, params: dict[str, str]) -> None:
-    # No `with client:` on purpose: the app's lifespan (and its pool) is not started,
-    # which proves validation rejects these requests before any database work.
     response = client.get("/policies/search", params=params)
 
     assert response.status_code == 422
@@ -79,7 +73,7 @@ def test_search_failures_become_503_with_a_reason(
         raise error
 
     monkeypatch.setattr(routes, "search_policies", failing_search)
-    client.app.state.pool = None  # type: ignore[attr-defined]  # lifespan not started
+    client.app.state.pool = None  # type: ignore[attr-defined]
     response = client.get("/policies/search", params={"q": "refund"})
 
     assert response.status_code == 503
@@ -94,7 +88,7 @@ def test_search_failures_become_503_with_a_reason(
 async def test_search_function_validates_its_arguments(query: str, k: int) -> None:
     pool = AsyncConnectionPool(UNREACHABLE_DATABASE_URL, open=False)
 
-    with pytest.raises(ValueError):  # noqa: PT011 (each case has its own message)
+    with pytest.raises(ValueError):  # noqa: PT011
         await search_policies(pool, query, k, settings=Settings(llm_mock=True))
 
 

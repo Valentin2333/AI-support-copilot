@@ -2,10 +2,6 @@ import { CaretDown, WarningCircle } from "@phosphor-icons/react/ssr";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 
-/**
- * Form controls (DESIGN 15.3): label above, helper and error linked with aria-describedby,
- * 32 px on fine pointers, 44 px on coarse ones, 16 px text below 768 px (no iOS zoom).
- */
 export const controlClasses = cn(
   "color-motion block w-full min-w-0 rounded-md border border-line-control bg-field px-3 text-prose text-fg md:text-body",
   "placeholder:text-fg-tertiary hover:border-fg-tertiary",
@@ -61,7 +57,6 @@ type FieldShellProps = {
   className?: string;
 };
 
-/** Label, helper, control and error in the DESIGN 15.3 order, with ids wired up. */
 export function Field({
   id,
   label,
@@ -112,11 +107,6 @@ export function TextArea({ className, ...rest }: ComponentProps<"textarea">) {
   );
 }
 
-/**
- * Native select with the browser's arrow replaced by our caret. Chromium draws its own arrow
- * on top of the right padding, which clipped the longest value at 172 px (review R3-1); with
- * `appearance-none` the 32 px right padding holds only the 16 px caret.
- */
 export function Select({ className, children, ...rest }: ComponentProps<"select">) {
   return (
     <span className="relative block w-full min-w-0">

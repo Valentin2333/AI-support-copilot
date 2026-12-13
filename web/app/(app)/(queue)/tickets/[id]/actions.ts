@@ -10,15 +10,6 @@ import { getTicket } from "@/lib/server/data";
 import { limitDecision } from "@/lib/server/limits";
 import { getSession } from "@/lib/server/session";
 
-/**
- * Ticket changes: approve, edit, reject, retry a reply, reprocess a failed ticket. Each one
- * checks the session again, rate-limits, validates its input with zod, and sends the
- * operator's name as X-Copilot-Actor. Money safeguard, enforced here as well as in the UI:
- * a money-related approval must come from the money dialog, and a draft that promises money
- * must have the "I have checked the promise" box ticked. The API also refuses to send any
- * reply without a person's decision.
- */
-
 const decisionInput = z
   .object({
     ticketId: z.uuid(),

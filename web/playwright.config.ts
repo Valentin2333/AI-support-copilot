@@ -1,11 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/**
- * Functional tests against a running stack: the API (LLM_MOCK=true, seeded with
- * `seed_demo --extra 60`) and this dashboard. Both are started outside Playwright, with
- * the same throwaway secrets in the environment; see web/README.md "End-to-end tests".
- * Tests change tickets, so they run one at a time.
- */
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,

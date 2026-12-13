@@ -1,44 +1,18 @@
-"""Split markdown policy documents into retrieval chunks. Pure functions, no I/O.
-
-How a document becomes chunks:
-
-1. The H1 is the document title. Every later heading starts a new section, and the
-   section remembers its heading path, e.g. "Refund policy > How you get your money back".
-2. A section's body is split into blocks: paragraphs, lists and tables (runs of
-   non-blank lines).
-3. Blocks are packed into chunks of at most `max_chars` characters. Chunks never cross
-   a section boundary. A block that is too long on its own is split between sentences.
-4. When a section needs more than one chunk, the next chunk starts with the last
-   sentence of the previous one (if it is short), so a rule that spans the cut is
-   still readable in either chunk.
-5. Each chunk's ID is the document slug plus a slug of its section's own heading,
-   e.g. 'refund-policy#how-you-get-your-money-back'. IDs do not depend on position,
-   so adding or moving a section does not change the IDs of the others.
-
-See docs/adr/0002-rag-design.md for the size and ID choices.
-"""
-
 import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
 
-# About 150-200 tokens of English: one or two policy rules per chunk.
 DEFAULT_MAX_CHARS = 800
-# The carried-over sentence is dropped when it is longer than this.
 DEFAULT_OVERLAP_CHARS = 200
 
 HEADING_PATH_SEPARATOR = " > "
-# Anchor for text before the first subheading (the document's introduction).
 INTRO_ANCHOR = "overview"
-# Long headings are cut to keep IDs readable in replies and logs.
 MAX_ANCHOR_CHARS = 60
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _NON_SLUG_CHARS_RE = re.compile(r"[^a-z0-9]+")
-# A sentence ends with . ! or ? after a non-digit (so "1." in a list does not count),
-# followed by whitespace and something that can start a sentence.
 _SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[^\s\d][.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 
@@ -65,7 +39,6 @@ class Chunk:
 
     @property
     def text_for_embedding(self) -> str:
-        """The heading path is embedded with the content, so a chunk keeps its context."""
         return f"{self.heading_path}\n\n{self.content}"
 
     @property
@@ -78,26 +51,22 @@ def sha256_hex(text: str) -> str:
 
 
 def slugify(text: str) -> str:
-    """'Delayed or late packages' -> 'delayed-or-late-packages'. Accents are dropped."""
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     slug = _NON_SLUG_CHARS_RE.sub("-", ascii_text.lower()).strip("-")
     return slug[:MAX_ANCHOR_CHARS].rstrip("-")
 
 
 def section_anchor(section: Section) -> str:
-    """Slug of the section's own (deepest) heading, or 'overview' for the intro."""
     if len(section.heading_path) == 1:
         return INTRO_ANCHOR
     return slugify(section.heading_path[-1]) or "section"
 
 
 def make_chunk_id(doc_slug: str, anchor: str) -> str:
-    """Stable, human-readable citation key, e.g. 'refund-policy#how-you-get-your-money-back'."""
     return f"{doc_slug}#{anchor}"
 
 
 def unique_anchor(base: str, taken: set[str]) -> str:
-    """`base` if it is free, else the first free `base-2`, `base-3`, ..."""
     if base not in taken:
         return base
     suffix = 2
@@ -107,9 +76,8 @@ def unique_anchor(base: str, taken: set[str]) -> str:
 
 
 def parse_markdown(text: str) -> ParsedDocument:
-    """Split a markdown document into its title and sections of blocks."""
     title: str | None = None
-    headings: list[tuple[int, str]] = []  # the open headings below the title, outermost first
+    headings: list[tuple[int, str]] = []
     sections: list[Section] = []
     blocks: list[str] = []
     block_lines: list[str] = []
@@ -157,11 +125,6 @@ def split_sentences(text: str) -> list[str]:
 
 
 def split_long_block(block: str, max_chars: int) -> list[str]:
-    """Split a block longer than `max_chars` into pieces that fit.
-
-    Multi-line blocks (lists, tables) are split between lines, paragraphs between
-    sentences. Only a single sentence longer than `max_chars` is cut between words.
-    """
     if len(block) <= max_chars:
         return [block]
     lines = block.split("\n")
@@ -203,7 +166,6 @@ def _split_between_words(text: str, max_chars: int) -> list[str]:
 
 
 def overlap_sentence(piece: str, overlap_chars: int) -> str | None:
-    """The last sentence of a chunk piece, if it is short enough to repeat."""
     last_line = piece.split("\n")[-1]
     sentences = split_sentences(last_line)
     if not sentences or len(sentences[-1]) > overlap_chars:
@@ -212,12 +174,6 @@ def overlap_sentence(piece: str, overlap_chars: int) -> str | None:
 
 
 def pack_blocks(blocks: tuple[str, ...], max_chars: int, overlap_chars: int) -> list[str]:
-    """Pack one section's blocks into chunk texts of at most `max_chars` characters.
-
-    Blocks are separated by a blank line. If the overlap sentence and the next piece do
-    not fit together, the overlap is dropped, so a chunk only exceeds `max_chars` when
-    a single word is longer than that.
-    """
     pieces = [piece for block in blocks for piece in split_long_block(block, max_chars)]
     chunks: list[str] = []
     current: list[str] = []
@@ -240,12 +196,6 @@ def chunk_document(
     max_chars: int = DEFAULT_MAX_CHARS,
     overlap_chars: int = DEFAULT_OVERLAP_CHARS,
 ) -> list[Chunk]:
-    """Turn one markdown document into chunks with stable, heading-based IDs.
-
-    A section that fits in one chunk gets its heading's slug as the anchor. A section
-    split into several chunks, or a heading that repeats within the document, gets
-    `-2`, `-3`, ... on the later chunks. `position` only records reading order.
-    """
     if not _SLUG_RE.match(doc_slug):
         raise ValueError(f"invalid document slug {doc_slug!r}: use lowercase words and hyphens")
     document = parse_markdown(markdown)

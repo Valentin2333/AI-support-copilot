@@ -10,7 +10,6 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: waiting ? `Inbox (${waiting} need approval)` : "Inbox" };
 }
 
-/** The detail placeholder beside the queue at >= 1280 px (DESIGN 12.2). */
 export default async function InboxPage() {
   await requireSession();
   return (

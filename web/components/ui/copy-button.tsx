@@ -5,7 +5,6 @@ import { useState } from "react";
 import { useAnnounce } from "@/components/shell/status-region";
 import { Tooltip } from "./tooltip";
 
-/** Icon-only copy button with a matching tooltip; the result is announced. */
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const announce = useAnnounce();

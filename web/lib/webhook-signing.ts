@@ -1,12 +1,3 @@
-/**
- * Signs requests to the API's signed webhooks, byte for byte like api/app/intake/signing.py.
- * The dashboard only calls `POST /webhooks/test-form`, signed with TEST_FORM_SECRET:
- *
- *   X-Copilot-Timestamp: <unix seconds>
- *   X-Copilot-Signature: v1=<hex HMAC-SHA256(secret, "v1:{ts}:{METHOD}:{path}:" + raw body)>
- *
- * The caller must send exactly the `body` string it signed.
- */
 import { hmacKey, toHex, utf8 } from "./encoding";
 
 export const TIMESTAMP_HEADER = "X-Copilot-Timestamp";

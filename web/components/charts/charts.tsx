@@ -4,18 +4,11 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/components/ui/cn";
 import { SegmentedButtons } from "@/components/ui/segmented";
 
-/**
- * Hand-built charts (DESIGN 19; no chart library, D-10): vertical bars, a line with gaps for
- * missing days, and horizontal bars with direct labels. No animation. Every chart sits in a
- * ChartPanel whose table view carries the same data for keyboard and screen reader users.
- */
-
 export type Point = { key: string; axisLabel: string; fullLabel: string; value: number | null };
 
 const HEIGHT = 200;
 const PAD = { top: 8, right: 8, bottom: 24, left: 44 };
 
-/** 0 and 3 to 5 "nice" gridline values covering `max`. */
 export function niceTicks(max: number, fixedMax?: number): number[] {
   if (fixedMax !== undefined)
     return [0, fixedMax * 0.25, fixedMax * 0.5, fixedMax * 0.75, fixedMax];
@@ -131,7 +124,6 @@ function labelStep(count: number, width: number) {
   return Math.max(1, Math.ceil(count / fits));
 }
 
-/** Vertical bars, e.g. tickets per day. */
 export function BarChart({
   points,
   format,
@@ -203,7 +195,6 @@ export function BarChart({
   );
 }
 
-/** A rate per day (0 to 100%), points joined by a line; missing days are gaps, never zero. */
 export function LineChart({
   points,
   format,
@@ -295,11 +286,6 @@ export function LineChart({
   );
 }
 
-/**
- * Horizontal bars, sorted descending, labelled directly (the label carries the meaning).
- * Every row is a subgrid of one list grid, so all bars start at the same x whatever the
- * width of each row's number (DESIGN 19.2).
- */
 export function HorizontalBars({
   rows,
   format,
@@ -331,10 +317,6 @@ export function HorizontalBars({
   );
 }
 
-/**
- * Panel for one chart (DESIGN 19.2): title, a one-line summary (also the chart's accessible
- * description) and a Chart / Table switch.
- */
 export function ChartPanel({
   title,
   summary,

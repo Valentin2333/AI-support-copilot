@@ -1,12 +1,7 @@
-/**
- * The test form's fields, checked with the API's rules (api/app/intake/models.py) so most
- * mistakes are caught before a request: the API stays the authority. Safe for client code.
- */
 import { z } from "zod";
 
 export const LIMITS = { email: 254, name: 200, subject: 500, text: 20_000 } as const;
 
-// api/app/tickets/models.py EMAIL_SHAPE, and the characters FormEmail refuses in an address.
 const EMAIL_SHAPE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters being refused
 const RECIPIENT_TRICKS = /[,;<>()[\]"\\\u0000-\u001f\u007f‪-‮⁦-⁩]/;
@@ -69,7 +64,6 @@ export function isFormField(value: string): value is TestEmailField {
   return (FIELD_ORDER as string[]).includes(value);
 }
 
-/** What the server action returns. The signed request never reaches the browser. */
 export type TestEmailResult =
   | { ok: true; ticketId: string; created: boolean }
   | {
@@ -78,10 +72,6 @@ export type TestEmailResult =
       notice: { tone: "danger" | "attention"; title: string; body: string } | null;
     };
 
-/**
- * Examples from the seeded demo tickets (api/app/tickets/seed_demo.py), so the order lookup
- * finds their orders. They fill the form; they never submit it.
- */
 export const EXAMPLES: Array<{ id: string; label: string; values: TestEmailValues }> = [
   {
     id: "order-status",
@@ -125,7 +115,6 @@ export const EXAMPLES: Array<{ id: string; label: string; values: TestEmailValue
   },
 ];
 
-/** "about 3 minutes" from a Retry-After in seconds, rounded up (DESIGN 20.3). */
 export function retryAfterMinutes(seconds: number | null | undefined): number {
   if (!seconds || seconds <= 0) return 60;
   return Math.max(1, Math.ceil(seconds / 60));

@@ -1,9 +1,3 @@
-"""Ticket endpoint validation and helpers that need no database.
-
-Requests here are rejected before any database work, so the app runs without its
-lifespan (no pool, no agent).
-"""
-
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -36,7 +30,7 @@ def client() -> TestClient:
         dashboard_api_token=TEST_DASHBOARD_SECRET,
     )
     app = create_app(settings)
-    app.state.pool = None  # lifespan not started: any database access would fail loudly
+    app.state.pool = None
     return dashboard_client(app)
 
 
@@ -110,11 +104,11 @@ def test_cursor_round_trip_and_garbage() -> None:
     assert decode_cursor(encode_cursor(at, ticket_id)) == (at, ticket_id)
     oldest = encode_cursor(at, ticket_id, "oldest")
     assert decode_cursor(oldest, "oldest") == (at, ticket_id)
-    with pytest.raises(InvalidCursor):  # a cursor only works with the order it came from
+    with pytest.raises(InvalidCursor):
         decode_cursor(oldest, "newest")
     with pytest.raises(InvalidCursor):
         decode_cursor(encode_cursor(at, ticket_id), "oldest")
-    for garbage in ["", "!!!", "W10", "WyJ4IiwgInkiXQ"]:  # "", junk, [], ["x", "y"]
+    for garbage in ["", "!!!", "W10", "WyJ4IiwgInkiXQ"]:
         with pytest.raises(InvalidCursor):
             decode_cursor(garbage)
 
@@ -137,7 +131,7 @@ def test_new_ticket_validation() -> None:
         {"source": "email"},
         {"body": "   "},
         {"message_id": ""},
-        {"received_at": "2026-12-11T09:00:00"},  # no timezone
+        {"received_at": "2026-12-11T09:00:00"},
     ]:
         with pytest.raises(ValidationError):
             NewTicket.model_validate({**valid, **change})

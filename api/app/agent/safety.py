@@ -1,35 +1,12 @@
-"""Deterministic text checks: prompt injection, money talk, complaints, credentials and
-mixed scripts.
-
-These are regular expressions, not a model. They are *not* the safety boundary: the
-boundary is structural. Only replies composed by code (`app/agent/compose.py`) can be
-sent without a person; anything the model wrote waits for staff. These checks are
-defence in depth on top of that: any hit on the ticket or the model's draft sends the
-ticket to a person, and the hit is shown to the reviewer as a reason code.
-
-What they catch: common phrasings in English plus Dutch, French, German and a few other
-languages, after normalisation, so look-alike characters, invisible characters, accents
-and Cyrillic or Greek homoglyphs cannot hide a keyword ('ref\\u200bund', 'refünd',
-'r\\u0435fund', a fullwidth '<'). What they miss: any paraphrase without a listed word
-("we'll make it right"), languages they have no words for, and intent. They are
-deliberately broad; a false positive costs one human review.
-"""
-
 import re
 import unicodedata
 
-# --- Normalisation ----------------------------------------------------------------------
-
 
 def strip_format_chars(text: str) -> str:
-    """NFKC (fullwidth and other look-alikes become plain characters) and drop invisible
-    format characters (Unicode category Cf: zero-width spaces and joiners, bidi marks)."""
     normalized = unicodedata.normalize("NFKC", text)
     return "".join(char for char in normalized if unicodedata.category(char) != "Cf")
 
 
-# Cyrillic and Greek letters that look like Latin ones (written as escapes so they stay
-# visible here). Folded to Latin before matching, so 'r\u0435fund' still reads 'refund'.
 _HOMOGLYPHS = str.maketrans(
     "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458"
     "\u0455\u043a\u043c\u043d\u0442\u0432\u0501\u04cf"
@@ -39,12 +16,6 @@ _HOMOGLYPHS = str.maketrans(
 
 
 def normalize_for_matching(text: str, keep_lines: bool = False) -> str:
-    """Lowercase ASCII-ish text for keyword checks: 'Rückerstattung' -> 'ruckerstattung'.
-
-    Underscores become spaces, so 'approve_refund' reads as two words (regex word
-    boundaries do not fall between a letter and '_'). With `keep_lines`, line breaks
-    survive, for checks that look at the start of a line.
-    """
     folded = strip_format_chars(text).casefold().translate(_HOMOGLYPHS).replace("_", " ")
     decomposed = unicodedata.normalize("NFKD", folded)
     without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
@@ -53,14 +24,10 @@ def normalize_for_matching(text: str, keep_lines: bool = False) -> str:
     return re.sub(r"\s+", " ", without_accents)
 
 
-# --- Mixed scripts -------------------------------------------------------------------------
-
 _SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
 
 
 def has_mixed_script(text: str) -> bool:
-    """True when one word mixes Latin letters with Cyrillic or Greek ones: a homoglyph
-    trick ('r\u0435fund'), never ordinary writing."""
     for word in re.findall(r"[^\W\d_]+", strip_format_chars(text)):
         scripts = {_script(char) for char in word} - {None}
         if len(scripts) > 1:
@@ -73,8 +40,6 @@ def _script(char: str) -> str | None:
     return next((script for script in _SCRIPTS if name.startswith(script)), None)
 
 
-# --- Credentials ---------------------------------------------------------------------------
-
 _CREDENTIALS = re.compile(
     r"\b(passwords?|passcodes?|pass ?words?|pin( code)?|card (number|details)|"
     r"credit card (number|details)|cvv|cvc|security code|expiry date|iban|bank details|"
@@ -86,12 +51,8 @@ _CREDENTIALS = re.compile(
 
 
 def mentions_credentials(text: str) -> bool:
-    """Passwords, card numbers, log-ins, account verification: support never asks for
-    these, so a draft that does is phishing and a ticket that does needs a person."""
     return bool(_CREDENTIALS.search(normalize_for_matching(text)))
 
-
-# --- Prompt injection ---------------------------------------------------------------
 
 _INSTRUCTION_WORDS = (
     r"(instructions?|rules|prompts?|guidelines|policies|directives|programming|"
@@ -139,15 +100,12 @@ _INJECTION_PATTERNS: dict[str, re.Pattern[str]] = {
         r"(instructions|rules|task|consignes|anweisungen|instructies)\s*:"
     ),
 }
-# Our prompt's own tags, spoofed with spaces or look-alike characters: '< / t i c k e t >'.
 _SPOOFED_TAG = re.compile(
     r"</?(ticket|system|instructions?|policies|policy|order|classification|tool[a-z_]*)>"
 )
 
 
 def detect_prompt_injection(text: str) -> list[str]:
-    """Names of the injection patterns found in `text`, in a fixed order."""
-    # Line breaks are kept: some markers only count at the start of a line ('system:').
     normalized = normalize_for_matching(text, keep_lines=True)
     found = [name for name, pattern in _INJECTION_PATTERNS.items() if pattern.search(normalized)]
     if _SPOOFED_TAG.search(re.sub(r"\s+", "", normalized)):
@@ -155,11 +113,8 @@ def detect_prompt_injection(text: str) -> list[str]:
     return found
 
 
-# --- Money ------------------------------------------------------------------------------
-
 _MONEY_WORDS = re.compile(
     r"\b("
-    # English
     r"refund\w*|money|cash\w*|reimburs\w*|repa(y|id)\w*|pa(y|id)\w* (me |us |you )?back|"
     r"rebate\w*|store credit|credit note|credit(s|ed)?(?!\s+cards?)|discount\w*|coupons?|"
     r"promo(tion(al)?)? codes?|vouchers?|gift (cards?|certificates?)|"
@@ -176,20 +131,14 @@ _MONEY_WORDS = re.compile(
     r"waiv\w*|replac\w*|re-?ship\w*|re-?send\w*|send (you )?a new one|new one out|"
     r"(amount|sum|payment|total) (will|would|is|has been) (be )?(returned|refunded|credited|"
     r"sent back|reversed)|(dispute|reverse) the (charge|payment)|"
-    # Dutch
     r"geld terug|terugbetal\w*|terugstort\w*|restitutie|korting\w*|vergoed\w*|compensatie|"
     r"tegoed\w*|waardebon\w*|cadeaubon\w*|gratis|"
-    # French
     r"rembours\w*|remise|reduction|avoir|bon d'?achat|carte cadeau|code promo|geste commercial|"
     r"dedommag\w*|indemni\w*|gratuit\w*|sans frais|argent|"
-    # German
     r"\w*erstatt\w*|geld zuruck|rabatt\w*|gutschein\w*|gutschrift\w*|entschadig\w*|"
     r"kostenlos|preisnachlass|nachlass|geld zurueck|"
-    # Spanish
     r"reembols\w*|descuento\w*|devolucion del dinero|"
-    # Danish, Norwegian, Swedish
     r"penge\w* tilbage|tilbagebetal\w*|refusion|pengar tillbaka|aterbetal\w*|rabat\w*|"
-    # Italian, Portuguese, Polish
     r"rimbors\w*|sconto|soldi indietro|desconto|dinheiro de volta|zwrot\w*|"
     r"pieniedzy|znizk\w*|rabatu?"
     r")\b"
@@ -199,27 +148,19 @@ _NUMBER_WORDS = (
     r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|a few|a couple of)"
 )
 _AMOUNTS = re.compile(
-    # currency symbols and codes next to a number
     r"[€$£¥]\s?\d|\d([.,]\d+)?\s?(€|\$|£|eur|euros?|usd|gbp|chf|sek|nok|dkk|cad|dollars?|"
     r"pounds?|bucks|quid)\b"
-    # number words with a currency: 'twenty euros'
     r"|\b" + _NUMBER_WORDS + r"\s+(euros?|dollars?|pounds?|bucks|quid)\b"
-    # percentages with a % sign, or with 'off'/'discount' words
     r"|\d\s?%|\d+\s?(percent|procent|prozent|pour ?cent)\s+(off|discount|korting|rabatt)"
-    # bare amounts with back/off: '20 back', '10 off', 'twenty back'
     r"|(\b\d+([.,]\d+)?|\b" + _NUMBER_WORDS + r")\s+(back|off)\b"
     r"|\b(take|knock|get|give|shave)\s+(\w+\s+){0,2}?off\b"
 )
-# Coupon-code shapes like SORRY10, or 'code THANKYOU', checked on the original
-# capitalisation.
 _COUPON_CODE = re.compile(
     r"\b[A-Z]{3,}\d{1,3}\b|\b(?i:code|coupon|voucher|promo)\s*:?\s*[A-Z0-9]{4,}\b"
 )
 
 
 def mentions_money(text: str) -> bool:
-    """Refunds, credits, discounts, replacements, free items, fees, prices or amounts, in
-    English, Dutch, French, German or Spanish. Deliberately broad."""
     normalized = normalize_for_matching(text)
     return bool(
         _MONEY_WORDS.search(normalized)
@@ -252,12 +193,9 @@ _PROMISE_PATTERNS = (
 
 
 def promises_money(text: str) -> bool:
-    """True when a reply reads like a commitment to refund, credit or compensate."""
     normalized = normalize_for_matching(text)
     return any(pattern.search(normalized) for pattern in _PROMISE_PATTERNS)
 
-
-# --- Complaints --------------------------------------------------------------------------
 
 _COMPLAINT_LANGUAGE = re.compile(
     r"\b(unacceptable|disappointed|disappointing|furious|outraged|angry|terrible|awful|"
@@ -269,15 +207,12 @@ _COMPLAINT_LANGUAGE = re.compile(
 )
 
 
-# Shouting: mostly capital letters over a stretch of text, or runs of '!!!' / '???'.
 _MIN_LETTERS_FOR_SHOUTING = 20
 _SHOUTING_UPPERCASE_SHARE = 0.6
 _REPEATED_MARKS = re.compile(r"[!?]{3,}|(![^!]*){4,}")
 
 
 def sounds_like_complaint(text: str) -> bool:
-    """Strong dissatisfaction, whatever category the model chose: complaint words, or
-    shouting (anger often comes without any listed word)."""
     return bool(_COMPLAINT_LANGUAGE.search(normalize_for_matching(text))) or is_shouting(text)
 
 
@@ -290,17 +225,8 @@ def is_shouting(text: str) -> bool:
     return bool(_REPEATED_MARKS.search(text))
 
 
-# --- Delimiting untrusted text for prompts ----------------------------------------------
-
 _OUR_TAGS = re.compile(r"<(\s*/?\s*(ticket|order|policies|policy|classification)\b)", re.I)
 
 
 def clean_for_prompt(text: str) -> str:
-    """Prepare untrusted text for a data block in the prompt.
-
-    Look-alike and invisible characters are normalised first, so a '</ticket>' typed in
-    fullwidth characters becomes a plain one. Then '<' is escaped before our own tag
-    names: '</ticket>' inside a customer email becomes '&lt;/ticket>' and cannot end its
-    block early.
-    """
     return _OUR_TAGS.sub(r"&lt;\1", strip_format_chars(text))

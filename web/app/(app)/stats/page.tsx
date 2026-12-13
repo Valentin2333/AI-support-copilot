@@ -38,10 +38,6 @@ function parseWindow(raw: string | string[] | undefined): StatsWindow {
 const rate = (value: number | null, precise = false) =>
   value === null ? null : formatPercent(value, precise);
 
-/**
- * "Needs approval now" is the live count from GET /tickets/summary, the same source as the
- * Inbox badge (DESIGN 21.4, D-31). Without it, the windowed figure is labelled as windowed.
- */
 function needsApprovalKpi(stats: Stats, liveAwaiting: number | null): Kpi {
   const days = stats.window.days;
   const pending = formatNumber(stats.approvals.pending);

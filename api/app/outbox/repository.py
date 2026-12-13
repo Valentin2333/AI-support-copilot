@@ -1,16 +1,9 @@
-"""Outbox storage: the reply_* columns of `tickets`, in plain SQL.
-
-Functions take a connection; the service decides what runs in one transaction.
-"""
-
 from typing import Any, LiteralString
 from uuid import UUID
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
-# Pending replies, oldest decision first. Rows another transaction holds are skipped,
-# so two claims running at the same time never get the same reply.
 CLAIM_SQL = """
 WITH picked AS (
     SELECT id FROM tickets
@@ -55,8 +48,6 @@ WHERE id = %(id)s AND reply_status = 'sending'
 RETURNING id, reply_status, reply_claim_id, reply_sent_at, reply_error
 """
 
-# A failed reply, or one stuck in 'sending' for at least `stuck_minutes`, back to pending.
-# The old claim is dropped, so a late result from that claim gets a 409.
 REQUEUE_SQL = """
 UPDATE tickets
 SET reply_status = 'pending', reply_claim_id = NULL, reply_claimed_at = NULL,
@@ -70,8 +61,6 @@ RETURNING id
 
 
 async def lock_claim_id(conn: AsyncConnection, claim_id: UUID) -> None:
-    """Serialise requests with the same claim_id until the transaction ends, so two
-    copies of one claim sent at the same time cannot both claim replies."""
     await conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",
         {"key": f"outbox-claim:{claim_id}"},
@@ -88,17 +77,14 @@ async def claim_id_used(conn: AsyncConnection, claim_id: UUID) -> bool:
 
 
 async def replies_still_sending(conn: AsyncConnection, claim_id: UUID) -> list[dict[str, Any]]:
-    """The replies of an earlier claim that have no result yet."""
     return await _all(conn, STILL_SENDING_SQL, {"claim_id": claim_id})
 
 
 async def claim_pending(conn: AsyncConnection, claim_id: UUID, limit: int) -> list[dict[str, Any]]:
-    """Move up to `limit` pending replies to 'sending' under `claim_id`."""
     return await _all(conn, CLAIM_SQL, {"claim_id": claim_id, "limit": limit})
 
 
 async def lock_delivery(conn: AsyncConnection, ticket_id: UUID) -> dict[str, Any] | None:
-    """The reply's delivery columns, with the row locked until the transaction ends."""
     rows = await _all(conn, LOCK_DELIVERY_SQL, {"id": ticket_id})
     return rows[0] if rows else None
 
@@ -106,8 +92,6 @@ async def lock_delivery(conn: AsyncConnection, ticket_id: UUID) -> dict[str, Any
 async def record_result(
     conn: AsyncConnection, ticket_id: UUID, sent: bool, error: str | None
 ) -> dict[str, Any]:
-    """'sent' (with the time) or 'failed' (with the error) for a reply being sent.
-    The caller has checked, under the row lock, that the reply is 'sending'."""
     params = {"id": ticket_id, "sent": sent, "error": None if sent else error}
     rows = await _all(conn, RECORD_RESULT_SQL, params)
     return rows[0]
@@ -116,7 +100,6 @@ async def record_result(
 async def requeue(
     conn: AsyncConnection, ticket_id: UUID, stuck_minutes: int, retried_by: str
 ) -> bool:
-    """Back to 'pending' if the reply failed or is stuck. False if neither applies."""
     params = {"id": ticket_id, "stuck_minutes": stuck_minutes, "retried_by": retried_by}
     rows = await _all(conn, REQUEUE_SQL, params)
     return bool(rows)

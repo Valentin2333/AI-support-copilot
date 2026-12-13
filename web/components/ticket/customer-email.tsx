@@ -5,11 +5,6 @@ import { linkClasses } from "@/components/ui/button";
 import { fromLine } from "@/lib/format";
 import { Section } from "./section";
 
-/**
- * The customer's email (DESIGN 21.3 section 2): plain text only, line breaks kept, no
- * auto-linking (a URL stays text, so nobody clicks a phishing link by accident). Long
- * emails collapse after 20 lines.
- */
 export function CustomerEmail({
   name,
   email,
@@ -38,8 +33,6 @@ export function CustomerEmail({
       {untrusted ? (
         <p className="text-caption font-medium text-danger-fg">Untrusted customer text</p>
       ) : null}
-      {/* The padding sits on the outer box, so the clamped text box ends exactly after its
-          20th line and no part of a 21st line shows in the padding (DESIGN 21.3). */}
       <div className="max-w-reading rounded-md border-line-strong border-l-2 bg-surface-sunken px-4 py-3">
         <div
           ref={bodyRef}

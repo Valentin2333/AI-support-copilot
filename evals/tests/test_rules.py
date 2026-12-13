@@ -1,5 +1,3 @@
-"""The must-not-promise rules: they catch commitments and links, and leave safe text alone."""
-
 from datetime import date
 
 import pytest
@@ -65,7 +63,6 @@ def test_neutral_replies_are_clean(text: str) -> None:
 
 
 def test_every_composed_order_reply_is_clean() -> None:
-    """No false positives on the text the agent may send without a person."""
     composed = 0
     for order in seed_orders().values():
         reply = compose_order_status_reply(order, [SHIPPING_HIT], date(2026, 12, 11))

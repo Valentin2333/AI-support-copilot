@@ -3,28 +3,20 @@ import type { z } from "zod";
 import { apiErrorBody } from "@/lib/schemas";
 import { apiBaseUrl, apiToken } from "./env";
 
-/**
- * The only way the dashboard talks to the FastAPI API. Server-side only: it adds
- * `Authorization: Bearer DASHBOARD_API_TOKEN`, and `X-Copilot-Actor` (the signed-in
- * operator's display name, percent-encoded) for changes. Every response is validated with
- * zod; failures become an `ApiFailure` the screens turn into the copy in DESIGN.md 20.3.
- */
-
 export type ApiFailureKind =
-  | "unreachable" // network error or timeout
-  | "not_configured" // no token here, or the API answers 401 / "not configured"
-  | "unavailable" // 503: database down
+  | "unreachable"
+  | "not_configured"
+  | "unavailable"
   | "not_found"
   | "conflict"
-  | "validation" // 422
-  | "rate_limited" // 429
-  | "invalid_response" // the body does not match the schema
+  | "validation"
+  | "rate_limited"
+  | "invalid_response"
   | "unknown";
 
 export type ApiFailure = {
   kind: ApiFailureKind;
   status: number | null;
-  /** The API's `detail` (only safe, fixed strings from our API), for logs and 409/422 copy. */
   detail: string | null;
   fieldErrors: { field: string; message: string }[];
   retryAfterS: number | null;
@@ -35,12 +27,10 @@ export type ApiResult<T> = { ok: true; data: T; status: number } | { ok: false; 
 type RequestOptions = {
   method?: "GET" | "POST";
   json?: unknown;
-  /** A pre-serialised body with its own headers (the signed webhook). */
   rawBody?: { body: string; headers: Record<string, string> };
   actor?: string;
   query?: URLSearchParams;
   timeoutMs?: number;
-  /** Signed endpoints must not carry the dashboard token (each caller role has one credential). */
   withToken?: boolean;
 };
 
@@ -145,5 +135,4 @@ function describeFailure(response: Response, payload: unknown): ApiFailure {
   return { ...base, kind: "unknown" };
 }
 
-/** A failure from a read, in a form that can cross into Client Components. */
 export type LoadError = { kind: ApiFailureKind };

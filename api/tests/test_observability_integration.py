@@ -1,10 +1,3 @@
-"""The call log, per-ticket usage and /stats against a real PostgreSQL.
-
-Start the database with `docker compose up -d db`. Without it these tests skip locally
-and fail in CI. The /stats tests insert their rows inside a transaction that is rolled
-back, in a window in 2001, so they see exactly their own data and leave nothing behind.
-"""
-
 import asyncio
 import importlib
 import json
@@ -38,7 +31,6 @@ from app.tickets import service
 from app.tickets.models import NewTicket
 from tests.dashboard import TEST_DASHBOARD_SECRET, dashboard_client
 
-# Real-mode calls with a faked provider and no spend ledger: outside the daily budget.
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("unmetered_llm")]
 
 TICKET_SUBJECT = "Where is my order #1042?"
@@ -85,9 +77,6 @@ async def rows_for(pool: AsyncConnectionPool, ids: list[UUID]) -> list[dict[str,
         return await cur.fetchall()
 
 
-# --- The call log in Postgres ---------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_rows_are_written_and_unknown_tickets_become_null(pool: AsyncConnectionPool) -> None:
     log = PostgresCallLog(pool)
@@ -111,14 +100,14 @@ async def test_rows_are_written_and_unknown_tickets_become_null(pool: AsyncConne
             status="timeout",
             error_type="Timeout",
             latency_ms=30_000,
-            ticket_id=str(uuid4()),  # no such ticket
+            ticket_id=str(uuid4()),
         ),
         LLMCallRecord(
             purpose="judge",
             model_requested="openrouter/a",
             status="ok",
             latency_ms=5,
-            ticket_id="eval-case-1",  # not a UUID
+            ticket_id="eval-case-1",
         ),
     ]
     for record in records:
@@ -142,7 +131,6 @@ async def test_rows_are_written_and_unknown_tickets_become_null(pool: AsyncConne
 async def test_a_real_mode_retry_and_an_invalid_answer_land_in_postgres(
     pool: AsyncConnectionPool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The real LiteLLM pipeline (with mock_response), the callback and Postgres."""
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     litellm = importlib.import_module("litellm")
     original = litellm.acompletion
@@ -183,15 +171,12 @@ async def test_a_real_mode_retry_and_an_invalid_answer_land_in_postgres(
     rows = await rows_for(pool, ids)
     assert [(r["attempt"], r["status"], r["error_type"]) for r in rows] == [
         (1, "error", "RateLimitError"),
-        (2, "error", "InvalidStructuredOutput"),  # paid for, but unusable
+        (2, "error", "InvalidStructuredOutput"),
         (3, "ok", None),
     ]
     assert {r["ticket_id"] for r in rows} == {created.ticket.id}
-    assert rows[1]["prompt_tokens"] is not None  # the invalid answer's usage is kept
+    assert rows[1]["prompt_tokens"] is not None
     assert not any(r["is_mock"] for r in rows)
-
-
-# --- Per-ticket usage -----------------------------------------------------------------------
 
 
 def test_ticket_detail_and_list_show_llm_usage_without_storing_text(
@@ -217,7 +202,6 @@ def test_ticket_detail_and_list_show_llm_usage_without_storing_text(
         rows = asyncio.run(logged_rows(prepared_database.database_url, ticket_id))
 
     usage = detail["llm_usage"]
-    # classify (chat), the policy search (embedding), draft_reply (chat).
     assert usage["calls"] == 3
     assert usage["models"] == ["mock/deterministic-v1", "mock/lexical-hash-v1"]
     assert (usage["is_mock"], usage["tokens_estimated"]) == (True, True)
@@ -241,8 +225,6 @@ async def logged_rows(database_url: str, ticket_id: UUID) -> list[dict[str, Any]
         await cur.execute("SELECT * FROM llm_calls WHERE ticket_id = %s", (ticket_id,))
         return await cur.fetchall()
 
-
-# --- /stats -----------------------------------------------------------------------------------
 
 NOW = datetime(2001, 1, 7, 12, 0, tzinfo=UTC)
 
@@ -354,10 +336,9 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     await insert_ticket(conn, at(5), "rejected", "complaint", "reject", 3000)
     await insert_ticket(conn, at(6), "awaiting_approval", "refund")
     await insert_ticket(conn, at(7, 8), "failed", None)
-    await insert_ticket(  # before the window: never counted
+    await insert_ticket(
         conn, datetime(2000, 12, 31, 23, 59, tzinfo=UTC), "approved", "refund", "approve", 60
     )
-    # Ticket 1: classify, a draft that timed out, the draft again on the fallback model.
     await insert_call(
         conn,
         at(2),
@@ -391,7 +372,6 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     await insert_call(
         conn, at(3), ticket_id=t2, latency_ms=50, status="error", error_type="RateLimitError"
     )
-    # Answered, but nobody knows the price: the one call "without cost".
     await insert_call(
         conn,
         at(3),
@@ -440,20 +420,16 @@ async def test_stats_against_seeded_rows(rollback_conn: psycopg.AsyncConnection[
     assert approvals.auto_approval_rate == pytest.approx(1 / 5)
     assert approvals.edit_rate == pytest.approx(1 / 3)
     assert approvals.rejection_rate == pytest.approx(1 / 3)
-    # Human decisions after 600, 1200 and 3000 s: median 1200, p95 interpolated.
     assert approvals.turnaround_p50_s == pytest.approx(1200)
     assert approvals.turnaround_p95_s == pytest.approx(1200 + 0.9 * 1800)
 
     llm = stats.llm
-    # Real calls only; the mock embedding is counted apart and skews nothing.
     assert (llm.calls, llm.mock_calls, llm.mock_estimated_tokens) == (5, 1, 10)
     assert (llm.error_rate, llm.timeout_rate, llm.fallback_rate) == (0.2, 0.2, 0.2)
-    # Latencies 50, 100, 200, 300, 400 ms.
     assert llm.latency_p50_ms == pytest.approx(200)
     assert llm.latency_p95_ms == pytest.approx(300 + 0.8 * 100)
     assert (llm.prompt_tokens, llm.completion_tokens, llm.total_tokens) == (350, 80, 430)
     assert llm.cost_usd == pytest.approx(0.003)
-    # The timeout and the rate limit have no tokens, so no price is missing for them.
     assert llm.calls_without_cost == 1
     assert llm.tickets_with_calls == 2
     assert llm.cost_per_ticket_usd == pytest.approx(0.0015)

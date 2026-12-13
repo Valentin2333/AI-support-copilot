@@ -3,10 +3,6 @@
 import { useEffect, useState } from "react";
 import { TICKETS_CHANGED_EVENT } from "./events";
 
-/**
- * The number of tickets needing approval, beside "Inbox" (DESIGN 12.1). Refreshed on
- * window focus, every 30 s, and when a decision changes a ticket. Plain tabular text.
- */
 export function InboxCount({ initial }: { initial: number | null }) {
   const [count, setCount] = useState(initial);
 
@@ -18,9 +14,7 @@ export function InboxCount({ initial }: { initial: number | null }) {
         if (!response.ok) return;
         const data = (await response.json()) as { needs_approval?: number };
         if (!cancelled && typeof data.needs_approval === "number") setCount(data.needs_approval);
-      } catch {
-        // Keep the last known count; the inbox itself shows errors.
-      }
+      } catch {}
     }
     const timer = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);

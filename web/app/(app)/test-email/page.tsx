@@ -7,7 +7,6 @@ import { readDashboardConfig } from "@/lib/server/data";
 
 export const metadata: Metadata = { title: "Send a test email" };
 
-/** DESIGN 21.7: a ticket through the full agent and approval flow; nothing is emailed. */
 export default async function TestEmailPage() {
   const config = await readDashboardConfig();
   const budgetUntil = budgetReachedUntil(config?.llm_budget ?? null, Date.now());
@@ -22,7 +21,6 @@ export default async function TestEmailPage() {
         to the address you enter.
       </Notice>
       {budgetUntil ? (
-        // D-49: the form stays usable; the ticket fails until the budget resets.
         <Notice tone="attention" title="Daily AI budget reached" headingLevel={2}>
           {testEmailBudgetBody(budgetUntil)}
         </Notice>

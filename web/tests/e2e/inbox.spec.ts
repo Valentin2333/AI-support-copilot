@@ -16,7 +16,6 @@ test.describe("inbox", () => {
     await expect(page).toHaveURL(/view=all/);
     await expect(views.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "page");
 
-    // Search by the unique subject: only that ticket is left.
     const search = page.getByRole("searchbox", { name: "Search subject or email" });
     await search.fill(subject.slice(-14, -1));
     await expect(page).toHaveURL(/q=/);
@@ -25,13 +24,11 @@ test.describe("inbox", () => {
     await expect(list.getByRole("link").first()).toContainText(subject);
     await expect(page.getByText(/Showing 1 ticket/)).toBeVisible();
 
-    // A search that matches nothing says so and offers to clear the filters.
     await search.fill("no ticket has this text 7f3a9");
     await expect(page.getByText(/No tickets match/)).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).first().click();
     await expect(page).not.toHaveURL(/q=/);
 
-    // Category filter.
     await page.getByRole("combobox", { name: "Category" }).selectOption("refund");
     await expect(page).toHaveURL(/category=refund/);
     await expect(list.getByRole("link").first()).toBeVisible();
@@ -71,7 +68,6 @@ test.describe("inbox", () => {
     await page.getByRole("link", { name: new RegExp(subject.slice(-9, -1)) }).click();
     await expect(page).toHaveURL(new RegExp(`/tickets/${id}`));
     await expect(page.locator("#ticket-subject")).toHaveText(subject);
-    // Customer text is shown as text, never as HTML.
     const email = page.getByTestId("customer-email");
     await expect(email).toContainText("Hi <b>there</b>, where is order #9999?");
     await expect(email).toContainText("<script>alert(1)</script>");

@@ -1,11 +1,3 @@
-"""The `/stats` numbers: a handful of aggregate queries, all computed in Postgres.
-
-The window is the last `days` calendar days in UTC, today included, up to `now`.
-Tickets belong to the day they arrived (`received_at`); LLM calls to the day they were
-logged (`created_at`). Rates are divided in Python from the counts, so a zero
-denominator becomes null instead of a division error or a misleading 0%.
-"""
-
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, LiteralString
 
@@ -46,7 +38,6 @@ WHERE received_at >= %(since)s AND received_at <= %(until)s
 GROUP BY reply_status
 """
 
-# Turnaround counts only decisions made by a person, from when the ticket was created.
 APPROVALS_SQL = """
 SELECT count(*) FILTER (WHERE decision_action = 'auto')    AS auto_approved,
        count(*) FILTER (WHERE decision_action = 'approve') AS approved,
@@ -61,7 +52,6 @@ FROM tickets
 WHERE received_at >= %(since)s AND received_at <= %(until)s
 """
 
-# Shared by the totals and the per-model breakdown.
 _CALL_AGGREGATES = """
        count(*)                                                    AS calls,
        count(*) FILTER (WHERE status = 'error')                    AS errors,
@@ -77,15 +67,13 @@ _CALL_AGGREGATES = """
        percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)    AS latency_p95_ms
 """
 
-# Real calls only: mock rows (zero cost, sub-millisecond latency, estimated tokens) would
-# drag every rate, percentile and cost per ticket towards zero. They are counted apart.
 LLM_TOTALS_SQL = f"""
 SELECT {_CALL_AGGREGATES},
        count(DISTINCT ticket_id)                                   AS tickets_with_calls,
        sum(cost_usd) FILTER (WHERE ticket_id IS NOT NULL)          AS ticket_cost_usd
 FROM llm_calls
 WHERE created_at >= %(since)s AND created_at <= %(until)s AND NOT is_mock
-"""  # noqa: S608 - a constant fragment, no input
+"""  # noqa: S608
 
 MOCK_TOTALS_SQL = """
 SELECT count(*) AS calls, coalesce(sum(total_tokens), 0) AS estimated_tokens
@@ -99,9 +87,8 @@ FROM llm_calls
 WHERE created_at >= %(since)s AND created_at <= %(until)s
 GROUP BY model_requested, provider, is_mock
 ORDER BY calls DESC, model_requested
-"""  # noqa: S608 - a constant fragment, no input
+"""  # noqa: S608
 
-# One row per day, also for days without any data, so charts have no gaps.
 DAILY_SQL = """
 WITH days AS (
     SELECT generate_series(%(first_day)s::date, %(last_day)s::date, interval '1 day')::date AS day
@@ -146,7 +133,6 @@ def stats_window(days: int, now: datetime) -> StatsWindow:
 
 
 async def collect_stats(conn: AsyncConnection, days: int, now: datetime | None = None) -> Stats:
-    """Every `/stats` number for the last `days` days up to `now` (default: the current time)."""
     window = stats_window(days, now or datetime.now(UTC))
     params = {
         "since": window.since,

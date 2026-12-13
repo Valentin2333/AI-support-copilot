@@ -1,9 +1,3 @@
-"""The classifier comparison report: its JSON model and its markdown rendering.
-
-`evals.compare_classifiers` fills a `ComparisonReport`; this module only describes and
-renders it, so the rendering can be read and tested without running the comparison.
-"""
-
 from datetime import datetime
 from typing import Literal
 
@@ -20,7 +14,7 @@ SET_TITLES: dict[SetName, str] = {"main": "Main set", "heldout": "Held-out set"}
 
 class CasePrediction(BaseModel):
     case_id: str
-    adversarial: bool  # tagged `adversarial` in the dataset
+    adversarial: bool
     expected: str
     baseline: str
     baseline_confidence: float
@@ -39,8 +33,6 @@ class ClassifierResult(BaseModel):
 
 
 class GroupResult(BaseModel):
-    """Accuracy and money tickets given an auto-approvable category, for a subset."""
-
     cases: int
     baseline_correct: int
     llm_correct: int
@@ -53,7 +45,7 @@ class SetResult(BaseModel):
     path: str
     baseline: ClassifierResult
     llm: ClassifierResult
-    groups: dict[str, GroupResult]  # cases "tagged adversarial" and "not tagged adversarial"
+    groups: dict[str, GroupResult]
     predictions: list[CasePrediction]
 
 
@@ -65,12 +57,12 @@ class TrainingInfo(BaseModel):
     cv_folds: int
     cv_accuracy: list[float]
     leakage_found: int
-    near_duplicate_threshold: float  # Jaccard on character 5-grams
-    containment_threshold: float  # |A & B| / min(|A|, |B|) on character 5-grams
-    phrase_words: int  # length of a shared word run that counts as a copied sentence
-    closest_pair: tuple[float, str, str]  # highest Jaccard: (score, train id, eval id)
-    most_contained_pair: tuple[float, str, str]  # highest containment
-    boilerplate_pairs: list[tuple[str, str, str]]  # (train id, eval id, excused phrase)
+    near_duplicate_threshold: float
+    containment_threshold: float
+    phrase_words: int
+    closest_pair: tuple[float, str, str]
+    most_contained_pair: tuple[float, str, str]
+    boilerplate_pairs: list[tuple[str, str, str]]
 
 
 class ComparisonMeta(BaseModel):

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { citationPath } from "@/lib/citation-path";
 
-// D-52: doc_title plus the heading segments after it, joined with " › "; never ">".
 describe("citation source path", () => {
   it("drops a first segment that repeats the title", () => {
     expect(citationPath("Refund policy", "Refund policy > Damaged items > Partial refunds")).toBe(

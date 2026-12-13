@@ -3,21 +3,9 @@
 import Link from "next/link";
 import { cn } from "./cn";
 
-/**
- * Segmented control (DESIGN 14.15, D-60): a `muted` track with 2 px padding holding the
- * segments; the selected one is a raised thumb with a 3:1 `line-control` border, so selection
- * is a boundary and a weight, not a tint. Shared by every segmented control in the app.
- */
-// 32 px tall (D-67): segments stretch to 26 px, level with the 32 px buttons and inputs.
 export const segmentTrackClasses =
   "min-h-control gap-0.5 rounded-md border border-line bg-muted p-0.5";
 
-/**
- * `fill`: segments share the track's width equally (the theme switch in a 200 px footer).
- * `compact`: 8 px side padding, only for the queue view tabs so they stay within two rows (D-71).
- * The `segment` class carries the forced-colours treatment in globals.css (D-70); it keys on
- * aria-current, aria-pressed or a checked radio inside, so those must mark the selection.
- */
 export function segmentClasses(
   selected: boolean,
   { fill = false, compact = false }: { fill?: boolean; compact?: boolean } = {},
@@ -34,7 +22,6 @@ export function segmentClasses(
 
 const FRAME = cn("inline-flex", segmentTrackClasses);
 
-/** Links that change the URL (e.g. the stats window); the current one has aria-current. */
 export function SegmentedLinks({
   label,
   items,
@@ -62,7 +49,6 @@ export function SegmentedLinks({
   );
 }
 
-/** Buttons for a local exclusive choice (e.g. chart or table); the selected one is pressed. */
 export function SegmentedButtons<Value extends string>({
   legend,
   options,

@@ -1,8 +1,3 @@
-/**
- * zod schemas for every API response the dashboard reads. Each response is validated at the
- * boundary (lib/server/api.ts), so a contract change shows up as a clear error instead of
- * a broken screen. Mirrors api/app/**\/models.py; unknown keys are stripped.
- */
 import { z } from "zod";
 
 export const TICKET_STATUSES = [
@@ -86,14 +81,11 @@ export const ticketSummary = z.object({
   order_number: z.string().nullable(),
   approval_required: z.boolean().nullable(),
   approval_reasons: z.array(approvalReason),
-  // Added to list rows in milestone 8; optional so an older API still validates.
   decision_action: decisionAction.nullable().optional(),
   reply_status: replyStatus.optional(),
   created_at: isoDateTime,
   updated_at: isoDateTime,
   llm_cost_usd: z.number().nullable().optional(),
-  // Why a failed ticket failed: "llm_budget" or null (migration 0009, DESIGN G-16, D-51). A
-  // plain string so a new reason never makes a ticket unreadable; absent on an older API.
   failure_reason: z.string().nullable().optional(),
 });
 export type TicketSummary = z.infer<typeof ticketSummary>;
@@ -175,15 +167,11 @@ export const ticketCounts = z.object({
 });
 export type TicketCounts = z.infer<typeof ticketCounts>;
 
-/** The daily LLM budget (api/app/dashboard/routes.py `LLMBudget`, ADR 0009). */
 export const llmBudget = z.object({
   daily_budget_usd: z.number(),
-  /** False in mock mode: nothing is spent, so no budget UI is shown (D-49). */
   applies: z.boolean(),
-  /** Null when the API could not read today's spend. */
   spent_today_usd: z.number().nullable(),
   unpriced_calls_today: z.number().int().nullable(),
-  /** Null when unknown; only `true` shows the budget-reached states. */
   reached: z.boolean().nullable(),
   resets_at: isoDateTime,
 });
@@ -194,7 +182,6 @@ export const dashboardConfig = z.object({
   llm_mock: z.boolean(),
   test_form_max_per_hour: z.number().int(),
   test_form_max_per_day: z.number().int(),
-  // Milestone 9 (ADR 0009). Defaults keep an older API readable: no demo, no budget UI.
   demo_mode: z.boolean().default(false),
   demo_reset_at: isoDateTime.nullable().default(null),
   llm_budget: llmBudget.nullable().default(null),
@@ -208,7 +195,6 @@ export const intakeResult = z.object({
 });
 export type IntakeResult = z.infer<typeof intakeResult>;
 
-/** The snapshot is stored as loose JSON; only the fields the order section shows are read. */
 const money = z.union([z.string(), z.number()]).transform((value) => String(value));
 export const orderSnapshot = z.object({
   name: z.string(),
@@ -261,8 +247,6 @@ export const orderSnapshot = z.object({
     .default([]),
 });
 export type OrderSnapshot = z.infer<typeof orderSnapshot>;
-
-// --- /stats ---------------------------------------------------------------------------
 
 const rate = z.number().nullable();
 
@@ -335,8 +319,6 @@ export const stats = z.object({
 });
 export type Stats = z.infer<typeof stats>;
 export type ModelStats = Stats["llm"]["by_model"][number];
-
-// --- /reports/weekly --------------------------------------------------------------------
 
 export const weekState = z.enum(["partial", "open", "complete"]);
 export type WeekState = z.infer<typeof weekState>;
@@ -446,7 +428,6 @@ export const weeklyReport = weeklyReportSummary.extend({
 });
 export type WeeklyReport = z.infer<typeof weeklyReport>;
 
-/** FastAPI error bodies: `detail` is a string, or a list of validation errors. */
 export const apiErrorBody = z.object({
   detail: z.union([
     z.string(),

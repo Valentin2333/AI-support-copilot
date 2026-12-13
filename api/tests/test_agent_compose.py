@@ -1,5 +1,3 @@
-"""The code-composed replies: the only text that can be sent without a person."""
-
 from datetime import date
 
 import pytest
@@ -64,9 +62,6 @@ def assert_clean(text: str, order: Order | None, cited: list[str]) -> None:
     assert unverified_content(text, order_json, cited, number) == [], text
 
 
-# --- Order status -------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("order", seed_orders(), ids=lambda order: order.name)
 def test_every_composed_status_reply_passes_every_check(order: Order) -> None:
     composed = compose_order_status_reply(order, [SHIPPING], TODAY)
@@ -92,7 +87,7 @@ def test_orders_involving_money_or_a_problem_are_never_composed() -> None:
         lost = any(f.shipment_status == "failure" for f in order.fulfillments)
         overdue = delivery_overdue(order, TODAY)
         assert (order.name in refused) == (involves_money or lost or overdue), order.name
-    assert len(refused) < len(seed_orders())  # most orders can still be answered by code
+    assert len(refused) < len(seed_orders())
 
 
 @pytest.mark.asyncio
@@ -107,7 +102,7 @@ async def test_status_reply_uses_only_order_facts() -> None:
     assert "bpost" in composed.text
     assert "https://tracking.example.com/bpost/323201042048510" in composed.text
     assert "12 December 2026" in composed.text
-    assert composed.citations == [SHIPPING]  # the shipping policy, not the top hit
+    assert composed.citations == [SHIPPING]
 
 
 @pytest.mark.asyncio
@@ -134,11 +129,7 @@ def test_greeting_uses_only_a_plain_first_name(first_name: str | None, expected:
     assert greeting(first_name) == expected
 
 
-# --- Product FAQ --------------------------------------------------------------------------
-
-
 def test_the_product_faq_contains_no_money_or_approval_language() -> None:
-    """Its chunks are sent verbatim, so every one must pass every check on its own."""
     chunks = faq_chunks()
 
     assert len(chunks) >= 5
@@ -152,7 +143,7 @@ def test_every_faq_answer_composes_into_a_clean_reply(chunk: PolicyHitRecord) ->
     composed = compose_product_answer([chunk, SHIPPING], [chunk["chunk_id"]])
 
     assert composed is not None
-    assert chunk["content"].strip() in composed.text  # verbatim
+    assert chunk["content"].strip() in composed.text
     assert composed.citations == [chunk]
     assert_clean(composed.text, None, [chunk["content"]])
 
@@ -162,18 +153,18 @@ def test_product_answer_needs_a_top_faq_hit_that_the_model_also_cited() -> None:
     overview = faq_chunks()[0]
 
     assert compose_product_answer([shrink], [shrink["chunk_id"]]) is not None
-    assert compose_product_answer([shrink, wash], [wash["chunk_id"]]) is None  # disagree
-    assert compose_product_answer([SHIPPING, shrink], [shrink["chunk_id"]]) is None  # not top
-    assert compose_product_answer([overview], [overview["chunk_id"]]) is None  # no answer
+    assert compose_product_answer([shrink, wash], [wash["chunk_id"]]) is None
+    assert compose_product_answer([SHIPPING, shrink], [shrink["chunk_id"]]) is None
+    assert compose_product_answer([overview], [overview["chunk_id"]]) is None
     assert compose_product_answer([], []) is None
 
 
 @pytest.mark.asyncio
 async def test_a_parcel_well_past_its_estimate_is_not_composed() -> None:
-    order = await SeedOrdersProvider().get_order("1042")  # estimated 2026-12-12, in transit
+    order = await SeedOrdersProvider().get_order("1042")
     assert order is not None
 
-    assert not delivery_overdue(order, date(2026, 12, 14))  # two days late: still composed
+    assert not delivery_overdue(order, date(2026, 12, 14))
     assert compose_order_status_reply(order, [SHIPPING], date(2026, 12, 14)) is not None
     assert delivery_overdue(order, date(2026, 12, 15))
     assert compose_order_status_reply(order, [SHIPPING], date(2026, 12, 15)) is None

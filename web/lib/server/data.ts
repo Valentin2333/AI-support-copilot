@@ -13,13 +13,7 @@ import {
 import { VIEW_META, type View } from "@/lib/views";
 import { apiRequest } from "./api";
 
-/**
- * Reads for Server Components and route handlers. The caller has already checked the
- * session (requireSession / the route handler); these only shape the API requests.
- */
-
 export const PAGE_SIZE = 25;
-/** Used until the API's /dashboard/config answers (DESIGN gap G-3). */
 export const DEFAULT_AUTO_APPROVE_THRESHOLD = 0.85;
 
 export function listTickets(params: {
@@ -48,15 +42,10 @@ export function getTicketCounts() {
   return apiRequest("/tickets/summary", ticketCounts, { timeoutMs: 5_000 });
 }
 
-/**
- * `GET /dashboard/config`, read once per request: the shell (demo banner), the page and the
- * not-found view all ask for it.
- */
 export const getDashboardConfig = cache(() =>
   apiRequest("/dashboard/config", dashboardConfig, { timeoutMs: 5_000 }),
 );
 
-/** The config, or null when it cannot be read (callers then claim no demo or budget state). */
 export async function readDashboardConfig() {
   const result = await getDashboardConfig();
   return result.ok ? result.data : null;

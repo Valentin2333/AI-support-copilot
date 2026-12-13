@@ -4,7 +4,6 @@ import type { Session } from "@/lib/session-token";
 import { limitReads } from "./limits";
 import { getSession } from "./session";
 
-/** For route handlers: the session, or the response to send instead (401 / 429). */
 export async function sessionOrResponse(): Promise<
   { session: Session; response?: never } | { session?: never; response: NextResponse }
 > {

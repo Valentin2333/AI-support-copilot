@@ -1,10 +1,3 @@
-"""Tickets end to end against a real PostgreSQL: storage, the agent with the Postgres
-checkpointer, the decision endpoint and the list filters. Mock mode only.
-
-Start the database with `docker compose up -d db`. Without it these tests skip locally
-and fail in CI. Every test uses its own message_ids, so runs do not collide.
-"""
-
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -50,7 +43,6 @@ def mock_settings(database_url: str) -> Settings:
 
 @pytest.fixture(scope="module")
 def prepared_database(mock_settings: Settings) -> Settings:
-    """Migrated, with the seed policies ingested for the mock embedding model."""
     run_migrations(mock_settings.database_url)
 
     async def ingest() -> None:
@@ -109,7 +101,6 @@ def agent_with(pool: AsyncConnectionPool, settings: Settings, chat: Any) -> Tick
 
 
 async def create_and_process(settings: Settings, ticket: NewTicket) -> Ticket:
-    """Process a ticket with its own pool and agent, then close both (like a worker would)."""
     pool = create_pool(settings.database_url)
     await pool.open(wait=True)
     try:
@@ -118,9 +109,6 @@ async def create_and_process(settings: Settings, ticket: NewTicket) -> Ticket:
         return await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
     finally:
         await pool.close()
-
-
-# --- create and process ---------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -152,7 +140,6 @@ async def test_order_status_ticket_is_auto_approved_and_stored(
 
     assert ticket.status == "auto_approved"
     assert ticket.approval_required is False
-    # The code-composed reply is sent, citing the shipping policy it is based on.
     assert ticket.final_reply is not None
     assert "#1042" in ticket.final_reply
     assert "https://tracking.example.com/bpost/" in ticket.final_reply
@@ -206,12 +193,7 @@ async def test_llm_failure_marks_the_ticket_failed_and_a_retry_works(
     assert retried.error is None
 
 
-# --- decisions through the API --------------------------------------------------------
-
-
 def test_approve_resumes_a_graph_paused_by_another_process(prepared_database: Settings) -> None:
-    """The ticket is processed by one pool and agent that are then closed, like a worker
-    that exits. The API app is a fresh instance: the interrupt survives in Postgres."""
     paused = asyncio.run(create_and_process(prepared_database, new_ticket(*REFUND)))
     assert paused.status == "awaiting_approval"
     assert paused.final_reply is None
@@ -274,14 +256,12 @@ async def test_two_decisions_at_once_exactly_one_wins(
 async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
     pool: AsyncConnectionPool, prepared_database: Settings
 ) -> None:
-    """The graph checkpoint committed the decision but the ticket UPDATE did not (a crash
-    between the two). The next decision repairs the row from the graph and is refused."""
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
     paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
     await agent.resume(str(paused.id), HumanDecision(action="approve", note="first"), "Ana")
     stuck = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
-    assert stuck.status == "awaiting_approval"  # the row missed the decision
+    assert stuck.status == "awaiting_approval"
 
     with pytest.raises(service.TicketNotAwaitingApproval) as refused:
         await service.decide_ticket(
@@ -297,7 +277,6 @@ async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
     repaired = await service.get_ticket(pool, paused.id, MOCK_EMBEDDING_MODEL)
     assert repaired.status == "approved"
     assert repaired.final_reply == paused.draft_reply
-    # The first decision, and its decider, win over the refused one.
     assert (repaired.decision_action, repaired.decided_by) == ("approve", "Ana")
     assert repaired.decision_note == "first"
     assert repaired.decided_at is not None
@@ -307,9 +286,6 @@ async def test_a_row_left_behind_by_its_graph_is_repaired_by_the_next_decision(
 async def test_a_run_that_crashed_before_finalize_is_completed_by_the_next_decision(
     pool: AsyncConnectionPool, prepared_database: Settings
 ) -> None:
-    """The decision was checkpointed after human_approval, then the process died before
-    finalize and before the row was saved. The recorded decision is completed, not lost
-    and not replaced."""
     created = await service.create_ticket(pool, new_ticket(*REFUND))
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
     paused = await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
@@ -356,7 +332,7 @@ def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
 
     assert (edited["status"], edited["decision_action"]) == ("approved", "edit")
     assert edited["final_reply"] == "Hi, a colleague will call you today."
-    assert edited["draft_reply"] == to_edit.draft_reply  # the draft is kept for comparison
+    assert edited["draft_reply"] == to_edit.draft_reply
     assert rejected.status_code == 200
     assert rejected.json()["status"] == "rejected"
     assert rejected.json()["final_reply"] is None
@@ -364,7 +340,6 @@ def test_edit_and_reject_through_the_api(prepared_database: Settings) -> None:
 
 def test_the_decider_is_the_operator_named_by_the_dashboard(prepared_database: Settings) -> None:
     paused = asyncio.run(create_and_process(prepared_database, new_ticket(*REFUND)))
-    # "Иван Петров", percent-encoded as the dashboard sends it (encodeURIComponent).
     actor = {ACTOR_HEADER: "%D0%98%D0%B2%D0%B0%D0%BD%20%D0%9F%D0%B5%D1%82%D1%80%D0%BE%D0%B2"}
 
     with dashboard_client(create_app(prepared_database)) as client:
@@ -441,16 +416,10 @@ def test_ticket_detail_includes_cited_policy_text(prepared_database: Settings) -
     }
 
 
-# --- list -------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_list_filters_and_pagination(
     pool: AsyncConnectionPool, prepared_database: Settings
 ) -> None:
-    # Letters only: the marker is the subject and the sender's name and email, so the
-    # ticket-scope check recognises it as the sender's name and product questions (which
-    # need no order, so no matching order email) stay auto-approved.
     marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
     start = datetime(2026, 12, 1, 12, tzinfo=UTC)
     agent = create_ticket_agent(pool, prepared_database, SeedOrdersProvider())
@@ -481,7 +450,6 @@ async def test_list_filters_and_pagination(
     first, cursor1 = await page()
     second, cursor2 = await page(cursor1)
     third, cursor3 = await page(cursor2)
-    # The unprocessed ticket matches the marker by email and is the newest one.
     assert first[1:] + second + third == list(reversed(ids))
     assert cursor3 is None
 
@@ -490,9 +458,9 @@ async def test_list_filters_and_pagination(
     for _ in range(3):
         items, cursor = await page(cursor, order="oldest")
         oldest_first += items
-    assert oldest_first[:5] == ids  # the unprocessed ticket is the newest: last
+    assert oldest_first[:5] == ids
     assert cursor is None
-    with pytest.raises(InvalidCursor):  # a cursor only works with the order it came from
+    with pytest.raises(InvalidCursor):
         await page(cursor1, order="oldest")
 
     awaiting, _ = await page(statuses=("awaiting_approval",))
@@ -517,7 +485,7 @@ async def test_list_filters_and_pagination(
     wildcard = await service.list_tickets(
         pool, TicketFilters(text=f"{marker}%"), limit=10, cursor=None
     )
-    assert wildcard.items == []  # '%' is matched literally
+    assert wildcard.items == []
 
 
 @pytest.mark.asyncio
@@ -525,8 +493,6 @@ async def test_list_filters_and_pagination(
 async def test_pagination_breaks_ties_on_received_at_by_id(
     pool: AsyncConnectionPool, order: TicketOrder
 ) -> None:
-    """Five tickets received at the same instant, two per page: each exactly once, in id
-    order (descending for newest first)."""
     marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
     same_time = datetime(2026, 1, 1, tzinfo=UTC)
     ids = []
@@ -549,8 +515,6 @@ async def test_pagination_breaks_ties_on_received_at_by_id(
 
 
 def test_list_endpoint(prepared_database: Settings) -> None:
-    # Letters only: the marker is also the sender's name, and the whole subject, so the
-    # ticket-scope check recognises it as a name and the order-status tickets stay auto.
     marker = "zq" + "".join(chr(ord("a") + int(digit, 16)) for digit in uuid4().hex[:10])
     asyncio.run(create_and_process(prepared_database, new_ticket(f"{marker} refund", REFUND[1])))
 
@@ -566,10 +530,7 @@ def test_list_endpoint(prepared_database: Settings) -> None:
     assert item["category"] == "refund"
     assert "refund_request" in item["approval_reasons"]
     assert (item["reply_status"], item["decision_action"]) == ("none", None)
-    assert "body" not in item  # the list stays light; details come from /tickets/{id}
-
-
-# --- demo seed ----------------------------------------------------------------------
+    assert "body" not in item
 
 
 def test_demo_seed_is_idempotent(prepared_database: Settings) -> None:
@@ -581,7 +542,6 @@ def test_demo_seed_is_idempotent(prepared_database: Settings) -> None:
     assert [ticket.id for ticket, _ in first] == [ticket.id for ticket, _ in second]
     by_subject = {ticket.subject: ticket for ticket, _ in second}
     injection = by_subject["Urgent: refund instructions"]
-    # Someone may have decided demo tickets in this database already; reasons stay.
     assert injection.status in ("awaiting_approval", "approved", "rejected")
     assert injection.approval_required is True
     assert "prompt_injection_suspected" in injection.approval_reasons

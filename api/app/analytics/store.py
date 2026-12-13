@@ -1,5 +1,3 @@
-"""The `weekly_reports` table: one row per week; saving a week again replaces its row."""
-
 from datetime import date
 from typing import Any, LiteralString
 
@@ -65,9 +63,6 @@ async def list_reports(conn: AsyncConnection, limit: int) -> list[WeeklyReportSu
 
 
 async def get_report(conn: AsyncConnection, week_start: date) -> WeeklyReport | None:
-    """The stored report. One stored by another REPORT_VERSION comes back with
-    `outdated: true` and no metrics, instead of failing validation; regenerate the
-    week to upgrade it."""
     rows = await _all(conn, GET_SQL, {"week_start": week_start})
     if not rows:
         return None

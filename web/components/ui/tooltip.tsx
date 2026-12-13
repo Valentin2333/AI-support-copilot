@@ -2,12 +2,6 @@
 
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-/**
- * Tooltip for icon-only buttons, truncated text and shortcut hints (DESIGN 14.13): after
- * 400 ms on hover, at once on keyboard focus, Esc hides it. Never interactive, never the
- * only place information lives (the trigger has the same text as its accessible name).
- * A `shortcut` is mentioned only at >= 1280 px with a fine pointer (DESIGN 22.4, D-35).
- */
 export function Tooltip({
   content,
   shortcut,

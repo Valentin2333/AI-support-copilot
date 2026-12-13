@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 
-/**
- * Key cap (DESIGN 14.5). Hidden from assistive tech: the shortcut is in aria-keyshortcuts.
- * As a hint it shows only at >= 1280 px with a fine pointer (D-35); `always` is for the
- * shortcuts list itself.
- */
 export function Kbd({
   children,
   className,

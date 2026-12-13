@@ -1,5 +1,3 @@
-"""Helpers for calling the signed endpoints in tests."""
-
 import json
 from typing import Any
 
@@ -9,8 +7,6 @@ from pydantic import SecretStr
 
 from app.intake.signing import signed_headers
 
-# Test-only keys, 38 to 40 characters, never used for real. Different on purpose: no key
-# opens another key's endpoints.
 TEST_KEY = "test-only-webhook-key-0123456789abcdef"
 TEST_KEY_BYTES = TEST_KEY.encode()
 TEST_WEBHOOK_SECRET = SecretStr(TEST_KEY)
@@ -23,8 +19,6 @@ TEST_FORM_SECRET = SecretStr(TEST_FORM_KEY)
 
 
 def key_for(path: str) -> bytes:
-    """The key the API expects for `path`: the outbox key for /outbox, the test-form key
-    for /webhooks/test-form, else the webhook's."""
     if path.startswith("/outbox"):
         return TEST_OUTBOX_KEY_BYTES
     if path.startswith("/webhooks/test-form"):
@@ -40,7 +34,6 @@ def signed_post(
     key: bytes | None = None,
     timestamp: int | None = None,
 ) -> Response:
-    """POST `payload` as JSON with valid signature headers (unless told otherwise)."""
     body = json.dumps(payload).encode()
     headers = {
         "Content-Type": "application/json",

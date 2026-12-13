@@ -15,8 +15,6 @@ import { APPROVAL_REASON, reasonExplanation } from "@/lib/labels";
 import type { ApprovalReason, OrderSnapshot } from "@/lib/schemas";
 import { MoneyFacts } from "./approval-slip";
 
-/** Dialogs of DESIGN 15.6. Each keeps its input when a save fails (the error shows inside). */
-
 export function QuickApproveDialog({
   open,
   onClose,
@@ -64,13 +62,6 @@ export function QuickApproveDialog({
   );
 }
 
-/**
- * The money dialog: every money reason, the order's money facts, an explicit instruction,
- * and, when the draft promises money, a required checkbox. Initial focus is the title, so
- * Enter never confirms by accident. One decision has one note (D-29): approving the draft
- * as is takes the note here; an edited reply already has its note in the editor, which is
- * shown read-only and is the only note sent.
- */
 export function MoneyApproveDialog({
   open,
   onClose,
@@ -91,7 +82,6 @@ export function MoneyApproveDialog({
   reasons: ApprovalReason[];
   order: OrderSnapshot | null;
   edited: boolean;
-  /** The note typed in the reply editor; shown read-only when `edited`. */
   editorNote?: string;
   mode: SendMode;
   thresholdPercent: number;

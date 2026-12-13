@@ -1,9 +1,7 @@
-# ---- Environment and secrets ----
 .env
 .env.*
 !.env.example
 
-# ---- Python / uv ----
 __pycache__/
 *.py[cod]
 .venv/
@@ -17,7 +15,6 @@ htmlcov/
 build/
 dist/
 
-# ---- Node / Next.js ----
 node_modules/
 .next/
 out/
@@ -30,15 +27,12 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# ---- Playwright ----
 test-results/
 playwright-report/
 playwright/.cache/
 
-# ---- Screenshots scratch space ----
 docs/screenshots/**/tmp/
 
-# ---- OS / editor ----
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -49,6 +43,5 @@ desktop.ini
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# ---- Owner-only local notes ----
 docs/LEARNING.md
 .claude/worktrees/

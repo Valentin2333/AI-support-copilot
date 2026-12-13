@@ -4,21 +4,12 @@ type DecisionAction = "auto" | "approve" | "edit" | "reject";
 
 export type ReplyPresentation = {
   title: string;
-  /** "AI-generated" when the text shown is the AI's draft, unchanged. */
   aiGenerated: boolean;
   helper: string | null;
   text: string | null;
-  /** A second text behind a disclosure (the original or unused AI draft). */
   disclosure: { label: string; text: string } | null;
 };
 
-/**
- * How the reply section reads for a ticket (DESIGN 16.5, D-32). `emailed` is false wherever
- * nothing is emailed (test, demo and eval sources, and n8n tickets in demo mode): an edited
- * reply there was edited "before approval", not "before sending" (D-78). It follows `status` and
- * `decision_action` only, never a comparison of `final_reply` with `draft_reply`, so a
- * rejected draft is never called a final reply and "(edited)" means a person edited it.
- */
 export function replyPresentation(
   ticket: {
     status: TicketStatus;

@@ -1,8 +1,6 @@
-"""The `/stats` response: tickets, approvals, LLM calls and a daily series for charts."""
-
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StatsWindow(BaseModel):
@@ -12,7 +10,9 @@ class StatsWindow(BaseModel):
 
 
 class TicketStats(BaseModel):
-    """Tickets that arrived in the window (by `received_at`)."""
+    model_config = ConfigDict(
+        json_schema_extra={"description": "Tickets that arrived in the window (by `received_at`)."},
+    )
 
     total: int
     by_status: dict[str, int]
@@ -24,7 +24,13 @@ class TicketStats(BaseModel):
 
 
 class ApprovalStats(BaseModel):
-    """Decisions on the window's tickets. Rates are null when nothing was decided."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Decisions on the window's tickets. Rates are null when nothing was decided."
+            )
+        },
+    )
 
     auto_approved: int
     approved: int
@@ -64,11 +70,18 @@ class ModelStats(BaseModel):
 
 
 class LLMStats(BaseModel):
-    """Real (non-mock) attempts in the window (by `created_at`): retries count as calls.
-
-    Mock-mode calls are only counted (`mock_calls`), so they never skew rates, latency
-    or cost. `by_model` lists both, each row labelled with `is_mock`.
-    """
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": (
+                "Real (non-mock) attempts in the window (by `created_at`): "
+                "retries count as calls.\n"
+                "\n"
+                "Mock-mode calls are only counted (`mock_calls`), "
+                "so they never skew rates, latency\n"
+                "or cost. `by_model` lists both, each row labelled with `is_mock`."
+            )
+        },
+    )
 
     calls: int
     mock_calls: int = Field(description="Answered by mock mode: excluded from the rest.")

@@ -1,5 +1,3 @@
-"""Unit tests for embeddings. Mock mode only: no key, no network."""
-
 import math
 import os
 import subprocess
@@ -35,7 +33,6 @@ def test_mock_embedding_is_deterministic() -> None:
 
 
 def test_mock_embedding_is_the_same_in_another_process() -> None:
-    """Python's hash() is salted per process; the mock must not depend on it."""
     script = (
         "from app.llm.embeddings import mock_embedding;"
         "print(repr(sum(i * v for i, v in enumerate(mock_embedding('refund my order')))))"
@@ -43,7 +40,7 @@ def test_mock_embedding_is_the_same_in_another_process() -> None:
     outputs = set()
     for seed in ("1", "2"):
         environment = {**os.environ, "PYTHONHASHSEED": seed}
-        result = subprocess.run(  # noqa: S603 (fixed command, no user input)
+        result = subprocess.run(  # noqa: S603
             [sys.executable, "-c", script],
             cwd=API_DIR,
             env=environment,

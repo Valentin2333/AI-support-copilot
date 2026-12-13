@@ -1,10 +1,3 @@
-"""Apply plain-SQL migrations from `api/migrations/` in filename order.
-
-Run with `uv run python -m app.migrate`. Each file runs in its own transaction and
-is recorded in the `schema_migrations` table, so running this again is a no-op.
-Afterwards LangGraph's checkpoint tables are created or upgraded (also idempotent).
-"""
-
 import logging
 from pathlib import Path
 
@@ -17,8 +10,6 @@ logger = logging.getLogger(__name__)
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
-# Any constant works; it only has to be the same for every process running migrations,
-# so that two API containers starting together do not apply the same file twice.
 MIGRATION_LOCK_ID = 7_301_001
 CONNECT_TIMEOUT_S = 10
 
@@ -41,17 +32,13 @@ def applied_migrations(conn: psycopg.Connection) -> set[str]:
 
 def apply_migration(conn: psycopg.Connection, path: Path) -> None:
     with conn.transaction():
-        # Bytes, not str: psycopg runs a parameterless query with the simple protocol,
-        # which allows several statements per file.
         conn.execute(path.read_bytes())
         conn.execute("INSERT INTO schema_migrations (filename) VALUES (%s)", (path.name,))
 
 
 def run_migrations(database_url: str, directory: Path = MIGRATIONS_DIR) -> list[str]:
-    """Apply pending migrations and return the filenames that were applied."""
     newly_applied: list[str] = []
     with psycopg.connect(database_url, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S) as conn:
-        # Fail instead of hanging forever if another migrator holds the lock.
         conn.execute("SET lock_timeout = '60s'")
         conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_ID,))
         try:

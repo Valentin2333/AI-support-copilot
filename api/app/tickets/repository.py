@@ -1,9 +1,3 @@
-"""Ticket storage: plain SQL over one psycopg connection per call.
-
-Functions take a connection, not the pool, so the service decides what runs in one
-transaction (see `decide_ticket`, which holds a row lock while it resumes the agent).
-"""
-
 import base64
 import binascii
 import json
@@ -72,7 +66,6 @@ DETAIL_COLUMNS = (
     "reply_retried_by",
     "reply_retried_at",
 )
-# The ticket's known LLM cost so far (null without priced calls), from the call log.
 _LLM_COST_SQL = sql.SQL(
     "(SELECT sum(c.cost_usd) FROM llm_calls AS c WHERE c.ticket_id = tickets.id) AS llm_cost_usd"
 )
@@ -98,7 +91,6 @@ FROM llm_calls
 WHERE ticket_id = %(id)s
 """
 
-# Columns filled in by the agent and by decisions; `update_ticket` accepts only these.
 UPDATABLE_COLUMNS = frozenset(
     {
         "status",
@@ -125,12 +117,8 @@ UPDATABLE_COLUMNS = frozenset(
 _JSONB_COLUMNS = frozenset({"order_snapshot", "citations", "tool_calls", "approval_reasons"})
 
 
-# Serialises capped intake (the test form) so its spend caps cannot be overshot by
-# concurrent requests. Any constant works; see app/migrate.py for the others.
 CAPPED_INTAKE_LOCK_ID = 7_301_007
 
-# Agent runs of test-form tickets (new and reprocessed), from test_form_runs (migration
-# 0007). Its started_at is set by the database, never by the caller.
 FORM_USAGE_SQL = """
 SELECT count(*) FILTER (WHERE started_at > now() - interval '1 hour') AS last_hour,
        min(started_at) FILTER (WHERE started_at > now() - interval '1 hour') AS oldest_last_hour,
@@ -154,11 +142,10 @@ GROUP BY status
 
 
 class InvalidCursor(ValueError):
-    """The pagination cursor was not produced by this API."""
+    pass
 
 
 async def insert_ticket(conn: AsyncConnection, new: NewTicket) -> Ticket | None:
-    """Insert a ticket; None if one with the same message_id already exists."""
     query = sql.SQL(
         """
         INSERT INTO tickets (message_id, customer_email, customer_name, subject, body,
@@ -191,9 +178,6 @@ async def list_tickets(
     after: tuple[datetime, UUID] | None,
     order: TicketOrder = "newest",
 ) -> tuple[list[TicketSummary], str | None]:
-    """Newest (or oldest) first, by received_at then id, starting after the `after`
-    position. Returns the page and the cursor for the next one (None on the last page).
-    """
     conditions: list[sql.Composable] = [sql.SQL("TRUE")]
     params: dict[str, Any] = {"limit": limit + 1}
     if filters.statuses:
@@ -232,11 +216,6 @@ async def list_tickets(
 
 
 async def claim_for_processing(conn: AsyncConnection, ticket_id: UUID) -> Ticket | None:
-    """Move a new or failed ticket to 'processing'. None if it is in any other state.
-
-    The status check and the update are one statement, so two workers can never both
-    claim the same ticket.
-    """
     query = sql.SQL(
         """
         UPDATE tickets
@@ -249,8 +228,6 @@ async def claim_for_processing(conn: AsyncConnection, ticket_id: UUID) -> Ticket
 
 
 async def release_claim(conn: AsyncConnection, ticket_id: UUID) -> None:
-    """Undo `claim_for_processing` for a run that was interrupted (for example by a
-    shutdown), so the next start or `process_pending` picks the ticket up again."""
     await conn.execute(
         "UPDATE tickets SET status = 'received', updated_at = now() "
         "WHERE id = %(id)s AND status = 'processing'",
@@ -261,7 +238,6 @@ async def release_claim(conn: AsyncConnection, ticket_id: UUID) -> None:
 async def ticket_ids_to_process(
     conn: AsyncConnection, sources: Sequence[str], statuses: Sequence[str]
 ) -> list[UUID]:
-    """Tickets from these sources in these statuses, oldest first."""
     cursor = await conn.execute(
         "SELECT id FROM tickets WHERE source = ANY(%(sources)s) AND status = ANY(%(statuses)s) "
         "ORDER BY received_at, id",
@@ -271,8 +247,6 @@ async def ticket_ids_to_process(
 
 
 async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str, Any]) -> None:
-    """Set the given columns (and clear `error` and `failure_reason`). Column names come
-    from code, not input."""
     unknown = set(values) - UPDATABLE_COLUMNS
     if unknown:
         raise ValueError(f"not updatable ticket columns: {sorted(unknown)}")
@@ -289,7 +263,6 @@ async def update_ticket(conn: AsyncConnection, ticket_id: UUID, values: dict[str
 
 
 async def mark_for_reprocessing(conn: AsyncConnection, ticket_id: UUID, requested_by: str) -> None:
-    """Record who asked to run a failed ticket again, and when."""
     await conn.execute(
         "UPDATE tickets SET reprocessed_by = %(by)s, reprocessed_at = now(), updated_at = now() "
         "WHERE id = %(id)s",
@@ -303,8 +276,6 @@ async def mark_failed(
     error: str,
     failure_reason: FailureReason | None = None,
 ) -> None:
-    """Record a failure, with its machine-readable reason if it has one. Clears any reply,
-    so nothing half-finished can be sent."""
     await conn.execute(
         """
         UPDATE tickets
@@ -319,7 +290,6 @@ async def mark_failed(
 async def lock_status(
     conn: AsyncConnection, ticket_id: UUID
 ) -> tuple[TicketStatus, TicketSource] | None:
-    """The ticket's status and source, with the row locked until the transaction ends."""
     cursor = await conn.execute(
         "SELECT status, source FROM tickets WHERE id = %(id)s FOR UPDATE", {"id": ticket_id}
     )
@@ -328,7 +298,6 @@ async def lock_status(
 
 
 async def lock_capped_intake(conn: AsyncConnection) -> None:
-    """Hold the capped-intake lock until the transaction ends."""
     await conn.execute("SELECT pg_advisory_xact_lock(%s)", (CAPPED_INTAKE_LOCK_ID,))
 
 
@@ -336,7 +305,7 @@ async def form_usage(conn: AsyncConnection) -> FormUsage:
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(FORM_USAGE_SQL)
         row = await cur.fetchone()
-    if row is None:  # an aggregate always returns one row
+    if row is None:
         raise RuntimeError("the usage query returned no row")
     return FormUsage(**row)
 
@@ -353,7 +322,6 @@ async def count_by_status(conn: AsyncConnection, stuck_after_minutes: int) -> li
 
 
 async def llm_usage(conn: AsyncConnection, ticket_id: UUID) -> LLMUsage:
-    """Calls, tokens, cost and latency of every LLM attempt logged for this ticket."""
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(LLM_USAGE_SQL, {"id": ticket_id})
         row = await cur.fetchone()
@@ -363,16 +331,12 @@ async def llm_usage(conn: AsyncConnection, ticket_id: UUID) -> LLMUsage:
 async def current_chunk_hashes(
     conn: AsyncConnection, chunk_ids: Sequence[str], embedding_model: str
 ) -> dict[str, str]:
-    """The current content hash of each still-indexed chunk."""
     cursor = await conn.execute(
         "SELECT id, content_hash FROM policy_chunks "
         "WHERE id = ANY(%(ids)s) AND embedding_model = %(model)s",
         {"ids": list(chunk_ids), "model": embedding_model},
     )
     return {str(chunk_id): str(content_hash) for chunk_id, content_hash in await cursor.fetchall()}
-
-
-# --- Helpers --------------------------------------------------------------------------
 
 
 async def _fetch_ticket(
@@ -389,13 +353,10 @@ def _adapt(column: str, value: Any) -> Any:
 
 
 def escape_like(text: str) -> str:
-    """Make %, _ and the escape character itself match literally in LIKE patterns."""
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def encode_cursor(received_at: datetime, ticket_id: UUID, order: TicketOrder = "newest") -> str:
-    """An opaque position in the list. A cursor for the oldest-first order says so, and
-    is refused for the other order (it would skip or repeat tickets)."""
     position: list[str] = [received_at.isoformat(), str(ticket_id)]
     if order == "oldest":
         position.append("oldest")

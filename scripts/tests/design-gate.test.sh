@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Tests for the design merge gate (scripts/design-gate.sh) and the Claude Code hook
-# (.claude/hooks/gate-pr-merge.sh).
-#
-# Runs entirely in a throwaway git repository with a fake `gh` on PATH, so no real
-# pull request is ever inspected or merged.
-#
-# Usage: bash scripts/tests/design-gate.test.sh
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -28,12 +21,6 @@ g() { git -C "$REPO" -c user.name=test -c user.email=test@example.com -c commit.
 write() { mkdir -p "$(dirname "$REPO/$1")"; printf '%s\n' "$2" >"$REPO/$1"; }
 commit() { g add -A && g commit -q -m "$1" && g rev-parse HEAD; }
 
-# --- Fixture history -------------------------------------------------------
-# base:      backend code and the empty web/ scaffold
-# frontend:  a real page in web/, no design evidence
-# reviewed:  design docs, screenshots and an approved review of `frontend`
-# stale:     web/ changed again after the review
-# rejected:  like `reviewed`, but the verdict is not APPROVED
 g init -q -b main
 write api/app/main.py "app = None"
 write web/.gitkeep ""
@@ -73,7 +60,6 @@ Verdict: CHANGES REQUESTED
 Verdict: APPROVED"
 two_verdicts="$(commit two-verdicts)"
 
-# --- Gate script -----------------------------------------------------------
 run_gate() { (cd "$REPO" && printf '%s\n' "$2" | bash "$GATE" "$1"); }
 
 expect_gate() {
@@ -103,14 +89,6 @@ expect_gate "review without APPROVED verdict is denied" deny "$rejected" "web/ap
 expect_gate "review of an unknown commit is denied" deny "$unknown_sha" "web/app/page.tsx" "does not exist"
 expect_gate "windows line endings are handled" deny "$frontend" $'web/app/page.tsx\r' "is missing"
 
-# --- Hook ------------------------------------------------------------------
-# Fake gh: answers `pr view` and the PR files API from env vars, records its
-# arguments, and fails loudly if anything tries to merge.
-#   FAKE_PR_FILES  one line per file as the hook's --jq prints it: path, then a tab
-#                  and the old path for a rename
-#   FAKE_PR_COUNT  overrides the changed-file count, to simulate a partial list
-#   FAKE_PR_URL    overrides the PR URL (default github.com/owner/name/pull/N)
-#   FAKE_CRLF=1    ends every output line with CRLF, as gh can on Windows
 cat >"$FAKE_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_GH_LOG"
@@ -136,7 +114,6 @@ run_hook() {
     PATH="$FAKE_BIN:$PATH" CLAUDE_PROJECT_DIR="$REPO" bash "$HOOK"
 }
 
-# expect_hook NAME pass|deny COMMAND [TEXT THE DENY REASON MUST CONTAIN]
 expect_hook() {
   local name="$1" want="$2" command="$3" reason="${4:-}" out decision
   : >"$FAKE_GH_LOG"
@@ -185,7 +162,6 @@ FAKE_PR_HEAD="$frontend" FAKE_PR_FILES="web/app/page.tsx" \
 grep -q -- '^pr view 12 --repo owner/name' "$FAKE_GH_LOG" && pass "--repo is forwarded to gh" ||
   fail "--repo is forwarded to gh" "$(cat "$FAKE_GH_LOG")"
 
-# The files listed must belong to the PR inspected: the repository comes from its URL.
 FAKE_PR_NUMBER=7 FAKE_PR_URL="https://github.com/acme/shop/pull/7" FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
   expect_hook "files are listed through the paginated API" pass "gh pr merge 7 --squash"
 grep -qF -- 'api --paginate repos/acme/shop/pulls/7/files?per_page=100 --hostname github.com' "$FAKE_GH_LOG" &&
@@ -196,7 +172,6 @@ FAKE_PR_URL="https://github.com/acme/shop/pull/99" FAKE_PR_HEAD="$base" FAKE_PR_
 FAKE_PR_URL="null" FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
   expect_hook "a missing PR URL is denied" deny "gh pr merge 12 --squash" "could not read the repository"
 
-# More than 300 files: `gh pr diff` refuses these, the files API does not.
 many_files="$(for i in $(seq 1 450); do echo "api/app/file_$i.py"; done)"
 FAKE_PR_HEAD="$base" FAKE_PR_FILES="$many_files" \
   expect_hook "a backend PR with 450 files passes through" pass "gh pr merge 7 --squash"
@@ -212,17 +187,14 @@ FAKE_PR_COUNT=null FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
 FAKE_FILES_FAIL=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES="api/app/main.py" \
   expect_hook "merge is denied when the files cannot be listed" deny "gh pr merge 7 --squash" "could not list the files"
 
-# A file renamed out of web/ still changes web/.
 FAKE_PR_HEAD="$base" FAKE_PR_FILES=$'api/x.tsx\tweb/app/page.tsx' \
   expect_hook "a rename out of web/ is judged by its old path" deny "gh pr merge 7 --squash" "is missing"
 
-# gh on Windows can end lines with CRLF.
 FAKE_CRLF=1 FAKE_PR_HEAD="$base" FAKE_PR_FILES=$'api/app/main.py\napi/app/other.py' \
   expect_hook "CRLF output from gh is handled" pass "gh pr merge 7 --squash"
 FAKE_CRLF=1 FAKE_PR_HEAD="$frontend" FAKE_PR_FILES="web/app/page.tsx" \
   expect_hook "CRLF output still finds frontend changes" deny "gh pr merge 12 --squash" "is missing"
 
-# Command forms that must not slip past the hook.
 for form in \
   "gh.exe pr merge 12 --squash" \
   "/usr/bin/gh pr merge 12 --squash" \

@@ -8,10 +8,6 @@ import { categoryLabel } from "@/lib/labels";
 import type { Category } from "@/lib/schemas";
 import { Section } from "./section";
 
-/**
- * What the AI understood (DESIGN 21.3 section 3). Only the short decision summary is shown:
- * there is no reasoning trace anywhere in the UI.
- */
 export function Analysis({
   category,
   confidence,
@@ -63,7 +59,6 @@ const BAND_FILL = {
   low: "bg-confidence-low",
 };
 
-/** "72% · Medium" plus an 80 x 6 px meter with the auto-approve threshold tick (DESIGN 17). */
 function ConfidenceValue({
   confidence,
   threshold,

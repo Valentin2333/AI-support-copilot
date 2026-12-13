@@ -35,7 +35,6 @@ const ICONS = {
   XCircle,
 } as const;
 
-/** A state icon by name (labels.ts). Decorative: the text beside it carries the meaning. */
 export function StateIcon({
   name,
   size = 16,

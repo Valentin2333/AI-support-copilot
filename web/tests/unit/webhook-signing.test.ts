@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { signedHeaders, signingString, signRequest, TEST_FORM_PATH } from "@/lib/webhook-signing";
 
-// Vectors computed with the API's own signer (api/app/intake/signing.py) for the same
-// secret, timestamp, method, path and body; the body includes non-ASCII text and a JSON
-// newline escape, so byte-level differences would show.
 const SECRET = "test-only-webhook-key-0123456789abcdef";
 const TS = 1765450800;
 const BODY =

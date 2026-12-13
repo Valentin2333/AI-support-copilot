@@ -1,6 +1,5 @@
 import type { DecisionAction, ReplyStatus, TicketStatus } from "./schemas";
 
-/** What a ticket Server Action returns to the browser: no stack traces, no API internals. */
 export type ActionResult =
   | {
       ok: true;
@@ -32,7 +31,6 @@ export type ActionResult =
 
 export type ActionFailure = Extract<ActionResult, { ok: false }>;
 
-/** Copy for a failed decision (DESIGN 20.3). */
 export function decisionErrorCopy(failure: ActionFailure): string {
   switch (failure.kind) {
     case "conflict":
@@ -57,7 +55,6 @@ export function decisionErrorCopy(failure: ActionFailure): string {
   }
 }
 
-/** Copy for a failed "Reprocess" (API: 409, 429 and 503 for test-form tickets, 503 on shutdown). */
 export function reprocessErrorCopy(failure: ActionFailure): string {
   const detail = failure.detail ?? "";
   switch (failure.kind) {

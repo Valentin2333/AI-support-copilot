@@ -18,7 +18,6 @@ function StripSkeleton({ cells }: { cells: number }) {
   );
 }
 
-/** Skeleton of the stats page: header, two KPI strips and four chart panels (DESIGN 20.1). */
 export default function StatsLoading() {
   return (
     <PageShell>

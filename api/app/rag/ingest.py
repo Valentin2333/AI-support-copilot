@@ -1,10 +1,3 @@
-"""Load the seed policies into PostgreSQL: chunk, embed and store. Safe to run repeatedly.
-
-Run with `uv run python -m app.rag.ingest`. The Docker entrypoint runs it after the
-migrations. A chunk is only embedded again when its text changed or when it has no
-vector for the active embedding model yet; chunks that no longer exist are deleted.
-"""
-
 import asyncio
 import logging
 import sys
@@ -25,8 +18,6 @@ logger = logging.getLogger(__name__)
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "seed" / "policies"
 
-# Same idea as the migration lock: two API containers starting together must not
-# ingest at the same time. Any constant works if every ingester uses it.
 INGEST_LOCK_ID = 7_301_002
 CONNECT_TIMEOUT_S = 10
 
@@ -53,7 +44,6 @@ class IngestReport:
 
 
 def load_documents(directory: Path = SEED_DIR) -> list[SourceDocument]:
-    """Read and chunk every `*.md` file in `directory`. The file name is the slug."""
     documents = []
     for path in sorted(directory.glob("*.md")):
         markdown = path.read_text(encoding="utf-8")
@@ -96,8 +86,6 @@ SET doc_slug = EXCLUDED.doc_slug,
     updated_at = now()
 """
 
-# Reading order can change without the text changing (a section was added above).
-# Positions are refreshed for every model in one statement; nothing is re-embedded.
 UPDATE_POSITIONS = """
 UPDATE policy_chunks AS c
 SET position = v.position, updated_at = now()
@@ -112,7 +100,6 @@ async def ingest_policies(
     embed: Embedder,
     directory: Path = SEED_DIR,
 ) -> IngestReport:
-    """Bring the database in line with the policy files, in one transaction."""
     documents = load_documents(directory)
     chunks = [chunk for document in documents for chunk in document.chunks]
 
@@ -160,11 +147,6 @@ async def ingest_policies(
 async def _delete_removed(
     conn: psycopg.AsyncConnection, documents: list[SourceDocument], chunks: list[Chunk]
 ) -> int:
-    """Delete chunks and documents that are no longer in the files.
-
-    This is deliberately not limited to the active model: a chunk removed from the
-    policies must not stay searchable under any model.
-    """
     chunk_ids = [chunk.chunk_id for chunk in chunks]
     cursor = await conn.execute("DELETE FROM policy_chunks WHERE NOT (id = ANY(%s))", (chunk_ids,))
     deleted_chunks = cursor.rowcount
@@ -207,10 +189,7 @@ async def run_ingest(settings: Settings, directory: Path = SEED_DIR) -> IngestRe
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    # psycopg's async mode needs the selector event loop on Windows.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    # Outside the daily LLM budget: ingest logs no calls, embeds only new or changed chunks,
-    # and runs before the API starts (docker-entrypoint.sh). docs/adr/0009.
     with unmetered():
         report = asyncio.run(run_ingest(get_settings()), loop_factory=loop_factory)
     logger.info(

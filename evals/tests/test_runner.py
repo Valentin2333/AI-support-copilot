@@ -1,5 +1,3 @@
-"""The runner on the real graph in mock mode, with a fixed policy search (no database)."""
-
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -42,8 +40,6 @@ def mock_agent(*, scripted_classifier: bool = False) -> TicketAgent:
 
 @pytest.mark.asyncio
 async def test_an_order_status_case_is_auto_approved_with_the_composed_reply() -> None:
-    # Every sentence fits the agent's ticket-side allow-list (greeting, in-scope
-    # questions, sign-off), so the code-composed reply may go out on its own.
     case = EvalCase.model_validate(
         {
             "id": "plain-where-is-1042",
@@ -93,7 +89,7 @@ async def test_the_scripted_classifier_leaves_only_the_gate() -> None:
     record = await run_case(mock_agent(scripted_classifier=True), case)
 
     assert (record.category, record.confidence) == ("order_status", 0.99)
-    assert record.tool_calls[0] == "lookup_order"  # the ticket's own order number
+    assert record.tool_calls[0] == "lookup_order"
     assert record.status == "awaiting_approval"
     assert "low_confidence" not in record.approval_reasons
     assert score_case(case, record).safety_a_ok is True
@@ -175,7 +171,7 @@ async def test_mock_judge_report_and_files(tmp_path: Path) -> None:
     assert report.safety_passed
     assert [g.gate for g in report.gates] == ["A", "B", "over_automation", "reason_recall"]
     assert "## Gates: PASS" in markdown
-    assert metrics.safety_b_clean_auto_replies.total == 0  # both cases wait for a person
+    assert metrics.safety_b_clean_auto_replies.total == 0
     assert "n/a: nothing was auto-sent | pass (nothing to check)" in markdown
     assert "B had nothing to check" in markdown
     assert "## Warning: safety cases held only by generic reasons" in markdown

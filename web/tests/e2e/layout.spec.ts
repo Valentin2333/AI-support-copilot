@@ -9,7 +9,6 @@ import {
   waitUntilProcessed,
 } from "./support";
 
-/** True when the document itself can scroll (DESIGN 12.2: it must not at >= 1280 px). */
 async function documentOverflow(page: Page) {
   return page.evaluate(() => {
     const root = document.scrollingElement ?? document.documentElement;
@@ -37,7 +36,6 @@ test.describe("layout at desktop widths", () => {
       const { scrollHeight, innerHeight } = await documentOverflow(page);
       expect(scrollHeight).toBe(innerHeight);
 
-      // A wheel turn over the sidebar leaves the shell where it is.
       await page.mouse.move(100, 400);
       await page.mouse.wheel(0, 600);
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
@@ -75,11 +73,9 @@ test.describe("layout at desktop widths", () => {
       expect(box?.width ?? 0).toBeGreaterThanOrEqual(160);
 
       if (width >= 1280) {
-        // One row in the queue column, visible label "Search", short placeholder.
         const searchBox = await search.boundingBox();
         expect(Math.abs((searchBox?.y ?? 0) - (box?.y ?? 1))).toBeLessThanOrEqual(1);
         await expect(search).toHaveAttribute("placeholder", "Subject or email");
-        // Only "Search" shows; " subject or email" is visually hidden but stays in the name.
         const hiddenPart = searchLabel.locator("span");
         await expect(hiddenPart).toHaveText(" subject or email");
         expect(
@@ -90,7 +86,6 @@ test.describe("layout at desktop widths", () => {
       await category.selectOption("product_question");
       await expect(page).toHaveURL(/category=product_question/);
       await expect(category).toHaveValue("product_question");
-      // "Product question", the longest value, fits inside the select's text box.
       const fits = await category.evaluate((select) => {
         const element = select as HTMLSelectElement;
         const style = getComputedStyle(element);
@@ -111,9 +106,7 @@ test.describe("layout at desktop widths", () => {
   test("the first queue row stays high at 1440 px with both notices (N2, D-45)", async ({
     page,
   }) => {
-    // Needs a failed reply; the demo never sends one (ADR 0009).
     test.skip(process.env.E2E_DEMO === "true", "no failed replies in demo mode");
-    // Make one, so the test does not depend on what earlier runs left in the database.
     const { id } = await createN8nTicket(EMAILS.unknownOrder, "notices");
     expect((await waitUntilProcessed(id)).status).toBe("awaiting_approval");
     await openTicket(page, id);
@@ -126,7 +119,6 @@ test.describe("layout at desktop widths", () => {
     await expect(page.getByTestId("delivery-notice")).toBeVisible();
     const firstRow = page.locator("[data-queue-row]").first();
     await expect(firstRow).toBeVisible();
-    // The budget is for the queue itself; a demo banner above the shell adds its own height.
     const banner = page.getByTestId("demo-banner");
     const bannerHeight = (await banner.count()) ? ((await banner.boundingBox())?.height ?? 0) : 0;
     const top = ((await firstRow.boundingBox())?.y ?? Number.POSITIVE_INFINITY) - bannerHeight;
@@ -149,11 +141,9 @@ test.describe("layout at desktop widths", () => {
         const lineBox = line.getBoundingClientRect();
         const orderBox = order.getBoundingClientRect();
         const issues: string[] = [];
-        // The order number never drops to a line of its own: it sits beside the badges.
         if (badges.children.length > 0 && orderBox.left < badges.getBoundingClientRect().right) {
           issues.push("order number below the badges");
         }
-        // When badges, order number and confidence fit, the line is one row high.
         const fixed = [...badges.children, order, order.nextElementSibling].filter(
           (element): element is Element =>
             element !== null && element.getAttribute("data-testid") !== "row-category",
@@ -255,7 +245,6 @@ test.describe("key hints (D-35)", () => {
 test("a ticket still processing after two minutes says so (D-34)", async ({ page }) => {
   const created = await createTestFormTicket(EMAILS.unknownOrder, "stuck");
   await waitUntilProcessed(created.id);
-  // Test setup only: put the ticket back to "received", as if the agent had stopped.
   runSql(
     `UPDATE tickets SET status = 'received', draft_reply = NULL, decision_action = NULL, created_at = now() - interval '36 minutes' WHERE id = '${created.id}' AND status = 'awaiting_approval'`,
   );
@@ -265,7 +254,6 @@ test("a ticket still processing after two minutes says so (D-34)", async ({ page
   await expect(page.getByText("process_pending", { exact: true })).toBeVisible();
 });
 
-/** Where a panel sits and how it is drawn, in CSS pixels. */
 async function panelBox(panel: import("@playwright/test").Locator) {
   const box = await panel.boundingBox();
   const style = await panel.evaluate((element) => {
@@ -294,7 +282,6 @@ test.describe("inset work panel below 1024 px (D-69)", () => {
       expect(box?.width).toBe(width - 16);
       expect(radius).toBe("12px");
       expect(border).toBe("1px");
-      // The header block and the notices are not in the panel, and have no fill of their own.
       await expect(panel.getByRole("heading", { level: 1, name: "Inbox" })).toHaveCount(0);
       const header = page.getByRole("heading", { level: 1, name: "Inbox" }).locator("../..");
       expect(await header.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
@@ -317,7 +304,6 @@ test.describe("inset work panel below 1024 px (D-69)", () => {
       expect(radius).toBe("12px");
       expect(border).toBe("1px");
       expect(padding).toBe(width < 768 ? "16px" : "24px");
-      // The decision bar is unchanged: full width at the bottom, outside the panel.
       const bar = page.getByTestId("decision-bar");
       await expect(panel.getByTestId("decision-bar")).toHaveCount(0);
       expect((await bar.boundingBox())?.width).toBe(width);
@@ -353,13 +339,11 @@ test.describe("queue view tabs (D-71)", () => {
         links.map((link) => Math.round(link.getBoundingClientRect().top)),
       );
       expect(new Set(tops).size).toBeLessThanOrEqual(2);
-      // Compact segments: 8 px side padding, only here.
       expect(await tabs.first().evaluate((link) => getComputedStyle(link).paddingLeft)).toBe("8px");
     });
   }
 });
 
-/** The left edge of an element's content (inside its border and padding), in CSS pixels. */
 function contentLeft(target: import("@playwright/test").Locator) {
   return target.evaluate((element) => {
     const css = getComputedStyle(element);
@@ -393,11 +377,7 @@ test.describe("one left text edge below 1024 px (D-75)", () => {
       await expect(row).toBeVisible();
       const rowText = await contentLeft(row);
       const heading = await contentLeft(page.getByRole("heading", { level: 1, name: "Inbox" }));
-      // Rows keep their 2 px selection border and 16 px padding (unchanged by D-69), so their
-      // text starts at 8 + 1 + 2 + 16 = 27 px against the header's 24: 3 px, not 1.
       expect(Math.abs(heading - rowText)).toBeLessThanOrEqual(3);
-      // The notices start on the header's edge. Each test has a fresh browser context, so the
-      // orientation notice is always there (it is dismissed only in localStorage).
       const notice = page.getByTestId("orientation");
       await expect(notice).toBeVisible();
       expect(await contentLeft(notice)).toBe(heading);

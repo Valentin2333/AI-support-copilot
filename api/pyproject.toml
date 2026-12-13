@@ -23,19 +23,11 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.7",
-    # The baseline classifier (app/ml) runs only offline, in the classifier comparison
-    # and its tests; the API never imports it. Keeping it (and SciPy, ~190 MB) out of
-    # the runtime image: docs/adr/0006-analytics-and-baseline.md.
     "scikit-learn==1.9.1",
 ]
 
 [tool.uv]
-# This is an application, not a library: nothing is built or published.
 package = false
-# Transitive pins from LangGraph, chosen with a one-week cooling-off period and an OSV
-# check (docs/adr/0003-why-langgraph.md). The newest langgraph-sdk, langsmith and
-# langchain-core releases switched to `meteorjson`, a package first published on
-# 2026-12-09; these pins keep the long-established orjson instead. Upgrade deliberately.
 constraint-dependencies = [
     "langchain-core==1.9.0",
     "langgraph-checkpoint==4.3.2",
@@ -43,12 +35,8 @@ constraint-dependencies = [
     "langgraph-sdk==0.4.14",
     "langsmith==0.16.7",
     "zstandard<0.26",
-    # Pulled in by scikit-learn. 2.31.0 was four days old when pandas and scikit-learn
-    # were added (docs/adr/0006-analytics-and-baseline.md); 2.30.0 had a week behind it.
     "narwhals==2.30.0",
 ]
-
-# --- Ruff -------------------------------------------------------------------
 
 [tool.ruff]
 target-version = "py312"
@@ -56,25 +44,22 @@ line-length = 100
 
 [tool.ruff.lint]
 select = [
-    "E",    # pycodestyle errors
-    "W",    # pycodestyle warnings
-    "F",    # pyflakes
-    "I",    # import sorting
-    "B",    # bugbear: likely bugs
-    "UP",   # pyupgrade: modern syntax
-    "S",    # bandit: security
-    "SIM",  # simplifications
-    "C4",   # comprehensions
-    "PT",   # pytest style
-    "RUF",  # ruff-specific
-    "ASYNC" # async pitfalls
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "S",
+    "SIM",
+    "C4",
+    "PT",
+    "RUF",
+    "ASYNC"
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Tests use bare asserts by design.
 "tests/**" = ["S101"]
-
-# --- mypy -------------------------------------------------------------------
 
 [tool.mypy]
 python_version = "3.12"
@@ -83,14 +68,11 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# Tests stay type-checked, but fixtures and test functions need not be fully annotated.
 module = "tests.*"
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 
 [[tool.mypy.overrides]]
-# scikit-learn ships no type information and has no maintained stubs. Only
-# app/ml/baseline.py imports it, and that module converts its results to plain types.
 module = ["sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
@@ -98,8 +80,6 @@ ignore_missing_imports = true
 init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
-
-# --- pytest -----------------------------------------------------------------
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,16 +1,3 @@
-"""Outbox use cases: hand approved replies to the sender, record results, retry.
-
-Delivery is at most once. A claimed reply ('sending') is never handed out again by
-itself: if the sender crashed after sending but before reporting, a second claim would
-email the customer twice. A person can put a failed reply, or one stuck in 'sending'
-for 15 minutes, back in the queue (`retry_reply`), knowing it may then arrive twice.
-
-Demo mode (DEMO_MODE): nothing is ever handed to the sender. A claim returns no replies
-(a repeated claim_id too, so replies claimed before demo mode was turned on are not handed
-out again), and a retry is refused. This is the outbox's own check, independent of
-`delivery_columns` in app/tickets/service.py, which queues nothing in demo mode either.
-"""
-
 import re
 from typing import Any
 from uuid import UUID
@@ -26,7 +13,6 @@ MAX_ERROR_CHARS = 300
 DEFAULT_SEND_ERROR = "send failed (no reason given)"
 
 _ALREADY_A_REPLY = re.compile(r"re\s*:", re.IGNORECASE)
-# C0 and C1 controls and DEL (ESC, BEL, NUL, ...): never part of a subject line.
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -35,12 +21,11 @@ class ReplyNotFound(LookupError):
 
 
 class ClaimMismatch(RuntimeError):
-    """The result does not belong to the reply's current claim (or contradicts it)."""
+    pass
 
 
 class RetryNotAllowed(RuntimeError):
-    """The reply is not failed or stuck (or the API runs in demo mode), so putting it back
-    in the queue is refused."""
+    pass
 
 
 DEMO_MODE_RETRY = "the API runs in demo mode (DEMO_MODE): replies are never emailed"
@@ -49,9 +34,6 @@ DEMO_MODE_RETRY = "the API runs in demo mode (DEMO_MODE): replies are never emai
 async def claim_replies(
     pool: AsyncConnectionPool, claim_id: UUID, limit: int, *, demo_mode: bool
 ) -> list[OutboxReply]:
-    """Claim up to `limit` pending replies. A claim_id that was used before returns that
-    claim's replies still waiting for a result, and never claims more. In demo mode,
-    always nothing, without touching the database."""
     if demo_mode:
         return []
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
@@ -66,8 +48,6 @@ async def claim_replies(
 async def record_result(
     pool: AsyncConnectionPool, ticket_id: UUID, report: ResultReport
 ) -> ReplyDelivery:
-    """Mark a claimed reply 'sent' or 'failed'. Repeating the same result changes nothing;
-    a result for another claim, or contradicting the recorded one, is a ClaimMismatch."""
     wanted = "sent" if report.sent else "failed"
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         row = await repository.lock_delivery(conn, ticket_id)
@@ -76,7 +56,7 @@ async def record_result(
         if row["reply_claim_id"] != report.claim_id:
             raise ClaimMismatch("this reply is not claimed under that claim_id")
         if row["reply_status"] == wanted:
-            return delivery(row)  # a repeated report
+            return delivery(row)
         if row["reply_status"] != "sending":
             raise ClaimMismatch(f"the reply is already {row['reply_status']}")
         error = None if report.sent else short_error(report.error)
@@ -87,8 +67,6 @@ async def record_result(
 async def retry_reply(
     pool: AsyncConnectionPool, ticket_id: UUID, *, retried_by: str, demo_mode: bool
 ) -> None:
-    """Put a failed reply, or one stuck in 'sending', back in the queue, recording who did.
-    Always refused in demo mode."""
     if demo_mode:
         raise RetryNotAllowed(DEMO_MODE_RETRY)
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
@@ -105,9 +83,6 @@ async def retry_reply(
     raise RetryNotAllowed(f"only a failed or stuck reply can be retried (reply is {status})")
 
 
-# --- Helpers --------------------------------------------------------------------------
-
-
 def outbox_reply(row: dict[str, Any]) -> OutboxReply:
     return OutboxReply(
         ticket_id=row["id"],
@@ -119,8 +94,6 @@ def outbox_reply(row: dict[str, Any]) -> OutboxReply:
 
 
 def reply_subject(subject: str) -> str:
-    """'Re: ' + the subject, on one line (no CR/LF or other control character can reach a
-    mail header), without doubling an existing 'Re:'."""
     one_line = " ".join(_CONTROL_CHARACTERS.sub(" ", subject).split())
     if _ALREADY_A_REPLY.match(one_line):
         return one_line
@@ -128,8 +101,6 @@ def reply_subject(subject: str) -> str:
 
 
 def short_error(error: str | None) -> str:
-    """One line without control characters (a NUL could not even be stored), at most
-    MAX_ERROR_CHARS characters."""
     one_line = " ".join(_CONTROL_CHARACTERS.sub(" ", error or "").split())
     return one_line[:MAX_ERROR_CHARS] or DEFAULT_SEND_ERROR
 

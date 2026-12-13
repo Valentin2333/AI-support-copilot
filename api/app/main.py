@@ -1,5 +1,3 @@
-"""FastAPI application: wiring, lifespan, health endpoints and routers."""
-
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -43,8 +41,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = create_pool(settings.database_url)
-        # wait=False: the API starts even if the database is down;
-        # /health/ready reports it until the pool can connect.
         await pool.open(wait=False)
         app.state.pool = pool
         app.state.agent = create_ticket_agent(pool, settings, orders)
@@ -59,11 +55,6 @@ def create_app(
         warn_if_dashboard_access_is_off(settings)
         log_demo_mode(settings)
         try:
-            # Every LLM call made while the API runs is logged to llm_calls, and every
-            # real one first checks the daily LLM budget against that log. Everything
-            # that can make LLM calls (the runner, the demo reset's seed) starts inside
-            # this block and is stopped before it ends, so no call runs unlogged or
-            # unbudgeted while the API shuts down.
             async with (
                 llm_call_logging(PostgresCallLog(pool), settings),
                 daily_budget(PostgresSpendLedger(pool)),
@@ -80,8 +71,6 @@ def create_app(
         finally:
             await pool.close()
 
-    # The interactive docs and the schema are for developers. In production the API is
-    # reached by the dashboard's server and n8n only, so they are not served there.
     docs_on = settings.app_env != "production"
     app = FastAPI(
         title="Support Copilot API",
@@ -93,32 +82,37 @@ def create_app(
     )
     app.state.settings = settings
     app.state.orders_provider = orders
-    app.add_api_route("/health", liveness, methods=["GET"], tags=["health"])
+    app.add_api_route(
+        "/health",
+        liveness,
+        methods=["GET"],
+        tags=["health"],
+        description="The process is up and serving requests. Never touches the database.",
+    )
     app.add_api_route(
         "/health/ready",
         readiness,
         methods=["GET"],
         tags=["health"],
+        description=(
+            "The API can do real work: the database is reachable and pgvector is installed."
+        ),
         responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ReadinessResponse}},
     )
-    # Dashboard routers: each requires the dashboard's service token (app/auth/dashboard.py).
     app.include_router(policies_router)
     app.include_router(tickets_router)
     app.include_router(stats_router)
     app.include_router(reports_router)
     app.include_router(mock_shopify_router)
     app.include_router(dashboard_router)
-    # Signed routers: each requires an HMAC signature (app/intake/signing.py).
     app.include_router(intake_router)
     app.include_router(outbox_router)
-    # /health and /health/ready above are the only public routes.
     return app
 
 
 def start_report_scheduler(
     settings: Settings, pool: AsyncConnectionPool
 ) -> WeeklyReportScheduler | None:
-    """The nightly weekly-report job (docs/adr/0006-analytics-and-baseline.md)."""
     if not settings.reports_enabled:
         return None
 
@@ -134,8 +128,6 @@ async def stop_background_work(
     runner: IntakeRunner,
     *schedulers: WeeklyReportScheduler | DemoResetScheduler | None,
 ) -> None:
-    """Stop the schedulers, then the runner. Called while the call log and the daily
-    budget are still installed."""
     for scheduler in schedulers:
         if scheduler is not None:
             await scheduler.close()
@@ -145,7 +137,6 @@ async def stop_background_work(
 def start_demo_reset_scheduler(
     settings: Settings, pool: AsyncConnectionPool, agent: TicketAgent
 ) -> DemoResetScheduler | None:
-    """The daily demo reset (docs/adr/0009-public-demo-safeguards.md). Only in demo mode."""
     if not settings.demo_mode:
         return None
     seed = seed_allowed(settings, settings.demo_reset_allow_real_llm)
@@ -191,12 +182,10 @@ def warn_if_dashboard_access_is_off(settings: Settings) -> None:
 
 
 async def liveness() -> LivenessResponse:
-    """The process is up and serving requests. Never touches the database."""
     return LivenessResponse()
 
 
 async def readiness(request: Request, response: Response) -> ReadinessResponse:
-    """The API can do real work: the database is reachable and pgvector is installed."""
     pool: AsyncConnectionPool = request.app.state.pool
     result = await check_readiness(pool)
     if not result.is_ready:

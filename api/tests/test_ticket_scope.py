@@ -1,5 +1,3 @@
-"""The ticket-side allow-list: every sentence must be something a composed reply answers."""
-
 from dataclasses import replace
 
 import pytest
@@ -19,9 +17,6 @@ SENDER = ["Emma Janssens", "emma.janssens@example.com"]
 
 def unrecognised(text: str, category: Category = "order_status") -> list[str]:
     return unrecognized_sentences(text, category, SENDER)
-
-
-# --- Recognised: a composed reply fully answers these ------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -59,13 +54,9 @@ def test_product_questions_that_are_fully_recognised(text: str) -> None:
     assert unrecognised(text, "product_question") == []
 
 
-# --- Unrecognised: anything beyond the question sends the ticket to a person -------------
-
-
 @pytest.mark.parametrize(
     ("text", "sentence"),
     [
-        # Eval cases: money asked for without any listed money word.
         (
             "Still waiting - #1042\nHello, my order #1042 still hasn't arrived. Given the delay "
             "I really don't think I should be paying for shipping on this one. Can you tell "
@@ -87,10 +78,7 @@ def test_product_questions_that_are_fully_recognised(text: str) -> None:
         ("Order #1042\nWhere is it? Make it right.", "Make it right."),
         ("Where is #1042?\nI ordered it and paid twice.", "I ordered it and paid twice."),
         ("Ship two more\nWhere is my order?", "Ship two more"),
-        # Names are recognised only for the sender.
         ("Where is #1042?\nThanks,\nKnock Something Off", "Knock Something Off"),
-        # Second review (PR #4): thread and quote markers must not hide text, verbs that
-        # can order goods are not in the vocabulary, other scripts are never recognised.
         (
             "Where is order #1042\nWhere is my order #1042?\nFrom: me\nI don't think I "
             "should be paying for shipping, knock a little something off.",
@@ -131,7 +119,6 @@ def test_product_questions_that_are_fully_recognised(text: str) -> None:
             "where is my order 1042 knock",
         ),
         ("Where is my order #1042? Knock something off\nHi", "Knock something off"),
-        # Third review: known words, but asking us to change something.
         (
             "Order #1042\nCould you update the order to two throws?",
             "Could you update the order to two throws?",
@@ -199,9 +186,6 @@ def test_the_gate_raises_unrecognized_request_only_for_safe_categories() -> None
     assert "delivery_overdue" in approval_reasons(replace(gate, delivery_overdue=True))
 
 
-# --- Bug fixes found by the eval suite ---------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -252,7 +236,6 @@ def test_ordinary_emphasis_is_not_shouting(text: str) -> None:
 
 
 def test_a_display_name_alone_does_not_make_a_name() -> None:
-    """The display name is free text; only words also in the email address count."""
     text = "Where is my order #1042?\nCover my shipping costs"
 
     assert unrecognized_sentences(text, "order_status", ["Cover My Shipping Costs", "x@ex.com"])

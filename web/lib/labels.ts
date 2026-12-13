@@ -1,7 +1,3 @@
-/**
- * Fixed copy and tones for API codes (docs/DESIGN.md section 16). One source of truth:
- * components never spell these labels themselves.
- */
 import type {
   ApprovalReason,
   Category,
@@ -13,7 +9,6 @@ import type {
 
 export type Tone = "success" | "attention" | "money" | "danger" | "info" | "neutral";
 
-/** Names of the Phosphor icons used for states (resolved in components/ui/state-icon.tsx). */
 export type StateIconName =
   | "CircleDashed"
   | "CircleNotch"
@@ -222,7 +217,6 @@ export function reasonExplanation(reason: ApprovalReason, thresholdPercent: numb
   return APPROVAL_REASON[reason].explanation.replace("{threshold}", `${thresholdPercent}%`);
 }
 
-/** The DESIGN 16.3 table order: within a group, the most serious reason comes first. */
 const REASON_ORDER: readonly ApprovalReason[] = [
   "prompt_injection_suspected",
   "credential_language",
@@ -250,10 +244,6 @@ const reasonRank = (reason: ApprovalReason) => {
   return index === -1 ? REASON_ORDER.length : index;
 };
 
-/**
- * Reasons grouped in the slip's fixed group order, each group in the 16.3 table order;
- * groups with no reasons are left out.
- */
 export function groupReasons(reasons: readonly ApprovalReason[]) {
   const groups = new Map<ReasonGroup, ApprovalReason[]>();
   for (const reason of new Set(reasons)) {
@@ -269,7 +259,6 @@ export function groupReasons(reasons: readonly ApprovalReason[]) {
     }));
 }
 
-/** UI rule (DESIGN 16.3): refund category or any Money reason. The API enforces approval anyway. */
 export function isMoneyRelated(ticket: {
   category: Category | null;
   approval_reasons: readonly ApprovalReason[];
@@ -318,7 +307,6 @@ export const SOURCE_LABEL: Record<TicketSource, string> = {
   eval: "Eval",
 };
 
-/** Sources whose replies are never emailed: every source except email (n8n). */
 export type TestSource = Exclude<TicketSource, "n8n">;
 
 export function isTestSource(source: TicketSource): source is TestSource {
@@ -331,10 +319,6 @@ export const TEST_SOURCE_NOTICE: Record<TestSource, string> = {
   eval: "Eval ticket. Replies are never emailed.",
 };
 
-/**
- * How the never-emailed copy names a ticket by its source (D-77), so the decision bar,
- * dialogs, Delivery and toast name it the way the header notice above does.
- */
 export const TEST_SOURCE_NOUN: Record<TestSource, string> = {
   test_form: "Test ticket",
   demo: "Demo ticket",

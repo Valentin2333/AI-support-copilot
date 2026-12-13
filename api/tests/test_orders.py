@@ -1,5 +1,3 @@
-"""The seed orders provider and the mock Shopify endpoints. No database needed."""
-
 from decimal import Decimal
 
 import pytest
@@ -20,7 +18,6 @@ def provider() -> SeedOrdersProvider:
 
 @pytest.fixture
 def client() -> TestClient:
-    # No `with`: the lifespan (database pool, agent) is not needed for these endpoints.
     settings = Settings(
         database_url=UNREACHABLE_DATABASE_URL,
         llm_mock=True,
@@ -104,7 +101,7 @@ def test_get_order_endpoint_uses_shopify_envelope(client: TestClient) -> None:
     order = response.json()["order"]
     assert order["name"] == "#1042"
     assert order["order_number"] == 1042
-    assert order["total_price"] == "197.00"  # money as decimal strings, like Shopify
+    assert order["total_price"] == "197.00"
     assert Decimal(order["line_items"][0]["price"]) > 0
     assert order["fulfillments"][0]["tracking_company"] == "bpost"
 

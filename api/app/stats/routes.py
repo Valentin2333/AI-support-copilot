@@ -1,5 +1,3 @@
-"""`GET /stats`: operational numbers for the dashboard."""
-
 import logging
 from typing import Annotated
 
@@ -22,6 +20,9 @@ POOL_TIMEOUT_SECONDS = 5.0
 
 @router.get(
     "",
+    description=(
+        "Tickets, approvals, LLM calls (latency, errors, tokens, cost) and a daily series."
+    ),
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Database unavailable"}},
 )
 async def get_stats(
@@ -30,7 +31,6 @@ async def get_stats(
         int, Query(ge=MIN_DAYS, le=MAX_DAYS, description="Calendar days (UTC), today included")
     ] = 7,
 ) -> Stats:
-    """Tickets, approvals, LLM calls (latency, errors, tokens, cost) and a daily series."""
     pool: AsyncConnectionPool = request.app.state.pool
     try:
         async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:

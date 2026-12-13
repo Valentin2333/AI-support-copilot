@@ -1,6 +1,3 @@
-"""The daily demo reset loop and command, without a database: a fake clock drives the loop,
-and the API's wiring is checked with an unreachable database."""
-
 import argparse
 import asyncio
 import logging
@@ -50,7 +47,7 @@ async def test_the_reset_runs_at_the_reset_hour_every_day_and_never_at_start_up(
     async def job() -> ResetResult:
         runs.append(clock.now)
         if len(runs) == 3:
-            raise asyncio.CancelledError  # stands in for shutdown
+            raise asyncio.CancelledError
         return DONE
 
     with pytest.raises(asyncio.CancelledError):
@@ -143,7 +140,7 @@ async def test_the_scheduled_reset_seeds_with_a_real_model_only_when_allowed(
     async def fake_reset(
         settings: Settings, pool: Any, agent: Any, *, seed: bool, force: bool
     ) -> ResetResult:
-        assert not force  # the scheduled reset never forces
+        assert not force
         calls.append(seed)
         return DONE
 
@@ -167,7 +164,6 @@ def test_no_reset_scheduler_without_demo_mode() -> None:
 def test_on_shutdown_the_schedulers_and_runner_stop_while_the_budget_is_still_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Nothing that can call an LLM may outlive the call log and the daily budget."""
     seen: list[tuple[str, bool, bool]] = []
 
     def recording(name: str, close: Any) -> Any:
@@ -187,7 +183,7 @@ def test_on_shutdown_the_schedulers_and_runner_stop_while_the_budget_is_still_in
         pass
 
     assert seen == [("reports", True, True), ("demo", True, True), ("runner", True, True)]
-    assert daily_budget._ledger is None  # and the budget is gone afterwards
+    assert daily_budget._ledger is None
 
 
 @pytest.mark.asyncio
@@ -196,9 +192,6 @@ async def test_the_reset_refuses_without_demo_mode_unless_forced() -> None:
 
     with pytest.raises(ResetNotAllowed):
         await reset_demo(settings, None, None, seed=True, force=False)  # type: ignore[arg-type]
-
-
-# --- The command --------------------------------------------------------------------------
 
 
 def args(force: bool = False, allow_real_llm: bool = False) -> argparse.Namespace:

@@ -2,12 +2,6 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createN8nTicket, EMAILS, getTicket, openTicket, waitUntilProcessed } from "./support";
 
-/**
- * The public demo as the API enforces it (ADR 0009, DESIGN D-49). Runs only against a stack
- * started with DEMO_MODE=true for both the API and the dashboard, and E2E_DEMO=true for the
- * tests (web/README.md "End-to-end tests"). The rest of the suite expects demo mode off: it
- * sends replies through the outbox.
- */
 const RESET = /\d{2}:\d{2} UTC/;
 
 test.describe("public demo (D-49)", () => {
@@ -32,7 +26,6 @@ test.describe("public demo (D-49)", () => {
     expect((await waitUntilProcessed(id)).status).toBe("awaiting_approval");
     await openTicket(page, id);
 
-    // Demo approvals never say "send" (14.7).
     const bar = page.getByTestId("decision-bar");
     await expect(bar.getByRole("button", { name: /send/i })).toHaveCount(0);
     await expect(page.getByTestId("decision-bar-helper")).toHaveText(
@@ -42,7 +35,6 @@ test.describe("public demo (D-49)", () => {
       "Demo: replies are never emailed, even after approval.",
     );
 
-    // The keyboard path asks first; its dialog says nothing is emailed.
     await page.keyboard.press("a");
     const dialog = page.getByTestId("quick-approve-dialog");
     await expect(dialog.getByRole("heading", { name: "Approve this reply?" })).toBeVisible();

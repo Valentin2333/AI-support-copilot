@@ -1,10 +1,3 @@
-"""Shopify-style order models.
-
-Field names follow the Shopify Admin REST API (`name` is the customer-facing "#1042",
-`order_number` the integer 1042, money amounts are decimal strings in `currency`), so a
-real Shopify provider can return these models with little or no mapping.
-"""
-
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
@@ -14,7 +7,6 @@ from pydantic import BaseModel, ConfigDict
 FinancialStatus = Literal[
     "pending", "authorized", "paid", "partially_paid", "partially_refunded", "refunded", "voided"
 ]
-# Shopify reports `null` for an order with nothing shipped yet.
 FulfillmentStatus = Literal["fulfilled", "partial", "restocked"]
 ShipmentStatus = Literal[
     "label_printed",

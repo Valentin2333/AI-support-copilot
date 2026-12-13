@@ -1,9 +1,3 @@
-"""Request signing: the verifier itself, and the dependency on the real signed routes.
-
-Every request here is rejected (or accepted) before any database work, so the app runs
-without its lifespan: no pool, no agent.
-"""
-
 import hashlib
 import hmac
 import json
@@ -47,7 +41,6 @@ BODY = b'{"hello": "world"}'
 
 
 def verify(**changes: Any) -> None:
-    """verify_signature for a correctly signed request, with `changes` applied."""
     arguments: dict[str, Any] = {
         "timestamp_header": str(NOW),
         "signature_header": sign(TEST_KEY_BYTES, NOW, "POST", PATH, BODY),
@@ -59,9 +52,6 @@ def verify(**changes: Any) -> None:
     }
     secret = changes.pop("secret", TEST_KEY_BYTES)
     verify_signature(secret, **(arguments | changes))
-
-
-# --- The verifier ------------------------------------------------------------------
 
 
 def test_the_signed_string_is_exactly_the_documented_format() -> None:
@@ -76,7 +66,7 @@ def test_the_signed_string_is_exactly_the_documented_format() -> None:
 
 def test_a_correct_signature_is_accepted() -> None:
     verify()
-    verify(now=NOW + 300)  # the window's edges are inside it
+    verify(now=NOW + 300)
     verify(now=NOW - 300)
 
 
@@ -142,7 +132,6 @@ def test_each_endpoint_group_has_its_own_secret() -> None:
 
 @pytest.mark.parametrize("other", ["webhook_secret", "outbox_secret", "dashboard_api_token"])
 def test_the_test_form_secret_must_differ_from_every_other_credential(other: str) -> None:
-    """The dashboard's server holds it: it must not double as n8n's or as the token."""
     distinct = Settings(
         webhook_secret=TEST_WEBHOOK_SECRET,
         outbox_secret=TEST_OUTBOX_SECRET,
@@ -171,9 +160,6 @@ def test_rejections_are_logged_at_most_once_per_interval(
     assert "49 more rejected" in caplog.records[-1].getMessage()
 
 
-# --- The dependency on the real routes ---------------------------------------------
-
-
 def make_client(
     secret: SecretStr | None = TEST_WEBHOOK_SECRET,
     outbox_secret: SecretStr | None = TEST_OUTBOX_SECRET,
@@ -188,7 +174,7 @@ def make_client(
             **settings,
         )
     )
-    app.state.pool = None  # lifespan not started: any database access would fail loudly
+    app.state.pool = None
     app.state.intake = None
     return TestClient(app)
 
@@ -212,14 +198,13 @@ def test_without_a_usable_webhook_secret_the_webhook_answers_503(
 ) -> None:
     client = make_client(secret=secret)
 
-    # Even a request signed with that short secret is refused: fail closed.
     key = secret.get_secret_value().encode() if secret else TEST_KEY_BYTES
     response = signed_post(client, "/webhooks/email", {}, key=key)
     outbox_still_works = signed_post(client, "/outbox/claim", {})
 
     assert response.status_code == 503
     assert response.json() == {"detail": "webhook signing is not configured"}
-    assert outbox_still_works.status_code == 422  # signed fine; the payload is empty
+    assert outbox_still_works.status_code == 422
 
 
 @pytest.mark.parametrize("path", OUTBOX_PATHS)
@@ -260,7 +245,7 @@ def test_a_rejection_logs_the_route_not_what_the_caller_sent(
         client.post("/outbox/8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e%0aFAKE%20LOG/result", json={})
         client.post("/outbox/8c0f6f4e-4f7a-4d36-9f55-2f0a5f0f9b0e/result", json={})
 
-    [record] = caplog.records  # the second rejection is only counted
+    [record] = caplog.records
     assert "/outbox/{ticket_id}/result" in record.getMessage()
     assert "FAKE" not in caplog.text
     assert "8c0f6f4e" not in caplog.text
@@ -314,7 +299,7 @@ def test_the_query_string_is_not_signed_and_does_not_matter(client: TestClient) 
 
     response = client.post("/webhooks/email?x=1", content=body, headers=headers)
 
-    assert response.status_code == 422  # signature accepted; the empty payload is not
+    assert response.status_code == 422
 
 
 def test_an_oversize_body_is_refused_before_the_signature_is_checked() -> None:
@@ -336,7 +321,7 @@ def test_an_oversize_body_without_content_length_is_refused() -> None:
         for _ in range(3):
             yield b"x" * 600
 
-    response = client.post("/webhooks/email", content=chunks())  # chunked: no Content-Length
+    response = client.post("/webhooks/email", content=chunks())
 
     assert response.status_code == 413
 
@@ -347,7 +332,7 @@ def test_a_body_at_the_limit_is_read(client: TestClient) -> None:
 
     response = signed_raw(client, "/webhooks/email", body)
 
-    assert response.status_code == 422  # read and verified; then the payload is checked
+    assert response.status_code == 422
 
 
 def test_invalid_json_is_a_422_after_the_signature(client: TestClient) -> None:
@@ -356,7 +341,7 @@ def test_invalid_json_is_a_422_after_the_signature(client: TestClient) -> None:
     assert response.status_code == 422
     [error] = response.json()["detail"]
     assert error["type"] == "json_invalid"
-    assert "input" not in error  # submitted values are never echoed back
+    assert "input" not in error
 
 
 def test_signed_routes_document_their_headers_and_body(client: TestClient) -> None:

@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# Writes the demo server's .env (docs/runbooks/deploy.md). Run it on the server, in your own
-# SSH session, from the repository root:
-#
-#   bash deploy/make-env.sh
-#
-# It generates every secret with openssl, asks for the two values only you have (the
-# OpenRouter API key and, optionally, the dashboard password) without echoing them, and
-# writes .env with mode 600. It prints no secret and refuses to overwrite an existing .env.
-#
-# ENV_FILE=/some/path overrides where it writes (used to test the script).
 
 set -euo pipefail
-# Errors inside $(...) stop the script too.
 shopt -s inherit_errexit
 export LC_ALL=C
 
@@ -24,8 +13,6 @@ die() {
   exit 1
 }
 
-# 32 random bytes as 64 hex characters: above every minimum (32 characters for the signing
-# secrets, the dashboard token and the session secret) and safe inside a database URL.
 random_secret() {
   openssl rand -hex 32
 }
@@ -49,8 +36,6 @@ ask_openrouter_key() {
   printf '%s' "$key"
 }
 
-# The demo shows this password on the public sign-in page (DEMO_MODE=true), so it is an
-# access gate that keeps bots out, not a secret. The dashboard needs at least 12 characters.
 ask_dashboard_password() {
   local password="" again=""
   read -r -s -p "Dashboard password, 12+ characters (Enter to generate one): " password || true
@@ -70,8 +55,6 @@ ask_dashboard_password() {
 }
 
 main() {
-  # Run as root, .env would be owned by root with mode 600 and docker compose run as the
-  # normal user could not read it.
   [[ "$EUID" -ne 0 ]] || die "run this as your normal user, not with sudo; nothing written"
   [[ -e "$env_file" || -L "$env_file" ]] &&
     die "$env_file already exists; it is never overwritten. Move it away first if you really mean to replace it (a new POSTGRES_PASSWORD does not change an existing database)."
@@ -90,7 +73,6 @@ main() {
   test_form_secret="$(random_secret)"
   session_secret="$(random_secret)"
 
-  # The API refuses (503) a dashboard token or test-form secret equal to another secret.
   local duplicates
   duplicates="$(printf '%s\n' "$postgres_password" "$webhook_secret" "$outbox_secret" \
     "$dashboard_api_token" "$test_form_secret" "$session_secret" | sort | uniq -d)"
@@ -99,7 +81,7 @@ main() {
   umask 077
   local tmp_file
   tmp_file="$(mktemp "${env_file}.XXXXXX")"
-  # shellcheck disable=SC2064 # expand now: the path is fixed
+  # shellcheck disable=SC2064
   trap "rm -f '$tmp_file'" EXIT
 
   cat >"$tmp_file" <<EOF

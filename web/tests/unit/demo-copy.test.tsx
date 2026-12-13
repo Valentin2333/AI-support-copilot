@@ -20,8 +20,6 @@ import {
 import { dashboardConfig } from "@/lib/schemas";
 import fixture from "../fixtures/dashboard-config.json";
 
-// D-49: demo copy follows what the API reports in GET /dashboard/config; D-51's warning when it
-// does not confirm demo mode or cannot be read.
 const base = dashboardConfig.parse(fixture);
 const demoOn = { ...base, demo_mode: true, demo_reset_at: "2026-12-13T03:00:00Z" };
 const demoNoReset = { ...base, demo_mode: true, demo_reset_at: null };
@@ -192,7 +190,6 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
     expect(moneyConfirmLabel(email, true)).toBe("Send edited reply");
   });
 
-  // D-77: never-emailed copy names the ticket by its source, like its header notice.
   it.each([
     ["test_form", "Test ticket"],
     ["demo", "Demo ticket"],
@@ -212,7 +209,6 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
       expect(moneyEmailLine(mode)).toBe(`${noun}: nothing is emailed.`);
       expect(moneyConfirmLabel(mode, false)).toBe("Approve");
       expect(moneyConfirmLabel(mode, true)).toBe("Save edited reply");
-      // D-78: nothing is sent, so edit mode says "save", like demo mode.
       expect(decisionBarCopy(mode, { editing: true, money: false })).toEqual({
         primary: "Save edited reply",
         helper: null,
@@ -228,7 +224,6 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
     }
   });
 
-  // D-78: only an email ticket outside demo mode says "sending".
   it("the empty-edit error says sending only where the reply is emailed", () => {
     expect(emptyEditError(sendMode("n8n", false))).toBe(
       "Write a reply before sending, or cancel the edit.",
@@ -245,7 +240,6 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
     expect(approvedToast({ source: "n8n", replyStatus: "none", demoMode: true })).toBe(
       "Approved. Not emailed: this public demo never sends replies.",
     );
-    // Demo mode reported, but the API queued it anyway: the toast says what happened.
     expect(approvedToast({ source: "n8n", replyStatus: "pending", demoMode: true })).toBe(
       "Approved. The reply is queued for sending.",
     );
@@ -290,11 +284,14 @@ describe("dashboard config schema", () => {
 });
 
 describe("replyWasEmailed (D-78)", () => {
-  it("only an email ticket whose reply was queued or sent counts as emailed", () => {
+  it("only an email ticket whose reply was queued or attempted counts as emailed", () => {
     expect(replyWasEmailed(sendMode("n8n", false), "sent")).toBe(true);
     expect(replyWasEmailed(sendMode("n8n", false), "pending")).toBe(true);
     expect(replyWasEmailed(sendMode("n8n", false), "none")).toBe(false);
     expect(replyWasEmailed(sendMode("n8n", true), "none")).toBe(false);
+    expect(replyWasEmailed(sendMode("n8n", true), "sent")).toBe(false);
+    expect(replyWasEmailed(sendMode("n8n", false), "sending")).toBe(true);
+    expect(replyWasEmailed(sendMode("n8n", false), "failed")).toBe(true);
     expect(replyWasEmailed(sendMode("test_form", false), "none")).toBe(false);
   });
 });

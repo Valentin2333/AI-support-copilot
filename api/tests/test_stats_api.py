@@ -1,5 +1,3 @@
-"""/stats validation and the window arithmetic; no database needed."""
-
 from datetime import UTC, datetime
 
 import pytest
@@ -21,7 +19,7 @@ def client() -> TestClient:
         dashboard_api_token=TEST_DASHBOARD_SECRET,
     )
     app = create_app(settings)
-    app.state.pool = None  # lifespan not started: any database access would fail loudly
+    app.state.pool = None
     return dashboard_client(app)
 
 

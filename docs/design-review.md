@@ -14,7 +14,9 @@
 - **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15).
 - **Modern theme v2 round 2 result (commit `a619d9c`):** T-1 to T-5 and T-8 fixed; 0 critical, 0 major, 0 minor, 3 optional (T-6, T-7 and the new R2-1) (section 16).
 - **Theme cross-tab fix result (commit `e4e23ae`, branch `fix/theme-cross-tab`):** R2-1 closed; 0 critical, 0 major, 1 minor (pre-existing copy, outside the change), 2 optional (section 17).
-- **Demo ticket wording result (commit `b59cb64`, branch `fix/demo-ticket-wording`):** X-3 closed; 0 critical, 0 major, 0 minor, 1 optional (Y-1) (section 18). The only verdict line is at the end of the file.
+- **Demo ticket wording result (commit `b59cb64`, branch `fix/demo-ticket-wording`):** X-3 closed; 0 critical, 0 major, 0 minor, 1 optional (Y-1) (section 18).
+- **Review follow-ups result (commit `22892cc`, branch `fix/review-follow-ups`):** Y-1, T-6 and X-2 closed; no new findings (section 19).
+- **Comments removed result (commit `fd039d9`, branch `chore/remove-comments`):** 111 of 112 views pixel-identical to `e3c6230`, one 13-pixel anti-aliasing outlier that does not reproduce; no findings (section 20). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1573,6 +1575,63 @@ All named `followups-<screen>-<width>-<theme>.png` (`forced` for forced colours)
 
 D-78 is in the running app as specified. Never-emailed tickets, and `n8n` tickets in demo mode, say "save" and "approval" everywhere in the edit flow, while email tickets keep "send" and, with `22892cc`, say "before sending" only once a reply has gone to the outbox. Notices of every tone have a full 1 px tone border and no side rule in light, dark and forced colours, and the approval slip keeps its rule. The theme switch no longer paints a stale theme. No layout regression at 375, 768, 1280 or 1440, keyboard focus behaves as before, and axe is clean on 116 scans. No critical or major issues remain.
 
-Reviewed commit: 22892ccc4970400743d76c78884298aa04726096
+Review follow-ups reviewed commit `22892ccc4970400743d76c78884298aa04726096`; its verdict: approved for that commit (superseded by section 20, because `web/` changed afterwards).
+
+---
+
+## 20. Comments and docstrings removed (`chore/remove-comments`)
+
+- **Commit reviewed:** `fd039d9bb696cbd5e82980ace55f56b72e52499b` (head of `chore/remove-comments`), against `e3c6230` (main).
+- **Change in `web/`:** 149 files, 20 insertions and 1,127 deletions. I read every added line of the `web/` diff: all 20 are Biome re-formatting of lines that lost a comment (for example `} catch { // … }` becoming `} catch {}`, a trailing `// --container-split` dropped from `const SPLIT_PX = 960;`, a union type and three test strings losing their end-of-line comments). No removed line is a directive (`"use client"`, `biome-ignore`, `@ts-expect-error`, a Tailwind `@theme`/`@source`/`@import` at-rule). `docs/DESIGN.md` changed in one place, the D-78 implementation note's wording; no token, rule or spec changed. The owner's decision, so no visual or behaviour change is intended.
+- **Setup:**
+  - **Data:** a throwaway database `review_nocomments` on 127.0.0.1:5433 (migrations, ingest, the 10 demo tickets plus `--extra 6`, mock mode), dropped at the end; throwaway secrets generated in the shell and deleted at the end. Before capturing, one demo ticket was approved with an edit and one rejected through the API, so both builds showed the same decided tickets, and a weekly report was generated for the week of 2026-12-07. The shared `copilot` database was not touched.
+  - **Servers:** one API on 8400; production builds (`next build`, `next start`) of `e3c6230` (before) on 3700 and `fd039d9` (after) on 3800, each extracted with `git archive` into a scratch folder. All stopped at the end.
+- **Impeccable:** Operate mode. `audit` (axe on every after view, keyboard focus order and focus rings), `adapt` (375, 768, 1280, 1440) and `critique` against `craft-floor.md`, here as a no-regression check: an identical render inherits section 19's assessment. The detector (`impeccable detect --json`) on the 67 changed `web/app` and `web/components` files returned one finding, the known `side-tab` false positive on `customer-email.tsx` (the 2 px rule DESIGN 21.3 specifies; sections 10, 11 and 16 note it), present in the before tree too. `polish` not run: this round only reviews.
+- **Method:** one Playwright script captured each view on the before build and then on the after build straight away (so relative times match), in light and dark at 375, 768, 1280 and 1440 (full page; dialogs at the viewport), with reduced motion and animations disabled, then compared the two PNGs pixel by pixel (any channel difference counts). Views: sign-in (signed out), inbox, a ticket awaiting approval, its quick-approve dialog (`a`), a money ticket, its money dialog ("Review and approve…"), the edited, rejected and auto-approved tickets, stats, the reports list, the week report, test email, and test email after an empty submit (error summary). Nothing was approved during capture, so both builds saw the same data.
+
+### 20.1 Pixel comparison
+
+| | Result |
+|---|---|
+| Views compared | 112 (14 screens x 4 widths x 2 themes) |
+| Pixels compared | 139,813,850 |
+| Views with identical pixels | 111 |
+| Views with any difference | 1: `ticket-money-1280-light`, 13 pixels |
+| Page size differences | none |
+
+The 13 pixels sit on the rounded corners of the inbox's Category select (x 405 to 591, y 163 to 194) and each differs by 1 in one colour channel (for example `158,165,163` against `158,166,163`): anti-aliasing. It does not reproduce. I captured that view three more times on each build: before against before, after against after and before against after were all 0 pixels, and the after image from the main run equals the re-runs, so the outlier was the first before capture. I count this as rasterisation noise, not a change.
+
+### 20.2 Keyboard and behaviour
+
+- **Focus order:** the first 15 Tab stops on the inbox and on a ticket at 1440 light have the same element, name and focus ring (2 px solid `rgb(19, 107, 120)`) on both builds.
+- **Interactions:** `a` opened the quick-approve dialog, "Review and approve…" opened the money dialog and an empty test-email submit showed the error summary on both builds at every width and theme; the dialog captures are pixel-identical.
+- **Page errors:** none on either build.
+
+### 20.3 axe (`fd039d9`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice: **0 violations on 112 scans**, one per after view in 20.1.
+
+### 20.4 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| — | — | — | No findings. The rendered app is the same as `e3c6230`. | — |
+
+X-1 and T-7 remain optional, with no change requested (19.5).
+
+### 20.5 Not tested, and limits
+
+- Demo mode, the budget-reached and API-down states, failed and processing tickets, forced colours and toasts after a decision were not captured this round; they were covered at `22892cc` (section 19), and this commit changes no markup, class, token or copy in `web/`. The removed code is comments only, so their render is expected to be the same, but I did not see it.
+- Chromium only, emulated themes, no real screen reader or phone. I did not run the engineer's vitest or Playwright suites.
+
+### 20.6 Screenshots
+
+All named `nocomments-<screen>-<width>-<theme>.png`, the same 22 views in `before/` (`e3c6230`) and `after/` (`fd039d9`): `sign-in` (1440 light, 375 dark), `inbox` (375, 768, 1280, 1440 light; 1440 dark), `ticket-approval` (1280 light, 375 dark), `dialog-quick` (1440 light, 375 light), `dialog-money` (1440 dark, 768 light), `ticket-edited` (768 light), `ticket-rejected` (1440 dark), `ticket-auto` (1280 dark), `stats` (1440 light, 375 dark), `reports` (1440 light), `report-week` (1280 dark), `test-email` (1440 light), `test-email-error` (768 dark). Each pair is pixel-identical. The other 90 views were compared but not kept.
+
+### 20.7 Verdict
+
+Removing the comments changed nothing a user can see or use: 111 of 112 views are pixel-identical between `e3c6230` and `fd039d9` and the last differs by 13 anti-aliased pixels that do not reproduce; focus order, dialogs and validation behave the same, and axe is clean on 112 scans. No critical or major issues remain.
+
+Reviewed commit: fd039d9bb696cbd5e82980ace55f56b72e52499b
 
 Verdict: APPROVED

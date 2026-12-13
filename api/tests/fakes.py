@@ -1,5 +1,3 @@
-"""Test doubles for the agent: fixed policy hits and a scriptable mock-mode chat."""
-
 from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel
@@ -35,8 +33,6 @@ async def fixed_search(query: str, k: int) -> list[PolicyHit]:
 
 
 class ScriptedChat:
-    """Mock-mode chat that can override or fail individual tasks."""
-
     def __init__(
         self,
         overrides: dict[str, Callable[[], BaseModel]] | None = None,

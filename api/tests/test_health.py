@@ -1,11 +1,8 @@
-"""Unit tests for the health endpoints. They need no database."""
-
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 
-# A port nothing listens on, so connections are refused immediately.
 UNREACHABLE_DATABASE_URL = "postgresql://nobody:nothing@127.0.0.1:1/nowhere"
 
 

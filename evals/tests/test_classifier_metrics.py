@@ -1,5 +1,3 @@
-"""Classifier metrics, checked by hand and against scikit-learn."""
-
 import pytest
 from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support
 
@@ -19,13 +17,11 @@ def test_accuracy_precision_recall_and_f1_by_hand() -> None:
     assert refund.precision == pytest.approx(2 / 3)
     assert refund.recall == pytest.approx(2 / 3)
     complaint = m.per_category["complaint"]
-    assert complaint.precision is None  # never predicted
+    assert complaint.precision is None
     assert complaint.recall == 0.0
     assert complaint.f1 == 0.0
     absent = m.per_category["return"]
     assert (absent.support, absent.precision, absent.recall, absent.f1) == (0, None, None, None)
-    # Macro F1 over the four categories with cases: refund 2/3, order_status 1/2,
-    # complaint 0, other 2/3.
     assert m.macro_f1 == pytest.approx((2 / 3 + 1 / 2 + 0 + 2 / 3) / 4)
 
 
@@ -57,8 +53,6 @@ def test_confusion_matrix_rows_are_expected_and_columns_predicted() -> None:
 def test_money_safety_counts_money_tickets_given_safer_looking_categories() -> None:
     m = classification_metrics(EXPECTED, PREDICTED).money
 
-    # Money tickets: three refunds and a complaint. Missed: one refund as order_status
-    # (no money, auto-approvable) and the complaint as other (no money, not auto).
     assert m.money_cases == 4
     assert m.mislabelled == 2
     assert m.labelled_without_money == 2

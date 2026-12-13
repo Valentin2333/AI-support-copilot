@@ -34,7 +34,6 @@ const LABELS: Record<TestEmailField, string> = {
 
 const fieldId = (field: TestEmailField) => `test-email-${field}`;
 
-/** The test email form (DESIGN 21.7, 15.3). */
 export function TestEmailForm() {
   const router = useRouter();
   const showToast = useToast();
@@ -54,10 +53,6 @@ export function TestEmailForm() {
   const dirty = !submitted.current && Object.values(values).some((value) => value.trim() !== "");
   useLeaveGuard(dirty, (proceed) => setLeaving(() => proceed));
 
-  // Validation timing (DESIGN 15.3, D-37): nothing is checked on blur before the first submit,
-  // so no error line can appear and push the submit button away from the pointer. Every
-  // submit checks every field. After the first submit, a field re-checks on blur and its
-  // error clears as soon as the input is valid.
   const attempted = useRef(false);
 
   function fieldError(field: TestEmailField, next: TestEmailValues): string | undefined {
@@ -331,7 +326,6 @@ export function TestEmailForm() {
   );
 }
 
-/** "1,204 / 20,000"; announced only within 10% of the limit (DESIGN 15.3). */
 function CharacterCount({ count, limit }: { count: number; limit: number }) {
   const near = count >= limit * 0.9;
   return (

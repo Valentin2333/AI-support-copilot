@@ -15,11 +15,6 @@ const ITEMS = [
   { href: "/test-email", label: "Test email", Icon: PaperPlaneTilt, match: ["/test-email"] },
 ] as const;
 
-/**
- * Primary navigation (DESIGN 12.1), shared by the sidebar and the mobile drawer. The current
- * item is a raised surface on the frame with a 2 px indicator bar (D-58), so selection is
- * never colour alone.
- */
 export function NavList({
   initialNeedsApproval,
   onNavigate,
@@ -68,7 +63,6 @@ export function AccountBlock({ name }: { name: string }) {
       <p className="truncate px-3 text-small text-fg-secondary" title={name}>
         Signed in as <span className="font-medium text-fg">{name}</span>
       </p>
-      {/* Unsent reply edits stay in this browser tab until sign-out clears them. */}
       <form action={signOut} onSubmit={clearReplyDraftsInThisTab}>
         <button
           type="submit"

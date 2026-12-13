@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# Design merge gate: decides whether a set of changed files may be merged.
-#
-# Usage:  design-gate.sh <head-commit>  < changed-file-paths (one per line)
-# Exit 0: allowed. Exit 1: blocked, with the reason printed on stdout.
-#
-# Used by the Claude Code PreToolUse hook (.claude/hooks/gate-pr-merge.sh) and by CI.
-# Evidence is read from the head commit itself (not the working tree), so it reflects
-# exactly what would be merged.
 set -euo pipefail
 
 head="${1:?usage: design-gate.sh <head-commit> < changed-files}"
 readonly REVIEW_FIRST="Run the UI design review first."
 readonly REVIEW_DOC="docs/design-review.md"
 
-# The empty web/ placeholder from milestone 1. Changing only these is not frontend work.
 is_scaffold_file() {
   case "$1" in
     web/.gitkeep | web/README.md) return 0 ;;
@@ -21,7 +12,6 @@ is_scaffold_file() {
   esac
 }
 
-# Reads paths on stdin and prints those that are real frontend implementation files.
 frontend_only() {
   local path
   while IFS= read -r path || [[ -n "$path" ]]; do
@@ -59,7 +49,6 @@ for dir in docs/screenshots/before docs/screenshots/after; do
   [[ "$(image_count_at_head "$dir")" -gt 0 ]] || problems+=("$dir/ has no screenshots")
 done
 
-# Screenshots from an earlier PR do not count: this change must add or update "after" shots.
 grep -qiE '^docs/screenshots/after/.+\.(png|jpe?g|webp)$' <<<"$changed_files" ||
   problems+=("this change adds no new screenshots under docs/screenshots/after/")
 
@@ -79,7 +68,6 @@ if file_exists_at_head "$REVIEW_DOC"; then
   elif ! git merge-base --is-ancestor "$reviewed" "$head"; then
     problems+=("reviewed commit $reviewed is not part of this branch")
   else
-    # The review only counts if no frontend file changed after the reviewed commit.
     changed_since="$(git -c core.quotePath=false diff --no-renames --name-only "$reviewed" "$head" -- web/ | frontend_only)"
     if [[ -n "$changed_since" ]]; then
       problems+=("frontend files changed after the reviewed commit ${reviewed:0:7}, e.g. $(head -n1 <<<"$changed_since")")

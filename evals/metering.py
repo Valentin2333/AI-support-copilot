@@ -1,15 +1,3 @@
-"""Token and cost accounting for real-model runs.
-
-`ChatClient.complete` returns only the validated answer; it does not expose usage yet
-(milestone 5 adds an LLM call log). So that the eval needs no change to the app, the
-runner wraps `litellm.acompletion` in this process only and reads the usage of every
-response. Mock mode never imports LiteLLM and records nothing.
-
-Cost comes from the response itself when the provider reports it (OpenRouter puts a
-`cost` in `usage`), otherwise from LiteLLM's price map. When neither knows the model, the
-cost is reported as unknown rather than as zero.
-"""
-
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -22,7 +10,7 @@ class Usage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost_usd: float = 0.0
-    calls_without_cost: int = 0  # calls whose cost nobody reported
+    calls_without_cost: int = 0
 
     def add(self, other: "Usage") -> None:
         self.calls += other.calls
@@ -33,13 +21,10 @@ class Usage(BaseModel):
 
 
 class UsageMeter:
-    """Collects usage per measured block (one case, or one judge call)."""
-
     def __init__(self) -> None:
         self._current: Usage | None = None
 
     def install(self) -> None:
-        """Wrap `litellm.acompletion` so every real chat call reports to this meter."""
         import litellm
 
         original: Callable[..., Awaitable[Any]] = litellm.acompletion
@@ -75,7 +60,6 @@ class UsageMeter:
 
 
 def response_cost(response: Any) -> float | None:
-    """The provider's reported cost, else LiteLLM's estimate, else None."""
     reported = getattr(getattr(response, "usage", None), "cost", None)
     if isinstance(reported, int | float):
         return float(reported)

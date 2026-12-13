@@ -15,12 +15,6 @@ import {
 } from "@/lib/test-email";
 import { signedHeaders, TEST_FORM_PATH } from "@/lib/webhook-signing";
 
-/**
- * Creates a test ticket through the API's own route for the test form. The body is built
- * once, signed with TEST_FORM_SECRET (never n8n's WEBHOOK_SECRET) and sent byte for byte as
- * signed. There is no `source` field: the route sets 'test_form' itself, and its replies are
- * never emailed.
- */
 export async function createTestEmail(values: TestEmailValues): Promise<TestEmailResult> {
   const session = await getSession();
   if (!session) {
@@ -128,7 +122,6 @@ function refusal(tone: "danger" | "attention", title: string, body: string): Tes
   return { ok: false, fieldErrors: {}, notice: { tone, title, body } };
 }
 
-/** Pydantic's messages start with "Value error, "; the rest is written for people. */
 function apiFieldMessage(message: string): string {
   const text = message.replace(/^Value error, /, "");
   return text.charAt(0).toUpperCase() + text.slice(1);

@@ -1,5 +1,3 @@
-"""`GET /reports/weekly`: stored weekly reports, for the dashboard."""
-
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,18 +28,22 @@ UNAVAILABLE: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.get("", responses=UNAVAILABLE)
+@router.get(
+    "",
+    description="Which weeks have a report, newest first.",
+    responses=UNAVAILABLE,
+)
 async def list_weekly_reports(
     request: Request,
     limit: Annotated[int, Query(ge=1, le=104, description="Most recent weeks first")] = 26,
 ) -> list[WeeklyReportSummary]:
-    """Which weeks have a report, newest first."""
     async with database(request) as conn:
         return await list_reports(conn, limit)
 
 
 @router.get(
     "/{week_start}",
+    description="One week's metrics and its rendered markdown. `week_start` is a Monday (UTC).",
     responses={
         **UNAVAILABLE,
         status.HTTP_404_NOT_FOUND: {"description": "No report for that week"},
@@ -49,7 +51,6 @@ async def list_weekly_reports(
     },
 )
 async def get_weekly_report(request: Request, week_start: date) -> WeeklyReport:
-    """One week's metrics and its rendered markdown. `week_start` is a Monday (UTC)."""
     if week_start.weekday() != 0:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="week_start must be a Monday"

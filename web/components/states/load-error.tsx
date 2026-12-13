@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { type LoadErrorKind, loadErrorCopy } from "@/lib/error-copy";
 
-/** A failed read, with "Try again" that re-runs the Server Component (DESIGN 20.3). */
 export function LoadError({ kind, className }: { kind: LoadErrorKind; className?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();

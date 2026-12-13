@@ -1,4 +1,3 @@
-# Keep the build context small and free of local state and secrets.
 .venv/
 __pycache__/
 *.py[cod]

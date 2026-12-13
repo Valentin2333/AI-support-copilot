@@ -1,4 +1,3 @@
-/** Inbox views and the URL state of the queue (docs/DESIGN.md section 5). */
 import { CATEGORIES, type Category, type TicketStatus } from "./schemas";
 
 export const VIEWS = [
@@ -42,7 +41,6 @@ function read(params: ParamSource, name: string): string | null {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
 }
 
-/** Reads the queue filters from URL search params; anything unknown falls back to defaults. */
 export function parseFilters(params: ParamSource): QueueFilters {
   const view = read(params, "view");
   const category = read(params, "category");
@@ -56,7 +54,6 @@ export function parseFilters(params: ParamSource): QueueFilters {
   };
 }
 
-/** The query string for a set of filters, without defaults ("" when everything is default). */
 export function filtersToQuery(filters: QueueFilters): string {
   const params = new URLSearchParams();
   if (filters.view !== DEFAULT_VIEW) params.set("view", filters.view);

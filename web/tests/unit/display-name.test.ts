@@ -11,7 +11,6 @@ describe("checkDisplayName", () => {
   it("normalises like the API (NFKC) before counting", () => {
     expect(checkDisplayName("Ｄａｎａ")).toEqual({ ok: true, name: "Dana" });
     expect(checkDisplayName("Dana\u00a0Smith")).toEqual({ ok: true, name: "Dana Smith" });
-    // One character that NFKC expands to 18: 5 of them are over 80.
     expect(checkDisplayName("\ufdfa".repeat(5)).ok).toBe(false);
   });
 
@@ -43,9 +42,9 @@ describe("checkDisplayName", () => {
     "Auto",
     "auto.",
     "System",
-    "ѕystem", // Cyrillic dze
-    "аuto", // Cyrillic a
-    "ＳＹＳＴＥＭ", // full-width
+    "ѕystem",
+    "аuto",
+    "ＳＹＳＴＥＭ",
     "sÿstém",
   ])("refuses the reserved look-alike %s", (name) => {
     expect(isReservedName(name)).toBe(true);
@@ -71,7 +70,6 @@ describe("safeNextPath", () => {
     ["/sign-in?next=/x", "/inbox"],
     ["/api/tickets", "/inbox"],
     ["/inbox?view=all#top", "/inbox?view=all#top"],
-    // Tabs and newlines are dropped by URL parsers: "/\t/evil" would become "//evil".
     ["/\t/evil.example", "/inbox"],
     ["/\n/evil.example", "/inbox"],
     ["/\r/evil.example", "/inbox"],
@@ -79,13 +77,10 @@ describe("safeNextPath", () => {
     ["/\u007f/evil.example", "/inbox"],
     ["\t//evil.example", "/inbox"],
     ["/\\/evil.example", "/inbox"],
-    // Percent-encoded control characters stay encoded: still a path on this site.
     ["/%09/evil.example", "/%09/evil.example"],
     ["/%2F%2Fevil.example", "/%2F%2Fevil.example"],
-    // Dot segments resolve on this site, never off it.
     ["/../../evil.example", "/evil.example"],
     ["/x/../sign-in", "/inbox"],
-    // Dot segments that collapse into "//": checked again after normalising.
     ["/.//evil.com", "/inbox"],
     ["/x/..//evil.com", "/inbox"],
     ["/%2e//evil.com", "/inbox"],

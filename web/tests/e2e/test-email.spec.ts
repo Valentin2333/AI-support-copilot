@@ -10,11 +10,9 @@ test.describe("test email", () => {
     const email = page.getByLabel("Customer email");
     await email.fill("not-an-email");
     await email.blur();
-    // Nothing moves under the pointer before the first submit.
     await expect(email).not.toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("#test-email-from_email-error")).toHaveCount(0);
 
-    // A single click submits and reports both problems at once.
     await page.getByRole("button", { name: "Create test ticket" }).click();
     const summary = page.getByTestId("error-summary");
     await expect(summary).toBeFocused();
@@ -22,7 +20,6 @@ test.describe("test email", () => {
     await expect(summary).toContainText("Enter an email address like name@example.com.");
     await expect(page.getByLabel(/^Message/)).toHaveAttribute("aria-invalid", "true");
 
-    // After the first submit, a fixed field clears as soon as it is valid.
     await email.fill("jane@example.com");
     await expect(email).not.toHaveAttribute("aria-invalid", "true");
     await expect(summary.getByRole("link")).toHaveCount(1);
@@ -32,24 +29,20 @@ test.describe("test email", () => {
     await page.goto("/test-email");
     await expect(page.getByRole("heading", { level: 1, name: "Send a test email" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Nothing is emailed" })).toBeVisible();
-    // Hydrated: a submit before React attaches would be a plain form post.
     await page.waitForLoadState("networkidle");
 
-    // Two errors: a summary that takes focus and links to the fields.
     await page.getByRole("button", { name: "Create test ticket" }).click();
     const summary = page.getByTestId("error-summary");
     await expect(summary).toBeFocused();
     await expect(summary.getByRole("link")).toHaveCount(2);
     await expect(page.getByLabel("Customer email")).toHaveAttribute("aria-invalid", "true");
 
-    // A format error on blur.
     await page.getByLabel("Customer email").fill("Jane <jane@example.com>");
     await page.getByLabel("Customer email").blur();
     await expect(page.locator("#test-email-from_email-error")).toHaveText(
       "Enter an email address like name@example.com.",
     );
 
-    // Typed text is protected when an example would replace it.
     await page.getByRole("button", { name: "Refund for a damaged item" }).click();
     const replace = page.getByTestId("replace-dialog");
     await expect(replace).toBeVisible();
