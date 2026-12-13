@@ -12,8 +12,11 @@ export type ApiFailureKind =
   | "conflict"
   | "validation"
   | "rate_limited"
+  | "too_large"
   | "invalid_response"
   | "unknown";
+
+export type ValidationIssue = { loc: (string | number)[]; type: string | null };
 
 export type ApiFailure = {
   kind: ApiFailureKind;
@@ -21,6 +24,10 @@ export type ApiFailure = {
   detail: string | null;
   fieldErrors: { field: string; message: string }[];
   retryAfterS: number | null;
+  code?: string | null;
+  codeField?: string | null;
+  blockingFields?: { document_id: string; name: string }[];
+  issues?: ValidationIssue[];
 };
 
 export type ApiResult<T> = { ok: true; data: T; status: number } | { ok: false; error: ApiFailure };
@@ -103,25 +110,31 @@ async function readJson(response: Response): Promise<{ payload: unknown; timedOu
 }
 
 function failure(kind: ApiFailureKind, status: number | null, detail: string | null) {
-  return {
-    ok: false as const,
-    error: { kind, status, detail, fieldErrors: [], retryAfterS: null },
-  };
+  const error: ApiFailure = { kind, status, detail, fieldErrors: [], retryAfterS: null };
+  return { ok: false as const, error };
 }
 
 function describeFailure(response: Response, payload: unknown): ApiFailure {
   const parsed = apiErrorBody.safeParse(payload);
-  const detail =
-    parsed.success && typeof parsed.data.detail === "string" ? parsed.data.detail : null;
-  const fieldErrors =
-    parsed.success && Array.isArray(parsed.data.detail)
-      ? parsed.data.detail.map((item) => ({
-          field: String(item.loc?.at(-1) ?? ""),
-          message: item.msg,
-        }))
-      : [];
+  const raw = parsed.success ? parsed.data.detail : null;
+  const detail = typeof raw === "string" ? raw : null;
+  const list = Array.isArray(raw) ? raw : [];
+  const coded = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+  const fieldErrors = list.map((item) => ({
+    field: String(item.loc?.at(-1) ?? ""),
+    message: item.msg,
+  }));
   const status = response.status;
-  const base = { status, detail, fieldErrors, retryAfterS: null };
+  const base = {
+    status,
+    detail,
+    fieldErrors,
+    retryAfterS: null,
+    code: coded?.code ?? null,
+    codeField: coded?.field ?? null,
+    blockingFields: coded?.fields ?? [],
+    issues: list.map((item) => ({ loc: item.loc ?? [], type: item.type ?? null })),
+  };
 
   if (status === 401) return { ...base, kind: "not_configured" };
   if (status === 503) {
@@ -131,6 +144,7 @@ function describeFailure(response: Response, payload: unknown): ApiFailure {
   if (status === 404) return { ...base, kind: "not_found" };
   if (status === 409) return { ...base, kind: "conflict" };
   if (status === 422) return { ...base, kind: "validation" };
+  if (status === 413) return { ...base, kind: "too_large" };
   if (status === 429) {
     const retryAfter = Number.parseInt(response.headers.get("retry-after") ?? "", 10);
     return {

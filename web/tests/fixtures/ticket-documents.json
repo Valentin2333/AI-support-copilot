@@ -1,0 +1,296 @@
+{
+  "id": "cedd03db-bd3b-4981-bf4f-cf5093f31f2d",
+  "message_id": "<demo-invoice-amount-mismatch-1046@quillmoss.example>",
+  "customer_email": "pablo.navarro@example.com",
+  "customer_name": "Pablo Navarro",
+  "subject": "My invoice shows a different total",
+  "source": "demo",
+  "received_at": "2026-12-13T01:46:13.491798Z",
+  "status": "awaiting_approval",
+  "category": "other",
+  "confidence": 0.45,
+  "order_number": "1046",
+  "approval_required": true,
+  "approval_reasons": [
+    "category_not_auto_approvable",
+    "low_confidence",
+    "money_in_ticket",
+    "model_written_reply",
+    "has_document",
+    "document_needs_review",
+    "document_amount_mismatch"
+  ],
+  "decision_action": null,
+  "reply_status": "none",
+  "failure_reason": null,
+  "created_at": "2026-12-13T21:46:16.355596Z",
+  "updated_at": "2026-12-13T21:46:17.262488Z",
+  "llm_cost_usd": 0,
+  "body": "Hello, the invoice I attached shows a different total from what I expected for my overshirt. Could you check it for me?\n\nPablo",
+  "intent": "General enquiry that fits no specific category.",
+  "order_snapshot": {
+    "id": 5600001046,
+    "name": "#1046",
+    "note": null,
+    "tags": [],
+    "email": "pablo.navarro@example.com",
+    "refunds": [],
+    "currency": "EUR",
+    "customer": {
+      "id": 7300111,
+      "email": "pablo.navarro@example.com",
+      "last_name": "Navarro",
+      "first_name": "Pablo"
+    },
+    "total_tax": "17.03",
+    "created_at": "2026-11-25T14:39:16+01:00",
+    "line_items": [
+      {
+        "id": 104601,
+        "sku": "LS-OVR-M",
+        "price": "109.00",
+        "title": "Linen Overshirt",
+        "quantity": 1,
+        "variant_title": "M / Oat",
+        "fulfillment_status": "fulfilled"
+      }
+    ],
+    "updated_at": "2026-11-25T14:39:16+01:00",
+    "total_price": "98.10",
+    "cancelled_at": null,
+    "fulfillments": [
+      {
+        "id": 10461,
+        "status": "success",
+        "created_at": "2026-11-26T15:01:00+01:00",
+        "delivered_at": "2026-11-29T12:44:00+01:00",
+        "tracking_url": "https://tracking.example.com/dhl-parcel/JJD00039000010460",
+        "line_item_ids": [104601],
+        "shipment_status": "delivered",
+        "tracking_number": "JJD00039000010460",
+        "tracking_company": "DHL Parcel",
+        "estimated_delivery_at": "2026-12-01",
+        "last_tracking_event_at": null
+      }
+    ],
+    "order_number": 1046,
+    "cancel_reason": null,
+    "discount_codes": [
+      {
+        "code": "WELCOME10",
+        "type": "percentage",
+        "amount": "10.90"
+      }
+    ],
+    "shipping_lines": [
+      {
+        "price": "0.00",
+        "title": "Standard"
+      }
+    ],
+    "subtotal_price": "109.00",
+    "total_discounts": "10.90",
+    "financial_status": "paid",
+    "shipping_address": {
+      "zip": "46001",
+      "city": "Valencia",
+      "country": "Spain",
+      "address1": "Calle del Olivo 9",
+      "last_name": "Navarro",
+      "first_name": "Pablo",
+      "country_code": "ES"
+    },
+    "fulfillment_status": "fulfilled",
+    "total_shipping_price": "0.00"
+  },
+  "citations": [
+    {
+      "chunk_id": "payment-and-billing#invoices-and-vat",
+      "doc_slug": "payment-and-billing",
+      "doc_title": "Payment and billing",
+      "heading": "Payment and billing > Invoices and VAT",
+      "content": "Every order confirmation includes a VAT invoice as a PDF. If you need an invoice with a company name and VAT number, add them at checkout. We can reissue an invoice with corrected company details within 30 days of the order date, but we cannot change the order total or the delivery country on an invoice.",
+      "content_hash": "cdf776916f38e33951c7f0cc54982ca32ba49dcf51cdc5a234648724695ec9a2",
+      "score": 0.182,
+      "is_current": true
+    }
+  ],
+  "tool_calls": [
+    {
+      "tool": "check_document_order",
+      "input": {
+        "order_number": "1046"
+      },
+      "result": "exists; belongs to the sender"
+    },
+    {
+      "tool": "lookup_order",
+      "input": {
+        "source": "document",
+        "order_number": "1046"
+      },
+      "result": "#1046 (paid, fulfilled)"
+    },
+    {
+      "tool": "search_policies",
+      "input": {
+        "k": 4,
+        "query": "General enquiry that fits no specific category. My invoice shows a different total. Hello, the invoice I attached shows a different total from what I expected for my overshirt. Could you check it for me? Pablo"
+      },
+      "result": "4 chunk(s): payment-and-billing#invoices-and-vat, order-changes-and-cancellations#pre-orders, product-care-and-sizing#how-do-your-linen-clothes-fit, payment-and-billing#overview"
+    }
+  ],
+  "decision_summary": "General enquiry acknowledged and passed to staff.",
+  "draft_reply": "Hi Pablo,\n\nThank you for your message. I have passed your message to a member of our support team. They review every request like this personally and will reply to you by email, usually within two business days. We can't confirm an outcome before that review.\n\nWarm regards,\nThe Quillmoss Supply Co. support team",
+  "final_reply": null,
+  "decided_by": null,
+  "decided_at": null,
+  "decision_note": null,
+  "error": null,
+  "reprocessed_by": null,
+  "reprocessed_at": null,
+  "reply_claimed_at": null,
+  "reply_sent_at": null,
+  "reply_error": null,
+  "reply_retried_by": null,
+  "reply_retried_at": null,
+  "llm_usage": {
+    "calls": 4,
+    "prompt_tokens": 2124,
+    "completion_tokens": 204,
+    "total_tokens": 2328,
+    "tokens_estimated": true,
+    "cost_usd": 0,
+    "calls_without_cost": 0,
+    "total_latency_ms": 0,
+    "errors": 0,
+    "timeouts": 0,
+    "fallback_used": false,
+    "is_mock": true,
+    "models": ["mock/deterministic-v1", "mock/lexical-hash-v1"]
+  },
+  "documents": [
+    {
+      "id": "41af0845-277d-4d73-8cca-d6a23dd20eb5",
+      "position": 1,
+      "filename": "invoice-INV-1046.pdf",
+      "sample_id": "invoice-1046-amount-mismatch",
+      "detected_type": "pdf",
+      "size_bytes": 1404,
+      "sha256": "b8e59aa8a741059a5858766d321da625611e24264c71e1839e40fd2ddfd05165",
+      "pages": 1,
+      "status": "extracted",
+      "method": "text_layer",
+      "document_type": "invoice",
+      "error_type": null,
+      "created_at": "2026-12-13T21:46:16.355596Z",
+      "extracted_at": "2026-12-13T21:46:17.106233Z",
+      "fields": [
+        {
+          "name": "order_number",
+          "value": "1046",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "sure",
+          "reasons": [],
+          "used": true,
+          "blocks_approval": false,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": null
+        },
+        {
+          "name": "document_date",
+          "value": "2026-11-25",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "sure",
+          "reasons": [],
+          "used": true,
+          "blocks_approval": false,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": null
+        },
+        {
+          "name": "total_amount",
+          "value": "109.00",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "unsure",
+          "reasons": [
+            {
+              "code": "amount_mismatch",
+              "expected": "98.10"
+            }
+          ],
+          "used": true,
+          "blocks_approval": true,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": null
+        },
+        {
+          "name": "currency",
+          "value": "EUR",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "sure",
+          "reasons": [],
+          "used": true,
+          "blocks_approval": false,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": null
+        },
+        {
+          "name": "seller_name",
+          "value": "Quillmoss Supply Co.",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "not_checked",
+          "reasons": [],
+          "used": false,
+          "blocks_approval": false,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": null
+        },
+        {
+          "name": "line_items",
+          "value": "[{\"description\":\"Linen Overshirt\",\"quantity\":1,\"amount\":\"109.00\"}]",
+          "source": "text_layer",
+          "page": 1,
+          "verdict": "not_checked",
+          "reasons": [],
+          "used": false,
+          "blocks_approval": false,
+          "will_reprocess": false,
+          "confirmed_value": null,
+          "confirmed_by": null,
+          "confirmed_at": null,
+          "line_items": [
+            {
+              "description": "Linen Overshirt",
+              "quantity": 1,
+              "amount": "109.00"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "history": [],
+  "order_lookup": "found",
+  "found_by_document": true
+}

@@ -1,3 +1,4 @@
+import { refusedForFields } from "./documents";
 import type { DecisionAction, ReplyStatus, TicketStatus } from "./schemas";
 
 export type ActionResult =
@@ -24,15 +25,25 @@ export type ActionResult =
         | "not_found"
         | "conflict"
         | "validation"
+        | "too_large"
         | "invalid_response"
         | "unknown";
       detail?: string | null;
       retryAfterS?: number;
+      code?: string | null;
+      blockingCount?: number;
     };
 
 export type ActionFailure = Extract<ActionResult, { ok: false }>;
 
+export const FIELDS_UNCONFIRMED = "document_fields_unconfirmed";
+
+export function isFieldsConflict(failure: ActionFailure): boolean {
+  return failure.kind === "conflict" && failure.code === FIELDS_UNCONFIRMED;
+}
+
 export function decisionErrorCopy(failure: ActionFailure): string {
+  if (isFieldsConflict(failure)) return refusedForFields(failure.blockingCount ?? 0);
   switch (failure.kind) {
     case "conflict":
       return "This ticket was already decided by someone else. Reload to see their decision.";

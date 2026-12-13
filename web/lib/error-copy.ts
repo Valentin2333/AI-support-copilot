@@ -7,6 +7,7 @@ export type LoadErrorKind =
   | "conflict"
   | "validation"
   | "rate_limited"
+  | "too_large"
   | "invalid_response"
   | "unknown";
 

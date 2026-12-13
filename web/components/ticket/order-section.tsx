@@ -21,12 +21,14 @@ export function OrderSection({
   lookup,
   orderNumber,
   deliveryOverdue,
+  foundThrough = null,
 }: {
   order: OrderSnapshot | null;
   snapshotPresent: boolean;
   lookup: OrderLookup | null | undefined;
   orderNumber: string | null;
   deliveryOverdue: boolean;
+  foundThrough?: string | null;
 }) {
   if (!order) {
     return (
@@ -39,6 +41,11 @@ export function OrderSection({
   }
   return (
     <Section title={`Order ${order.name}`} testId="order">
+      {foundThrough ? (
+        <p data-testid="found-through" className="text-small text-fg-secondary wrap-anywhere">
+          {foundThrough}
+        </p>
+      ) : null}
       {lookup === "found_by_email" ? (
         <p className="text-small text-fg-tertiary">
           The email names no order number; this is the customer&rsquo;s most recent order.

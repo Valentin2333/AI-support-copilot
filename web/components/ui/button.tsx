@@ -5,6 +5,7 @@ import { cn } from "./cn";
 
 export type ButtonVariant =
   | "primary"
+  | "primary-blocked"
   | "secondary"
   | "ghost"
   | "ghost-canvas"
@@ -15,6 +16,7 @@ export type ButtonSize = "sm" | "md" | "lg";
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     "bg-accent text-fg-on-accent hover:bg-accent-hover active:bg-accent-pressed disabled:bg-skeleton disabled:text-fg-disabled",
+  "primary-blocked": "bg-skeleton text-fg-disabled",
   secondary:
     "border border-line-strong bg-muted text-fg hover:bg-muted-hover active:bg-muted-pressed disabled:border-line disabled:bg-muted disabled:text-fg-disabled",
   ghost:

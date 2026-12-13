@@ -205,3 +205,16 @@ export function withFullStop(text: string): string {
   const trimmed = text.trimEnd();
   return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
+
+const KIB = 1024;
+const MIB = 1024 * 1024;
+
+export function megabytes(bytes: number): string {
+  const tenths = Math.ceil((bytes / MIB) * 10 - 1e-9) / 10;
+  return Number.isInteger(tenths) ? formatNumber(tenths) : tenths.toFixed(1);
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < MIB) return `${formatNumber(Math.max(1, Math.ceil(bytes / KIB)))} KB`;
+  return `${megabytes(bytes)} MB`;
+}

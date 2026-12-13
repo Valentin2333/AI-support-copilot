@@ -52,7 +52,13 @@ export function Dialog({
     const onNativeClose = () => {
       const target = returnFocus.current;
       returnFocus.current = null;
-      if (target?.isConnected) target.focus();
+      const active = document.activeElement;
+      const movedElsewhere =
+        active !== null &&
+        active !== document.body &&
+        active !== target &&
+        !dialog.contains(active);
+      if (target?.isConnected && !movedElsewhere) target.focus();
     };
     dialog.addEventListener("close", onNativeClose);
     return () => dialog.removeEventListener("close", onNativeClose);

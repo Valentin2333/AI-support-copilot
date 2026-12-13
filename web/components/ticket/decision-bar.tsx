@@ -1,10 +1,13 @@
 "use client";
 
-import { PencilSimple, XCircle } from "@phosphor-icons/react/ssr";
+import { PencilSimple, Warning, XCircle } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, linkClasses } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { decisionBarCopy, type SendMode } from "@/lib/demo-copy";
+import { blockedLine } from "@/lib/documents";
+
+export const BLOCKED_LINE_ID = "approval-blocked";
 
 export function DecisionBar({
   editing,
@@ -15,6 +18,9 @@ export function DecisionBar({
   onEdit,
   onCancelEdit,
   onReject,
+  blockedCount = 0,
+  onBlocked,
+  onCheckFirst,
 }: {
   editing: boolean;
   money: boolean;
@@ -24,7 +30,11 @@ export function DecisionBar({
   onEdit: () => void;
   onCancelEdit: () => void;
   onReject: () => void;
+  blockedCount?: number;
+  onBlocked?: () => void;
+  onCheckFirst?: () => void;
 }) {
+  const blocked = blockedCount > 0;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -48,16 +58,35 @@ export function DecisionBar({
       data-testid="decision-bar"
       className="sticky bottom-0 z-(--z-sticky) border-line border-t bg-surface px-4 pt-3 safe-bottom short:static"
     >
+      {blocked ? (
+        <p
+          id={BLOCKED_LINE_ID}
+          data-testid="approval-blocked"
+          className="mb-2 font-medium text-attention-fg text-small"
+        >
+          <Warning
+            size={16}
+            aria-hidden="true"
+            className="mr-1.5 inline-block shrink-0 align-text-bottom text-attention-icon"
+          />
+          {blockedLine(blockedCount)}{" "}
+          <button type="button" className={linkClasses} onClick={onCheckFirst}>
+            Check the first field
+          </button>
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="primary"
+          variant={blocked ? "primary-blocked" : "primary"}
           size="lg"
           className="lg:h-control"
           loading={busy}
-          onClick={onPrimary}
+          onClick={blocked ? onBlocked : onPrimary}
+          aria-disabled={blocked || undefined}
+          aria-describedby={blocked ? BLOCKED_LINE_ID : undefined}
           aria-keyshortcuts={editing ? "Control+Enter" : "a"}
           trailing={
-            editing ? null : (
+            editing || blocked ? null : (
               <Kbd className="ml-1 border-accent-hover bg-accent-hover text-fg-on-accent">a</Kbd>
             )
           }

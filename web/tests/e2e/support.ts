@@ -47,12 +47,21 @@ function uniqueSubject(email: Email, tag: string): Email {
   return { ...email, subject: `${email.subject} [e2e ${tag} ${randomUUID().slice(0, 8)}]` };
 }
 
-export async function createTestFormTicket(email: Email, tag: string) {
+export type AttachmentPayload =
+  | { sample_id: string }
+  | { filename: string; content_type: string; data_base64: string };
+
+export async function createTestFormTicket(
+  email: Email,
+  tag: string,
+  attachments: AttachmentPayload[] = [],
+) {
   const unique = uniqueSubject(email, tag);
   const result = await signedPost("/webhooks/test-form", "TEST_FORM_SECRET", {
     message_id: `e2e-${randomUUID()}@support-copilot.local`,
     from_name: null,
     ...unique,
+    ...(attachments.length > 0 ? { attachments } : {}),
   });
   return { id: result.ticket_id as string, subject: unique.subject };
 }
@@ -74,6 +83,19 @@ export async function getTicket(id: string): Promise<Record<string, unknown>> {
   });
   if (!response.ok) throw new Error(`GET /tickets/${id} → ${response.status}`);
   return response.json();
+}
+
+export async function rejectThroughApi(id: string) {
+  const response = await fetch(`${apiUrl()}/tickets/${id}/decision`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env("DASHBOARD_API_TOKEN")}`,
+      "Content-Type": "application/json",
+      "X-Copilot-Actor": "e2e",
+    },
+    body: JSON.stringify({ action: "reject" }),
+  });
+  if (!response.ok) throw new Error(`POST /tickets/${id}/decision → ${response.status}`);
 }
 
 export async function getSummary(): Promise<{ by_status: Record<string, number> }> {
@@ -122,7 +144,7 @@ export function runSql(statement: string) {
   psql(statement);
 }
 
-function querySql(statement: string): string {
+export function querySql(statement: string): string {
   return psql(statement, ["-A", "-t", "-q"]).trim();
 }
 

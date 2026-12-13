@@ -12,8 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, TextArea, TextInput } from "@/components/ui/fields";
 import { Notice } from "@/components/ui/notice";
+import { requestTooLargeCopy } from "@/lib/attachments";
 import { formatNumber } from "@/lib/format";
+import type { AttachmentLimits, SampleDocument } from "@/lib/schemas";
 import {
+  type AttachmentInput,
   EMPTY_VALUES,
   EXAMPLES,
   FIELD_ORDER,
@@ -24,6 +27,12 @@ import {
   type TestEmailValues,
   validateTestEmail,
 } from "@/lib/test-email";
+import {
+  AttachmentPicker,
+  type Chosen,
+  FILE_INPUT_ID,
+  sampleCheckboxId,
+} from "./attachment-picker";
 
 const LABELS: Record<TestEmailField, string> = {
   from_email: "Customer email",
@@ -34,12 +43,23 @@ const LABELS: Record<TestEmailField, string> = {
 
 const fieldId = (field: TestEmailField) => `test-email-${field}`;
 
-export function TestEmailForm() {
+export function TestEmailForm({
+  limits,
+  samples,
+  demo,
+}: {
+  limits: AttachmentLimits;
+  samples: SampleDocument[] | null;
+  demo: boolean;
+}) {
   const router = useRouter();
   const showToast = useToast();
   const [values, setValues] = useState<TestEmailValues>(EMPTY_VALUES);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [summary, setSummary] = useState<TestEmailField[]>([]);
+  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const [attachmentErrors, setAttachmentErrors] = useState<string[]>([]);
+  const [summaryAttachments, setSummaryAttachments] = useState(false);
   const [notice, setNotice] = useState<Extract<TestEmailResult, { ok: false }>["notice"]>(null);
   const [pending, startTransition] = useTransition();
   const [replacing, setReplacing] = useState<(typeof EXAMPLES)[number] | null>(null);
@@ -50,7 +70,14 @@ export function TestEmailForm() {
   const keepRef = useRef<HTMLButtonElement>(null);
   const stayRef = useRef<HTMLButtonElement>(null);
 
-  const dirty = !submitted.current && Object.values(values).some((value) => value.trim() !== "");
+  const dirty =
+    !submitted.current &&
+    (Object.values(values).some((value) => value.trim() !== "") || chosen.length > 0);
+  const attachmentsTarget = demo
+    ? samples?.[0]
+      ? sampleCheckboxId(samples[0].id)
+      : null
+    : FILE_INPUT_ID;
   useLeaveGuard(dirty, (proceed) => setLeaving(() => proceed));
 
   const attempted = useRef(false);
@@ -73,13 +100,17 @@ export function TestEmailForm() {
     setErrors((current) => ({ ...current, [field]: fieldError(field, values) }));
   }
 
-  function showErrors(next: FieldErrors) {
+  function showErrors(next: FieldErrors, attachmentProblems: string[] = []) {
     setErrors(next);
+    setAttachmentErrors(attachmentProblems);
     const invalid = FIELD_ORDER.filter((field) => next[field]);
-    setSummary(invalid.length > 1 ? invalid : []);
+    const total = invalid.length + (attachmentProblems.length > 0 ? 1 : 0);
+    setSummary(total > 1 ? invalid : []);
+    setSummaryAttachments(total > 1 && attachmentProblems.length > 0);
     window.requestAnimationFrame(() => {
-      if (invalid.length > 1) summaryRef.current?.focus();
+      if (total > 1) summaryRef.current?.focus();
       else if (invalid[0]) document.getElementById(fieldId(invalid[0]))?.focus();
+      else if (attachmentsTarget) document.getElementById(attachmentsTarget)?.focus();
     });
   }
 
@@ -107,8 +138,27 @@ export function TestEmailForm() {
       return;
     }
     setSummary([]);
+    setSummaryAttachments(false);
+    setAttachmentErrors([]);
+    const attachments: AttachmentInput[] = chosen.map((item) =>
+      item.kind === "sample" ? { sample_id: item.id } : { file: item.file },
+    );
+    const uploads = chosen.some((item) => item.kind === "file");
     startTransition(async () => {
-      const result = await createTestEmail(values);
+      const result = await createTestEmail(values, attachments).catch(
+        (): TestEmailResult => ({
+          ok: false,
+          fieldErrors: {},
+          notice: uploads
+            ? null
+            : {
+                tone: "danger",
+                title: "The test email could not be created",
+                body: "Try again. If it keeps happening, check the API logs.",
+              },
+          attachmentErrors: uploads ? [requestTooLargeCopy(limits)] : [],
+        }),
+      );
       if (result.ok) {
         submitted.current = true;
         showToast({
@@ -122,7 +172,9 @@ export function TestEmailForm() {
         router.push(`/tickets/${result.ticketId}`);
         return;
       }
-      if (Object.keys(result.fieldErrors).length > 0) showErrors(result.fieldErrors);
+      const attachmentProblems = result.attachmentErrors ?? [];
+      if (Object.keys(result.fieldErrors).length > 0 || attachmentProblems.length > 0)
+        showErrors(result.fieldErrors, attachmentProblems);
       if (result.notice) {
         setNotice(result.notice);
         window.requestAnimationFrame(() => noticeRef.current?.focus());
@@ -151,6 +203,7 @@ export function TestEmailForm() {
       <form
         noValidate
         onSubmit={submit}
+        aria-busy={pending || undefined}
         className="max-w-form space-y-4"
         aria-labelledby="form-heading"
         data-testid="test-email-form"
@@ -172,7 +225,7 @@ export function TestEmailForm() {
           </div>
         ) : null}
 
-        {summary.some((field) => errors[field]) ? (
+        {summary.some((field) => errors[field]) || summaryAttachments ? (
           <div ref={summaryRef} tabIndex={-1} data-testid="error-summary">
             <Notice tone="danger" title="There is a problem" headingLevel={3}>
               <ul className="list-disc space-y-1 pl-5">
@@ -188,6 +241,18 @@ export function TestEmailForm() {
                       </a>
                     </li>
                   ))}
+                {summaryAttachments
+                  ? attachmentErrors.map((message) => (
+                      <li key={message}>
+                        <a
+                          href={attachmentsTarget ? `#${attachmentsTarget}` : "#"}
+                          className="text-danger-fg underline underline-offset-2"
+                        >
+                          Attachments: {message}
+                        </a>
+                      </li>
+                    ))
+                  : null}
               </ul>
             </Notice>
           </div>
@@ -266,6 +331,18 @@ export function TestEmailForm() {
             />
           )}
         </Field>
+        <AttachmentPicker
+          limits={limits}
+          samples={samples}
+          demo={demo}
+          chosen={chosen}
+          onChange={(next) => {
+            setChosen(next);
+            setSummaryAttachments(false);
+          }}
+          errors={attachmentErrors}
+          onPickErrors={setAttachmentErrors}
+        />
         <Button
           type="submit"
           variant="primary"

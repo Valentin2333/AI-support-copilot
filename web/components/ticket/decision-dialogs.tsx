@@ -307,10 +307,16 @@ export function DiscardEditsDialog({
   open,
   onKeep,
   onDiscard,
+  body = "Your changes to the reply will be lost.",
+  confirmLabel = "Discard",
+  testId = "discard-dialog",
 }: {
   open: boolean;
   onKeep: () => void;
   onDiscard: () => void;
+  body?: string;
+  confirmLabel?: string;
+  testId?: string;
 }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   return (
@@ -319,19 +325,19 @@ export function DiscardEditsDialog({
       onClose={onKeep}
       title="Discard your edits?"
       initialFocus={keepRef}
-      testId="discard-dialog"
+      testId={testId}
       footer={
         <>
           <Button ref={keepRef} onClick={onKeep}>
             Keep editing
           </Button>
           <Button variant="danger" onClick={onDiscard}>
-            Discard
+            {confirmLabel}
           </Button>
         </>
       }
     >
-      <p>Your changes to the reply will be lost.</p>
+      <p>{body}</p>
     </Dialog>
   );
 }
