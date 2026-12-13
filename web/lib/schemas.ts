@@ -200,7 +200,7 @@ export const documentField = z.object({
 export type DocumentField = z.infer<typeof documentField>;
 
 export const ticketDocument = z.object({
-  id: z.string().min(1),
+  id: z.uuid(),
   position: z.number().int(),
   filename: z.string(),
   sample_id: z.string().nullable().default(null),
@@ -241,6 +241,16 @@ export const ticketEvent = z.object({
 });
 export type TicketEvent = z.infer<typeof ticketEvent>;
 
+const historyEntries = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items): TicketEvent[] =>
+    (items ?? []).flatMap((item) => {
+      const parsed = ticketEvent.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
+
 export const ticket = ticketSummary.extend({
   body: z.string(),
   intent: z.string().nullable(),
@@ -265,10 +275,7 @@ export const ticket = ticketSummary.extend({
   reply_retried_at: isoDateTime.nullable().optional(),
   order_lookup: z.enum(ORDER_LOOKUPS).nullable().optional(),
   documents: documentEntries,
-  history: z
-    .array(ticketEvent)
-    .nullish()
-    .transform((items) => items ?? []),
+  history: historyEntries,
   found_by_document: z.boolean().default(false),
 });
 export type Ticket = z.infer<typeof ticket>;

@@ -163,9 +163,11 @@ describe("sending and API errors", () => {
     ).toEqual([]);
   });
 
-  it("a 413 with uploads under the limit is the demo cap", () => {
-    expect(tooLargeResponseCopy([upload], limits, false)).toBe(DEMO_UPLOAD_REFUSED);
+  it("a 413 reads as the demo cap only when demo mode is known", () => {
     expect(tooLargeResponseCopy([upload], limits, true)).toBe(DEMO_UPLOAD_REFUSED);
+    expect(tooLargeResponseCopy([upload], limits, false)).toBe(
+      "The attachments are too large to send together. Use fewer or smaller files, at most 10 MB in total.",
+    );
     expect(
       tooLargeResponseCopy([{ kind: "file", name: "big.pdf", size: 11 * MIB }], limits, false),
     ).toBe(

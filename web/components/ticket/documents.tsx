@@ -2,16 +2,7 @@
 
 import { ArrowClockwise, PencilSimple } from "@phosphor-icons/react/ssr";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   type ConfirmFieldsResult,
   confirmDocumentFields,
@@ -22,39 +13,39 @@ import { useAnnounce } from "@/components/shell/status-region";
 import { Badge, Tag } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Disclosure } from "@/components/ui/disclosure";
-import { FieldError, TextInput } from "@/components/ui/fields";
+import { FieldError } from "@/components/ui/fields";
 import { LocalTime } from "@/components/ui/local-time";
 import { MetaItems } from "@/components/ui/meta-items";
 import { Notice } from "@/components/ui/notice";
 import { StateIcon } from "@/components/ui/state-icon";
 import { budgetReachedUntil } from "@/lib/budget-copy";
-import { budgetRefusal, type ConfirmErrorView, confirmErrorView } from "@/lib/document-errors";
+import {
+  budgetRefusal,
+  type ConfirmErrorView,
+  confirmErrorView,
+  FIELD_CHANGED,
+} from "@/lib/document-errors";
 import {
   anotherCustomersOrder,
   blockingFields,
   type CheckUnit,
-  type CopyPart,
   checkedFields,
   checkUnits,
   confirmAccessibleName,
   DOCUMENT_STATUS,
   documentMeta,
-  FIELD_INPUT,
+  expectedValues,
   type FieldValues,
-  fieldInputError,
   fieldLabel,
-  historyCopy,
-  inputValue,
+  hasFormatProblem,
   isCorrection,
   isUncheckedUnsure,
   isUsedField,
-  lineItemAmount,
-  lineItemText,
   missingFieldNames,
   type ReasonContext,
   reasonContext,
   reasonCopy,
+  reasonKey,
   referenceFields,
   remainingSentence,
   reprocessingSentence,
@@ -63,6 +54,7 @@ import {
   sourceView,
   statusExplanation,
   summaryLine,
+  UNPARSED_ATTACHMENT,
   unchangedValues,
   unitLabel,
   VERDICT_BADGE,
@@ -70,7 +62,7 @@ import {
   verdictView,
   willReprocess,
 } from "@/lib/documents";
-import { formatBytes, plural } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { isSecurityFlagged } from "@/lib/labels";
 import type {
   AttachmentLimits,
@@ -79,8 +71,11 @@ import type {
   OrderSnapshot,
   Ticket,
   TicketDocument,
-  UsedField,
 } from "@/lib/schemas";
+import { CheckHistory } from "./document-check-history";
+import { Copy } from "./document-copy";
+import { CorrectionForm, type FormError } from "./document-correction-form";
+import { LineItems } from "./document-line-items";
 
 export type SavedField = { name: string; corrected: boolean };
 
@@ -89,9 +84,8 @@ type PendingFocus =
   | { kind: "unit"; key: string; selector: string }
   | { kind: "element"; id: string }
   | null;
-type FormError = { field: string; text: string } | null;
 
-const VISIBLE_LINE_ITEMS = 5;
+const MAX_FOCUS_MISSES = 2;
 
 export function unitSelector(key: string): string {
   return `[data-check-unit="${CSS.escape(key)}"]`;
@@ -102,18 +96,20 @@ export function focusFirstBlockingControl(ticket: Ticket): boolean {
   if (!first) return false;
   const unit = checkUnits(first.document, ticket).find((item) => item.fields.includes(first.field));
   if (!unit) return false;
-  const scope = document.querySelector(unitSelector(unit.key));
+  const scope = window.document.querySelector(unitSelector(unit.key));
   const target =
     scope?.querySelector<HTMLElement>("form input") ??
-    scope?.querySelector<HTMLElement>("[data-confirm]");
+    scope?.querySelector<HTMLElement>("[data-confirm]") ??
+    scope?.querySelector<HTMLElement>("[data-opener]");
   if (!target) return false;
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: "nearest" });
   return true;
 }
 
-const dtId = (document: TicketDocument, name: string) => `doc-${document.id}-${name}-label`;
-const reasonsId = (document: TicketDocument, name: string) => `doc-${document.id}-${name}-reasons`;
+const dtId = (attachment: TicketDocument, name: string) => `doc-${attachment.id}-${name}-label`;
+const reasonsId = (attachment: TicketDocument, name: string) =>
+  `doc-${attachment.id}-${name}-reasons`;
 
 export function DocumentsSection({
   ticket,
@@ -146,21 +142,32 @@ export function DocumentsSection({
   const [busy, setBusy] = useState<Busy>(null);
   const [pendingFocus, setPendingFocus] = useState<PendingFocus>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const focusMisses = useRef(0);
+  const status = ticket.status;
 
   useEffect(() => {
     if (!pendingFocus) return;
     const root = sectionRef.current;
-    if (!root) return;
-    const target =
-      pendingFocus.kind === "unit"
+    const target = !root
+      ? null
+      : pendingFocus.kind === "unit"
         ? root.querySelector<HTMLElement>(
             `${unitSelector(pendingFocus.key)} ${pendingFocus.selector}`,
           )
         : root.ownerDocument.getElementById(pendingFocus.id);
-    if (!target) return;
-    target.focus();
+    if (target) target.focus();
+    else if (focusMisses.current < MAX_FOCUS_MISSES) {
+      focusMisses.current += 1;
+      return;
+    }
+    focusMisses.current = 0;
     setPendingFocus(null);
   });
+
+  useEffect(() => {
+    if (status === "awaiting_approval") return;
+    setPendingFocus((current) => (current?.kind === "unit" ? null : current));
+  }, [status]);
 
   if (ticket.documents.length === 0) return null;
 
@@ -177,8 +184,10 @@ export function DocumentsSection({
       return next;
     });
 
-  const focusInUnit = (key: string, selector: string) =>
+  const focusInUnit = (key: string, selector: string) => {
+    focusMisses.current = 0;
     setPendingFocus({ kind: "unit", key, selector });
+  };
 
   function openCorrection(unit: CheckUnit) {
     setFormError(null);
@@ -194,19 +203,19 @@ export function DocumentsSection({
 
   function save(
     unit: CheckUnit,
-    document: TicketDocument,
+    attachment: TicketDocument,
     values: FieldValues,
     which: "confirm" | "save",
   ) {
     if (busy) return;
-    if (unit.mode === "change" && unchangedValues(document, values)) {
+    if (unit.mode === "change" && unchangedValues(attachment, values)) {
       setOpenForm(null);
       setFormError(null);
       focusInUnit(unit.key, "[data-change]");
       announce("Nothing changed.");
       return;
     }
-    const reprocess = willReprocess(document, values);
+    const reprocess = willReprocess(attachment, values);
     clearRowError(unit.key);
     setFormError(null);
     if (reprocess && budgetUntil) {
@@ -221,26 +230,27 @@ export function DocumentsSection({
       }));
       return;
     }
-    const run = () => void send(unit, document, values, which);
+    const run = () => void send(unit, attachment, values, which);
     if (reprocess) guardReprocess(run);
     else run();
   }
 
   async function send(
     unit: CheckUnit,
-    document: TicketDocument,
+    attachment: TicketDocument,
     values: FieldValues,
     which: "confirm" | "save",
   ) {
     setBusy({ key: unit.key, which });
     const saved: SavedField[] = Object.entries(values).map(([name, raw]) => ({
       name,
-      corrected: isCorrection(document, name, raw ?? ""),
+      corrected: isCorrection(attachment, name, raw ?? ""),
     }));
     const result = await confirmDocumentFields({
       ticketId: ticket.id,
-      documentId: document.id,
+      documentId: attachment.id,
       fields: values,
+      expected: expectedValues(unit),
     }).catch(
       (): ConfirmFieldsResult => ({
         ok: false,
@@ -259,12 +269,15 @@ export function DocumentsSection({
         announce(reprocessingSentence(saved));
         onReprocessStarted(saved);
         const first = unit.fields[0];
-        if (first) setPendingFocus({ kind: "element", id: dtId(document, first.name) });
+        if (first) {
+          focusMisses.current = 0;
+          setPendingFocus({ kind: "element", id: dtId(attachment, first.name) });
+        }
         return;
       }
       const savedNames = new Set(saved.map((item) => item.name));
       const remaining = blockingFields(ticket).filter(
-        (item) => !(item.document.id === document.id && savedNames.has(item.field.name)),
+        (item) => !(item.document.id === attachment.id && savedNames.has(item.field.name)),
       ).length;
       announce(`${savedSentence(saved)} ${remainingSentence(remaining)}`);
       focusInUnit(unit.key, "[data-change]");
@@ -281,6 +294,7 @@ export function DocumentsSection({
     }
     setRowErrors((current) => ({ ...current, [unit.key]: view }));
     if (view.type === "notice" && view.action) focusInUnit(unit.key, "[data-row-action]");
+    if (result.code === FIELD_CHANGED) router.refresh();
   }
 
   const controls = {
@@ -350,7 +364,7 @@ export function DocumentsSection({
           entry.ok ? (
             <DocumentBlock
               key={entry.document.id}
-              document={entry.document}
+              attachment={entry.document}
               ticket={ticket}
               context={context}
               limits={limits}
@@ -360,8 +374,7 @@ export function DocumentsSection({
           ) : (
             <div key={`unparsed-${entry.index}`} className="py-4">
               <Notice tone="danger" compact>
-                This attachment could not be shown. The dashboard and the API disagree on its
-                format.
+                {UNPARSED_ATTACHMENT}
               </Notice>
             </div>
           ),
@@ -384,7 +397,7 @@ type Controls = {
   onCancel: (unit: CheckUnit) => void;
   onSave: (
     unit: CheckUnit,
-    document: TicketDocument,
+    attachment: TicketDocument,
     values: FieldValues,
     which: "confirm" | "save",
   ) => void;
@@ -393,14 +406,14 @@ type Controls = {
 };
 
 function DocumentBlock({
-  document,
+  attachment,
   ticket,
   context,
   limits,
   working,
   controls,
 }: {
-  document: TicketDocument;
+  attachment: TicketDocument;
   ticket: Ticket;
   context: ReasonContext;
   limits: AttachmentLimits | null;
@@ -408,14 +421,14 @@ function DocumentBlock({
   controls: Controls;
 }) {
   const nameId = useId();
-  const status = Object.hasOwn(DOCUMENT_STATUS, document.status)
-    ? DOCUMENT_STATUS[document.status]
+  const status = Object.hasOwn(DOCUMENT_STATUS, attachment.status)
+    ? DOCUMENT_STATUS[attachment.status]
     : undefined;
-  const explanation = statusExplanation(document, working, limits);
-  const units = checkUnits(document, ticket);
-  const checked = checkedFields(document);
-  const reference = referenceFields(document);
-  const missing = missingFieldNames(document);
+  const explanation = statusExplanation(attachment, working, limits);
+  const units = checkUnits(attachment, ticket);
+  const checked = checkedFields(attachment);
+  const reference = referenceFields(attachment);
+  const missing = missingFieldNames(attachment);
   const readOnlyOutcome =
     ticket.status !== "awaiting_approval" &&
     ticket.status !== "received" &&
@@ -429,8 +442,8 @@ function DocumentBlock({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <h3 id={nameId} className="min-w-0 font-semibold text-body text-fg wrap-anywhere">
-          {document.filename ? (
-            document.filename
+          {attachment.filename ? (
+            attachment.filename
           ) : (
             <span className="text-fg-tertiary">Unnamed file</span>
           )}
@@ -440,12 +453,12 @@ function DocumentBlock({
             {status.label}
           </Badge>
         ) : (
-          <Tag className="font-mono">{document.status}</Tag>
+          <Tag className="font-mono">{attachment.status}</Tag>
         )}
       </div>
       <p className="text-small text-fg-secondary">
         <MetaItems
-          items={documentMeta(document, formatBytes(document.size_bytes)).map((item) => ({
+          items={documentMeta(attachment, formatBytes(attachment.size_bytes)).map((item) => ({
             text: item.text,
             mono: item.mono,
           }))}
@@ -468,8 +481,8 @@ function DocumentBlock({
         </div>
       ) : null}
 
-      {document.status === "extracted" ? (
-        document.fields.length === 0 ? (
+      {attachment.status === "extracted" ? (
+        attachment.fields.length === 0 ? (
           <p className="text-small text-fg-tertiary">No fields could be read from this document.</p>
         ) : (
           <div className="space-y-3 pt-1">
@@ -483,7 +496,7 @@ function DocumentBlock({
                   <CheckedRow
                     key={field.name}
                     field={field}
-                    document={document}
+                    attachment={attachment}
                     context={context}
                     units={units}
                     readOnlyOutcome={readOnlyOutcome}
@@ -492,7 +505,9 @@ function DocumentBlock({
                 ))}
               </dl>
             ) : null}
-            {reference.length > 0 ? <ReferenceList fields={reference} document={document} /> : null}
+            {reference.length > 0 ? (
+              <ReferenceList fields={reference} attachment={attachment} />
+            ) : null}
             {missing.length > 0 ? (
               <p className="text-caption text-fg-tertiary">
                 Not found on the document: {missing.join(", ")}.
@@ -511,14 +526,14 @@ const labelClasses = "col-start-1 row-start-1 min-w-0 text-small text-fg-seconda
 
 function CheckedRow({
   field,
-  document,
+  attachment,
   context,
   units,
   readOnlyOutcome,
   controls,
 }: {
   field: DocumentField;
-  document: TicketDocument;
+  attachment: TicketDocument;
   context: ReasonContext;
   units: CheckUnit[];
   readOnlyOutcome: boolean;
@@ -529,21 +544,21 @@ function CheckedRow({
   const unit = units.find((item) => item.fields.includes(field));
   const unitHere = unit && unit.fields.at(-1) === field ? unit : null;
   const reasons = field.confirmed_value === null ? sortedReasons(field.reasons) : [];
-  const byLine = <ByLine field={field} document={document} />;
+  const byLine = <ByLine field={field} attachment={attachment} />;
   const second =
     reasons.length > 0 || verdict.kind === "confirmed" || verdict.kind === "corrected" || unitHere;
 
   return (
     <div className={rowClasses} data-testid="field-row" data-field={field.name}>
       <dt
-        id={dtId(document, field.name)}
+        id={dtId(attachment, field.name)}
         tabIndex={-1}
         className={cn(labelClasses, !label.known && "font-mono")}
       >
         {label.text}
       </dt>
       <dd className="col-span-2 row-start-2 min-w-0 @fields:col-span-1 @fields:col-start-2 @fields:row-start-1">
-        <FieldValue field={field} document={document} />
+        <FieldValue field={field} attachment={attachment} />
       </dd>
       <dd className="col-start-2 row-start-1 justify-self-end @fields:col-start-3">
         <VerdictBadge field={field} />
@@ -552,13 +567,13 @@ function CheckedRow({
         <dd className="col-span-2 row-start-3 min-w-0 space-y-2 pt-1 @fields:col-start-2 @fields:row-start-2">
           {reasons.length > 0 ? (
             <ul
-              id={reasonsId(document, field.name)}
+              id={reasonsId(attachment, field.name)}
               data-testid="field-reasons"
               className="space-y-1 text-small text-fg-secondary"
             >
               {reasons.map((reason) => (
-                <li key={reason.code}>
-                  <Copy parts={reasonCopy(reason, field, document, context)} />
+                <li key={reasonKey(reason)}>
+                  <Copy parts={reasonCopy(reason, field, attachment, context)} />
                 </li>
               ))}
             </ul>
@@ -568,7 +583,7 @@ function CheckedRow({
           ) : null}
           {verdict.kind === "confirmed" || verdict.kind === "corrected" ? byLine : null}
           {unitHere ? (
-            <UnitControls unit={unitHere} document={document} controls={controls} />
+            <UnitControls unit={unitHere} attachment={attachment} controls={controls} />
           ) : null}
         </dd>
       ) : null}
@@ -576,9 +591,9 @@ function CheckedRow({
   );
 }
 
-function FieldValue({ field, document }: { field: DocumentField; document: TicketDocument }) {
-  const view = valueView(field.name, field.confirmed_value ?? field.value, document);
-  const source = sourceView(field, document);
+function FieldValue({ field, attachment }: { field: DocumentField; attachment: TicketDocument }) {
+  const view = valueView(field.name, field.confirmed_value ?? field.value, attachment);
+  const source = sourceView(field, attachment);
   return (
     <>
       <span
@@ -617,10 +632,10 @@ function VerdictBadge({ field }: { field: DocumentField }) {
   );
 }
 
-function ByLine({ field, document }: { field: DocumentField; document: TicketDocument }) {
+function ByLine({ field, attachment }: { field: DocumentField; attachment: TicketDocument }) {
   if (field.confirmed_value === null || !field.confirmed_by || !field.confirmed_at) return null;
   const corrected = field.confirmed_value !== field.value;
-  const read = valueView(field.name, field.value, document);
+  const read = valueView(field.name, field.value, attachment);
   return (
     <p data-testid="field-byline" className="text-small text-fg-secondary wrap-anywhere">
       {corrected ? "Corrected" : "Confirmed"} by {field.confirmed_by},{" "}
@@ -638,11 +653,11 @@ function ByLine({ field, document }: { field: DocumentField; document: TicketDoc
 
 function UnitControls({
   unit,
-  document,
+  attachment,
   controls,
 }: {
   unit: CheckUnit;
-  document: TicketDocument;
+  attachment: TicketDocument;
   controls: Controls;
 }) {
   const formId = useId();
@@ -654,13 +669,14 @@ function UnitControls({
   const confirmValues: FieldValues = Object.fromEntries(
     unit.fields.flatMap((field) => (isUsedField(field.name) ? [[field.name, field.value]] : [])),
   );
-  const confirmReprocesses = unit.mode === "check" && willReprocess(document, confirmValues);
+  const confirmReprocesses = unit.mode === "check" && willReprocess(attachment, confirmValues);
   const orderNumberReprocess =
     unit.kind === "single" && first?.name === "order_number" && first.will_reprocess;
   const label = unitLabel(unit);
+  const canConfirm = !hasFormatProblem(unit);
   const describedBy = unit.fields
     .filter((field) => field.reasons.length > 0)
-    .map((field) => reasonsId(document, field.name))
+    .map((field) => reasonsId(attachment, field.name))
     .join(" ");
 
   return (
@@ -686,23 +702,25 @@ function UnitControls({
       <div className="flex flex-wrap items-center gap-2">
         {unit.mode === "check" ? (
           <>
+            {canConfirm ? (
+              <Button
+                size="sm"
+                data-confirm=""
+                loading={busy === "confirm"}
+                aria-label={confirmAccessibleName(unit, attachment, anyway)}
+                aria-describedby={describedBy || undefined}
+                onClick={() => controls.onSave(unit, attachment, confirmValues, "confirm")}
+              >
+                {unit.kind === "pair"
+                  ? "Confirm total and currency"
+                  : anyway
+                    ? "Confirm anyway"
+                    : "Confirm"}
+              </Button>
+            ) : null}
             <Button
               size="sm"
-              data-confirm=""
-              loading={busy === "confirm"}
-              aria-label={confirmAccessibleName(unit, document, anyway)}
-              aria-describedby={describedBy || undefined}
-              onClick={() => controls.onSave(unit, document, confirmValues, "confirm")}
-            >
-              {unit.kind === "pair"
-                ? "Confirm total and currency"
-                : anyway
-                  ? "Confirm anyway"
-                  : "Confirm"}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
+              variant={canConfirm ? "ghost" : "secondary"}
               data-opener=""
               icon={<PencilSimple size={16} aria-hidden="true" />}
               aria-label={`Correct ${label}`}
@@ -743,7 +761,7 @@ function UnitControls({
           orderNumberReprocess={orderNumberReprocess}
           onInput={controls.onFormInput}
           onCancel={() => controls.onCancel(unit)}
-          onSubmit={(values) => controls.onSave(unit, document, values, "save")}
+          onSubmit={(values) => controls.onSave(unit, attachment, values, "save")}
         />
       ) : null}
       {error ? <RowError view={error} unit={unit} controls={controls} /> : null}
@@ -789,248 +807,12 @@ function RowError({
   );
 }
 
-function CorrectionForm({
-  id,
-  unit,
-  busy,
-  apiError,
-  orderNumberReprocess,
-  onInput,
-  onCancel,
-  onSubmit,
-}: {
-  id: string;
-  unit: CheckUnit;
-  busy: boolean;
-  apiError: FormError;
-  orderNumberReprocess: boolean;
-  onInput: () => void;
-  onCancel: () => void;
-  onSubmit: (values: FieldValues) => void;
-}) {
-  const baseId = useId();
-  const reprocessId = `${baseId}-reprocess`;
-  const pairNoteId = `${baseId}-pair-note`;
-  const names = unit.fields.map((field) => field.name).filter(isUsedField);
-  const [values, setValues] = useState<FieldValues>(() =>
-    Object.fromEntries(unit.fields.map((field) => [field.name, inputValue(field)])),
-  );
-  const [errors, setErrors] = useState<Partial<Record<UsedField, string>>>({});
-  const attempted = useRef(false);
-  const formRef = useRef<HTMLFormElement>(null);
-  const inputId = useCallback((name: string) => `${baseId}-${name}`, [baseId]);
-
-  useEffect(() => {
-    const input = formRef.current?.querySelector<HTMLInputElement>("input");
-    input?.focus();
-    input?.select();
-  }, []);
-
-  useEffect(() => {
-    if (!apiError || !isUsedField(apiError.field)) return;
-    setErrors((current) => ({ ...current, [apiError.field]: apiError.text }));
-    const target = inputId(apiError.field);
-    window.requestAnimationFrame(() => window.document.getElementById(target)?.focus());
-  }, [apiError, inputId]);
-
-  function validate(): Partial<Record<UsedField, string>> {
-    const next: Partial<Record<UsedField, string>> = {};
-    for (const name of names) {
-      const message = fieldInputError(name, values[name] ?? "");
-      if (message) next[name] = message;
-    }
-    return next;
-  }
-
-  function submit(event?: FormEvent) {
-    event?.preventDefault();
-    attempted.current = true;
-    const next = validate();
-    setErrors(next);
-    const firstInvalid = names.find((name) => next[name]);
-    if (firstInvalid) {
-      window.document.getElementById(inputId(firstInvalid))?.focus();
-      return;
-    }
-    onSubmit(Object.fromEntries(names.map((name) => [name, (values[name] ?? "").trim()])));
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-      return;
-    }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      submit();
-    }
-  }
-
-  function update(name: UsedField, value: string) {
-    setValues((current) => ({ ...current, [name]: value }));
-    onInput();
-    if (errors[name] && !fieldInputError(name, value))
-      setErrors((current) => ({ ...current, [name]: undefined }));
-  }
-
-  function recheck(name: UsedField) {
-    if (!attempted.current) return;
-    setErrors((current) => ({
-      ...current,
-      [name]: fieldInputError(name, values[name] ?? "") ?? undefined,
-    }));
-  }
-
-  const reprocessText = orderNumberReprocess
-    ? "Saving reprocesses the ticket: the agent looks up the order and writes a new draft."
-    : "If you change a value, saving reprocesses the ticket: the agent checks it again and writes a new draft.";
-
-  const inputs = names.map((name) => (
-    <CorrectionInput
-      key={name}
-      id={inputId(name)}
-      name={name}
-      value={values[name] ?? ""}
-      error={errors[name] ?? null}
-      showLabel={unit.kind === "pair"}
-      extraDescribedBy={unit.kind === "pair" ? pairNoteId : undefined}
-      onChange={(value) => update(name, value)}
-      onBlur={() => recheck(name)}
-      className="min-w-0 flex-1"
-      inputClassName={name === "currency" && unit.kind === "pair" ? "@fields:w-24" : undefined}
-    />
-  ));
-
-  return (
-    <form
-      id={id}
-      ref={formRef}
-      noValidate
-      onSubmit={submit}
-      onKeyDown={onKeyDown}
-      aria-describedby={reprocessId}
-      aria-label={
-        unit.kind === "pair" ? undefined : FIELD_INPUT[names[0] ?? "order_number"].formLabel
-      }
-      data-testid="correction-form"
-      className="max-w-auth space-y-2 pt-1"
-    >
-      {unit.kind === "pair" ? (
-        <fieldset className="space-y-2">
-          <legend className="font-medium text-body text-fg">Correct total and currency</legend>
-          <div className="flex flex-col gap-2 @fields:flex-row @fields:items-start">{inputs}</div>
-          <p id={pairNoteId} className="text-small text-fg-secondary">
-            Saving records both values. A value you leave as it is counts as confirmed.
-          </p>
-        </fieldset>
-      ) : (
-        inputs
-      )}
-      <p id={reprocessId} className="text-small text-fg-secondary">
-        {reprocessText}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" loading={busy}>
-          Save correction
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-const INPUT_PROPS: Record<UsedField, Record<string, string | number | boolean>> = {
-  order_number: {
-    type: "text",
-    autoComplete: "off",
-    spellCheck: false,
-    maxLength: 16,
-    className: "font-mono",
-  },
-  total_amount: { type: "text", inputMode: "decimal", autoComplete: "off", maxLength: 13 },
-  currency: {
-    type: "text",
-    autoComplete: "off",
-    autoCapitalize: "characters",
-    spellCheck: false,
-    maxLength: 3,
-  },
-  document_date: { type: "date" },
-};
-
-const SHORT_LABEL: Record<UsedField, string> = {
-  order_number: "Order number",
-  total_amount: "Total",
-  currency: "Currency",
-  document_date: "Document date",
-};
-
-function CorrectionInput({
-  id,
-  name,
-  value,
-  error,
-  showLabel,
-  extraDescribedBy,
-  onChange,
-  onBlur,
-  className,
-  inputClassName,
-}: {
-  id: string;
-  name: UsedField;
-  value: string;
-  error: string | null;
-  showLabel: boolean;
-  extraDescribedBy?: string;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  className?: string;
-  inputClassName?: string;
-}) {
-  const helperId = `${id}-helper`;
-  const errorId = `${id}-error`;
-  const { className: inputClass, ...props } = INPUT_PROPS[name];
-  const describedBy = [error ? errorId : null, helperId, extraDescribedBy]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <div className={cn("space-y-1.5", className)}>
-      <label
-        htmlFor={id}
-        className={cn("block text-fg", showLabel ? "text-small" : "font-medium text-body")}
-      >
-        {showLabel ? SHORT_LABEL[name] : FIELD_INPUT[name].formLabel}
-      </label>
-      <p id={helperId} className="text-pretty text-small text-fg-secondary">
-        {FIELD_INPUT[name].helper}
-      </p>
-      <TextInput
-        {...props}
-        id={id}
-        name={name}
-        value={value}
-        className={cn(typeof inputClass === "string" && inputClass, inputClassName)}
-        onChange={(event) => onChange(event.target.value)}
-        onBlur={onBlur}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-      />
-      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
-    </div>
-  );
-}
-
 function ReferenceList({
   fields,
-  document,
+  attachment,
 }: {
   fields: DocumentField[];
-  document: TicketDocument;
+  attachment: TicketDocument;
 }) {
   const labelId = useId();
   return (
@@ -1064,9 +846,9 @@ function ReferenceList({
               </dt>
               <dd className="col-span-2 row-start-2 min-w-0 @fields:col-span-2 @fields:col-start-2 @fields:row-start-1">
                 {field.name === "line_items" && field.line_items ? (
-                  <LineItems items={field.line_items} document={document} />
+                  <LineItems items={field.line_items} attachment={attachment} />
                 ) : (
-                  <FieldValue field={field} document={document} />
+                  <FieldValue field={field} attachment={attachment} />
                 )}
               </dd>
             </div>
@@ -1075,86 +857,4 @@ function ReferenceList({
       </dl>
     </div>
   );
-}
-
-function LineItems({
-  items,
-  document,
-}: {
-  items: NonNullable<DocumentField["line_items"]>;
-  document: TicketDocument;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const listId = useId();
-  const shown = expanded ? items : items.slice(0, VISIBLE_LINE_ITEMS);
-  const hidden = items.length - VISIBLE_LINE_ITEMS;
-  return (
-    <div className="space-y-1">
-      <ul id={listId} data-testid="line-items" className="space-y-1 text-body text-fg">
-        {shown.map((item, index) => {
-          const amount = lineItemAmount(item, document);
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: line items have no id and keep their order
-            <li key={index} className="flex items-start justify-between gap-3">
-              <span className="min-w-0 wrap-anywhere">{lineItemText(item)}</span>
-              {amount ? <span className="tabular shrink-0 text-right">{amount}</span> : null}
-            </li>
-          );
-        })}
-      </ul>
-      {hidden > 0 ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={listId}
-          onClick={() => setExpanded((value) => !value)}
-          className="color-motion -mx-1 inline-flex min-h-6 items-center rounded-sm px-1 text-fg-accent text-small underline underline-offset-2 hover:bg-surface-hover pointer-coarse:min-h-touch"
-        >
-          {expanded ? "Show fewer line items" : `Show ${plural(hidden, "more line item")}`}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function CheckHistory({ ticket, order }: { ticket: Ticket; order: OrderSnapshot | null }) {
-  return (
-    <div data-testid="check-history" className="border-line border-t pt-3">
-      <Disclosure
-        summary="Check history"
-        meta={plural(ticket.history.length, "check")}
-        buttonClassName="font-medium text-body text-fg"
-      >
-        <ol className="space-y-2 text-small text-fg">
-          {ticket.history.map((event) => (
-            <li key={event.id}>
-              <p className="wrap-anywhere">
-                <Copy parts={historyCopy(event, { documents: ticket.documents }, order)} />
-              </p>
-              <LocalTime iso={event.created_at} className="block text-caption text-fg-tertiary" />
-            </li>
-          ))}
-        </ol>
-      </Disclosure>
-    </div>
-  );
-}
-
-function Copy({ parts }: { parts: CopyPart[] }): ReactNode {
-  return parts.map((part, index) => {
-    if (typeof part === "string") return part;
-    if ("date" in part)
-      return (
-        // biome-ignore lint/suspicious/noArrayIndexKey: copy parts are a fixed sequence
-        <time key={index} dateTime={part.date}>
-          {part.text}
-        </time>
-      );
-    return (
-      // biome-ignore lint/suspicious/noArrayIndexKey: copy parts are a fixed sequence
-      <code key={index} className="font-mono wrap-anywhere">
-        {part.code}
-      </code>
-    );
-  });
 }

@@ -73,8 +73,6 @@ export type TestEmailResult =
       attachmentErrors?: string[];
     };
 
-export type AttachmentInput = { sample_id: string } | { file: File };
-
 export const EXAMPLES: Array<{ id: string; label: string; values: TestEmailValues }> = [
   {
     id: "order-status",

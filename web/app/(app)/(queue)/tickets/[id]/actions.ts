@@ -3,9 +3,9 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
-import { fieldInputError, isUsedField } from "@/lib/documents";
+import { isUsedField } from "@/lib/documents";
 import { isMoneyRelated } from "@/lib/labels";
-import { confirmResult, ticket as ticketSchema, type UsedField } from "@/lib/schemas";
+import { confirmResult, ticket as ticketSchema, USED_FIELDS, type UsedField } from "@/lib/schemas";
 import { type ApiFailure, apiRequest } from "@/lib/server/api";
 import { getTicket } from "@/lib/server/data";
 import { limitDecision } from "@/lib/server/limits";
@@ -129,31 +129,52 @@ export type ConfirmFieldsResult =
       retryAfterS: number | null;
     };
 
-const PAIR = new Set(["total_amount", "currency"]);
+const PAIR = new Set<string>(["total_amount", "currency"]);
+const MAX_CONFIRM_CHARS = 40;
+const MAX_SEEN_CHARS = 200;
+const usedField = z.enum(USED_FIELDS);
 
-const confirmInput = z.object({
-  ticketId: z.uuid(),
-  documentId: z.uuid(),
-  fields: z
-    .record(z.string(), z.string().max(40))
-    .refine((fields) => {
-      const names = Object.keys(fields);
-      if (names.length === 0 || names.length > 2) return false;
-      if (!names.every(isUsedField)) return false;
-      return names.length === 1 || names.every((name) => PAIR.has(name));
-    })
-    .refine((fields) =>
-      Object.entries(fields).every(
-        ([name, value]) => isUsedField(name) && fieldInputError(name, value) === null,
-      ),
-    ),
-});
+const confirmInput = z
+  .object({
+    ticketId: z.uuid(),
+    documentId: z.uuid(),
+    fields: z.partialRecord(usedField, z.string().trim().min(1).max(MAX_CONFIRM_CHARS)),
+    expected: z.partialRecord(usedField, z.string().min(1).max(MAX_SEEN_CHARS)).optional(),
+  })
+  .refine(({ fields }) => {
+    const names = Object.keys(fields);
+    if (names.length === 0 || names.length > 2) return false;
+    return names.length === 1 || names.every((name) => PAIR.has(name));
+  })
+  .refine(({ fields, expected }) =>
+    Object.keys(expected ?? {}).every((name) => Object.hasOwn(fields, name)),
+  );
 
-export async function confirmDocumentFields(raw: {
+function onlyUsedNames(record: unknown): boolean {
+  if (record === undefined) return true;
+  return typeof record === "object" && record !== null && Object.keys(record).every(isUsedField);
+}
+
+export type ConfirmFieldsInput = {
   ticketId: string;
   documentId: string;
   fields: Partial<Record<UsedField, string>>;
-}): Promise<ConfirmFieldsResult> {
+  expected?: Partial<Record<UsedField, string>>;
+};
+
+function rejectedField(error: ApiFailure): { code: string | null; field: string | null } {
+  if (error.code) return { code: error.code, field: error.codeField ?? null };
+  if (error.kind !== "validation") return { code: null, field: null };
+  const issue = (error.issues ?? []).find(
+    (item) => item.loc[1] === "fields" && typeof item.loc[2] === "string",
+  );
+  const name = issue?.loc[2];
+  return typeof name === "string" && isUsedField(name)
+    ? { code: "invalid_value", field: name }
+    : { code: null, field: null };
+}
+
+export async function confirmDocumentFields(raw: ConfirmFieldsInput): Promise<ConfirmFieldsResult> {
   const refused = (kind: string, retryAfterS: number | null = null): ConfirmFieldsResult => ({
     ok: false,
     kind,
@@ -164,11 +185,9 @@ export async function confirmDocumentFields(raw: {
   const session = await getSession();
   if (!session) return refused("signed_out");
   const parsed = confirmInput.safeParse(raw);
-  if (!parsed.success) return refused("invalid_input");
-  const { ticketId, documentId } = parsed.data;
-  const fields = Object.fromEntries(
-    Object.entries(parsed.data.fields).map(([name, value]) => [name, value.trim()]),
-  );
+  if (!parsed.success || !onlyUsedNames(raw?.fields) || !onlyUsedNames(raw?.expected))
+    return refused("invalid_input");
+  const { ticketId, documentId, fields, expected } = parsed.data;
 
   const limit = await limitDecision(session.sid);
   if (!limit.ok) return refused("rate_limited", limit.retryAfterS);
@@ -176,15 +195,19 @@ export async function confirmDocumentFields(raw: {
   const result = await apiRequest(
     `/tickets/${ticketId}/documents/${documentId}/confirm`,
     confirmResult,
-    { method: "POST", actor: session.name, json: { fields }, timeoutMs: 30_000 },
+    {
+      method: "POST",
+      actor: session.name,
+      json: { fields, ...(expected && Object.keys(expected).length > 0 ? { expected } : {}) },
+      timeoutMs: 30_000,
+    },
   );
   if (!result.ok) {
     const error = result.error;
     return {
       ok: false,
       kind: error.kind,
-      code: error.code ?? null,
-      field: error.codeField ?? null,
+      ...rejectedField(error),
       retryAfterS: error.retryAfterS,
     };
   }

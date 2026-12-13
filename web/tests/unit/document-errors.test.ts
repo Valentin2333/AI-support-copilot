@@ -42,6 +42,7 @@ describe("confirm error mapping by detail.code", () => {
   it.each([
     ["ticket_processing", "attention", "reload", /processing this ticket again/],
     ["ticket_not_awaiting_approval", "danger", "reload", /decided or changed/],
+    ["field_changed", "danger", "reload", /decided or changed while you were checking it/],
     ["document_not_found", "danger", "reload", /no longer on the ticket/],
     ["field_not_found", "danger", "reload", /no longer on the attachment/],
     ["ticket_not_found", "danger", "inbox", /^This ticket no longer exists\. Nothing was saved\.$/],

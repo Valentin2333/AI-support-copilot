@@ -18,6 +18,11 @@ export type ConfirmErrorView =
       action: "reload" | "inbox" | null;
     };
 
+export const FIELD_CHANGED = "field_changed";
+
+const CHANGED_WHILE_CHECKING =
+  "This ticket was decided or changed while you were checking it. Nothing was saved. Reload to see its current state.";
+
 export const CONFIRM_FAILED = "Your check could not be saved. Nothing changed. Try again.";
 
 export function budgetRefusal(budget: Pick<LLMBudget, "resets_at"> | null): string {
@@ -65,10 +70,8 @@ export function confirmErrorView(
         "reload",
       );
     case "ticket_not_awaiting_approval":
-      return danger(
-        "This ticket was decided or changed while you were checking it. Nothing was saved. Reload to see its current state.",
-        "reload",
-      );
+    case FIELD_CHANGED:
+      return danger(CHANGED_WHILE_CHECKING, "reload");
     case "llm_budget_reached":
       return attention(budgetRefusal(context.budget));
     case "document_not_found":

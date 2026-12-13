@@ -192,13 +192,10 @@ export function attachmentIssueCopy(
 export function tooLargeResponseCopy(
   sent: SentAttachment[],
   limits: AttachmentLimits,
-  apiDemo: boolean,
+  demoKnown: boolean,
 ): string {
-  const files = sent.filter((item) => item.kind === "file");
-  const uploaded = files.reduce((sum, file) => sum + file.size, 0);
-  if (files.length > 0 && (apiDemo || uploaded <= limits.max_total_bytes))
-    return DEMO_UPLOAD_REFUSED;
-  return requestTooLargeCopy(limits);
+  const uploads = sent.some((item) => item.kind === "file");
+  return uploads && demoKnown ? DEMO_UPLOAD_REFUSED : requestTooLargeCopy(limits);
 }
 
 export function countLine(

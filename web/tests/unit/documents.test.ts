@@ -2,24 +2,29 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  approvalBlock,
   blockedLine,
   checkUnits,
   confirmAccessibleName,
   copyText,
   documentsOf,
+  expectedValues,
   fieldByName,
   fieldInputError,
   foundThroughLine,
+  hasFormatProblem,
   historyCopy,
   missingFieldNames,
   normalizeValue,
   reasonContext,
   reasonCopy,
+  reasonKey,
   referenceFields,
   refusedForFields,
   remainingSentence,
   reprocessingSentence,
   savedSentence,
+  sortedReasons,
   sourceView,
   statusExplanation,
   summaryLine,
@@ -379,8 +384,21 @@ describe("document copy", () => {
   });
 
   it("blocked and refused lines count the fields", () => {
-    expect(blockedLine(1)).toBe("Approval is blocked: 1 document field needs checking.");
-    expect(blockedLine(4)).toBe("Approval is blocked: 4 document fields need checking.");
+    expect(blockedLine({ fields: 1, unparsed: 0 })).toBe(
+      "Approval is blocked: 1 document field needs checking.",
+    );
+    expect(blockedLine({ fields: 4, unparsed: 0 })).toBe(
+      "Approval is blocked: 4 document fields need checking.",
+    );
+    expect(blockedLine({ fields: 0, unparsed: 1 })).toBe(
+      "Approval is blocked: an attachment could not be shown. The dashboard and the API disagree on its format.",
+    );
+    expect(blockedLine({ fields: 2, unparsed: 1 })).toBe(
+      "Approval is blocked: 2 document fields need checking. Also, an attachment could not be shown. The dashboard and the API disagree on its format.",
+    );
+    expect(refusedForFields(0)).toBe(
+      "Approval was refused because document fields still need checking. Nothing was sent.",
+    );
     expect(refusedForFields(2)).toBe(
       "Approval was refused because 2 document fields still need checking. Nothing was sent.",
     );
@@ -463,5 +481,107 @@ describe("document copy", () => {
     expect(foundThroughLine(parsed, { name: "#1047", order_number: 1047 })).toBe(
       "Found through an order number read from an attachment.",
     );
+  });
+});
+
+describe("an order number in the wrong format", () => {
+  function wrongFormat(): TicketDocument {
+    return withField(firstDocument(unknownOrderTicket()), "order_number", {
+      value: "INV-2024-0042",
+      reasons: [{ code: "invalid_format", expected: null }],
+      will_reprocess: false,
+    });
+  }
+
+  it("has no Confirm: only a correction can fix it", () => {
+    const document = wrongFormat();
+    const unit = checkUnits(document, awaiting).find((item) => item.key.endsWith(":order_number"));
+    if (!unit) throw new Error("no unit");
+    expect(hasFormatProblem(unit)).toBe(true);
+    const pair = checkUnits(document, awaiting).find((item) => item.kind === "pair");
+    if (!pair) throw new Error("no pair");
+    expect(hasFormatProblem(pair)).toBe(false);
+  });
+
+  it("makes no reprocess prediction for a value that can't be normalised", () => {
+    expect(willReprocess(wrongFormat(), { order_number: "INV-2024-0042" })).toBe(false);
+    expect(willReprocess(wrongFormat(), { order_number: "#1050" })).toBe(true);
+  });
+
+  it("sends the value the page showed as the precondition", () => {
+    const document = wrongFormat();
+    const units = checkUnits(document, awaiting);
+    expect(units.map((unit) => expectedValues(unit))).toEqual([
+      { order_number: "INV-2024-0042" },
+      { total_amount: "312.95", currency: "EUR" },
+      { document_date: "2026-12-03" },
+    ]);
+    const confirmedTotal = confirmed(document, "total_amount", "300.00");
+    const changed = checkUnits(confirmedTotal, awaiting).find((unit) =>
+      unit.key.endsWith(":total_amount"),
+    );
+    if (!changed) throw new Error("no unit");
+    expect(expectedValues(changed)).toEqual({ total_amount: "300.00" });
+  });
+});
+
+describe("approval block", () => {
+  it("counts blocking fields and attachments the dashboard can't read", () => {
+    const parsed = unknownOrderTicket();
+    expect(approvalBlock(parsed)).toEqual({ fields: 4, unparsed: 0 });
+    const withBroken = {
+      ...parsed,
+      documents: [...parsed.documents, { ok: false as const, index: 1 }],
+    };
+    expect(approvalBlock(withBroken)).toEqual({ fields: 4, unparsed: 1 });
+    expect(approvalBlock({ ...withBroken, status: "approved" })).toEqual({
+      fields: 0,
+      unparsed: 0,
+    });
+  });
+});
+
+describe("tolerant parsing", () => {
+  it("drops a malformed history event and keeps the rest", () => {
+    const raw = fixture("ticket-documents.json") as Record<string, unknown>;
+    const parsed = ticket.parse({
+      ...raw,
+      history: [
+        { id: "broken" },
+        {
+          id: "e1",
+          kind: "document_field_confirmed",
+          actor: "Dana Reviewer",
+          created_at: "2026-12-13T10:00:00Z",
+          document_id: null,
+          field: "total_amount",
+          value: "109.00",
+          previous_value: "109.00",
+        },
+      ],
+    });
+    expect(parsed.history.map((event) => event.id)).toEqual(["e1"]);
+  });
+
+  it("a document id that is not a UUID makes only that entry unreadable", () => {
+    const raw = structuredClone(fixture("ticket-documents.json")) as {
+      documents: Record<string, unknown>[];
+    };
+    const [first] = raw.documents;
+    if (!first) throw new Error("fixture changed");
+    first.id = "not-a-uuid";
+    expect(ticket.parse(raw).documents).toEqual([{ ok: false, index: 0 }]);
+  });
+
+  it("repeated reasons are shown once, with stable keys", () => {
+    const reasons = [
+      { code: "order_unknown", expected: null },
+      { code: "amount_mismatch", expected: "98.10" },
+      { code: "order_unknown", expected: null },
+    ];
+    expect(sortedReasons(reasons).map(reasonKey)).toEqual([
+      "amount_mismatch:98.10",
+      "order_unknown:",
+    ]);
   });
 });

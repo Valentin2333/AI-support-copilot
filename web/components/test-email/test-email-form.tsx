@@ -12,11 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, TextArea, TextInput } from "@/components/ui/fields";
 import { Notice } from "@/components/ui/notice";
-import { requestTooLargeCopy } from "@/lib/attachments";
 import { formatNumber } from "@/lib/format";
 import type { AttachmentLimits, SampleDocument } from "@/lib/schemas";
 import {
-  type AttachmentInput,
   EMPTY_VALUES,
   EXAMPLES,
   FIELD_ORDER,
@@ -27,6 +25,7 @@ import {
   type TestEmailValues,
   validateTestEmail,
 } from "@/lib/test-email";
+import { NOT_CREATED, uploadTestEmail } from "@/lib/test-email-upload";
 import {
   AttachmentPicker,
   type Chosen,
@@ -140,25 +139,13 @@ export function TestEmailForm({
     setSummary([]);
     setSummaryAttachments(false);
     setAttachmentErrors([]);
-    const attachments: AttachmentInput[] = chosen.map((item) =>
-      item.kind === "sample" ? { sample_id: item.id } : { file: item.file },
-    );
-    const uploads = chosen.some((item) => item.kind === "file");
+    const samples = chosen.flatMap((item) => (item.kind === "sample" ? [item.id] : []));
+    const files = chosen.flatMap((item) => (item.kind === "file" ? [item.file] : []));
     startTransition(async () => {
-      const result = await createTestEmail(values, attachments).catch(
-        (): TestEmailResult => ({
-          ok: false,
-          fieldErrors: {},
-          notice: uploads
-            ? null
-            : {
-                tone: "danger",
-                title: "The test email could not be created",
-                body: "Try again. If it keeps happening, check the API logs.",
-              },
-          attachmentErrors: uploads ? [requestTooLargeCopy(limits)] : [],
-        }),
-      );
+      const result =
+        files.length > 0
+          ? await uploadTestEmail({ values, samples, files }, limits)
+          : await createTestEmail(values, samples).catch((): TestEmailResult => NOT_CREATED);
       if (result.ok) {
         submitted.current = true;
         showToast({

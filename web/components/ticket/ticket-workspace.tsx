@@ -28,9 +28,10 @@ import {
 import { toPercent } from "@/lib/confidence";
 import { approvedToast, emptyEditError, replyWasEmailed, sendMode } from "@/lib/demo-copy";
 import {
+  approvalBlock,
   blockedLine,
-  blockingFields,
   foundThroughLine,
+  isBlocked,
   reprocessNotice,
   WORKING_WITH_ATTACHMENTS,
 } from "@/lib/documents";
@@ -106,7 +107,8 @@ export function TicketWorkspace({
   const money = isMoneyRelated(ticket);
   const mode = sendMode(ticket.source, demoMode);
   const thresholdPercent = toPercent(threshold);
-  const blockedCount = awaiting ? blockingFields(ticket).length : 0;
+  const block = approvalBlock(ticket);
+  const blocked = isBlocked(block);
   const hasDocuments = ticket.documents.length > 0;
 
   const [editing, setEditing] = useState(false);
@@ -290,11 +292,11 @@ export function TicketWorkspace({
   }
 
   function announceBlocked() {
-    announce(blockedLine(blockedCount));
+    announce(blockedLine(block));
   }
 
   function onPrimary() {
-    if (blockedCount > 0) {
+    if (blocked) {
       announceBlocked();
       return;
     }
@@ -312,7 +314,7 @@ export function TicketWorkspace({
   }
 
   const openApproveDialog = () => {
-    if (blockedCount > 0) {
+    if (blocked) {
       announceBlocked();
       return;
     }
@@ -440,7 +442,6 @@ export function TicketWorkspace({
 
   const onReprocessStarted = (saved: SavedField[]) => {
     setCheckReprocess(reprocessNotice(saved));
-    notifyTicketsChanged();
   };
 
   const processingNotice = stuck ? (
@@ -630,7 +631,7 @@ export function TicketWorkspace({
           onEdit={startEdit}
           onCancelEdit={() => leaveEdit()}
           onReject={openReject}
-          blockedCount={blockedCount}
+          block={block}
           onBlocked={announceBlocked}
           onCheckFirst={() => focusFirstBlockingControl(ticket)}
         />

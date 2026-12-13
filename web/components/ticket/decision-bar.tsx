@@ -5,9 +5,11 @@ import { useEffect, useRef } from "react";
 import { Button, linkClasses } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { decisionBarCopy, type SendMode } from "@/lib/demo-copy";
-import { blockedLine } from "@/lib/documents";
+import { type ApprovalBlock, blockedLine, isBlocked } from "@/lib/documents";
 
 export const BLOCKED_LINE_ID = "approval-blocked";
+
+const NO_BLOCK: ApprovalBlock = { fields: 0, unparsed: 0 };
 
 export function DecisionBar({
   editing,
@@ -18,7 +20,7 @@ export function DecisionBar({
   onEdit,
   onCancelEdit,
   onReject,
-  blockedCount = 0,
+  block = NO_BLOCK,
   onBlocked,
   onCheckFirst,
 }: {
@@ -30,11 +32,11 @@ export function DecisionBar({
   onEdit: () => void;
   onCancelEdit: () => void;
   onReject: () => void;
-  blockedCount?: number;
+  block?: ApprovalBlock;
   onBlocked?: () => void;
   onCheckFirst?: () => void;
 }) {
-  const blocked = blockedCount > 0;
+  const blocked = isBlocked(block);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -69,10 +71,15 @@ export function DecisionBar({
             aria-hidden="true"
             className="mr-1.5 inline-block shrink-0 align-text-bottom text-attention-icon"
           />
-          {blockedLine(blockedCount)}{" "}
-          <button type="button" className={linkClasses} onClick={onCheckFirst}>
-            Check the first field
-          </button>
+          {blockedLine(block)}
+          {block.fields > 0 ? (
+            <>
+              {" "}
+              <button type="button" className={linkClasses} onClick={onCheckFirst}>
+                Check the first field
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">

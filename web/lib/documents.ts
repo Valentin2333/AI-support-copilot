@@ -57,18 +57,18 @@ export function sortedFields(fields: DocumentField[]): DocumentField[] {
   return [...fields].sort((a, b) => fieldRank(a.name) - fieldRank(b.name));
 }
 
-export function checkedFields(document: TicketDocument): DocumentField[] {
-  return sortedFields(document.fields.filter((field) => field.used));
+export function checkedFields(attachment: TicketDocument): DocumentField[] {
+  return sortedFields(attachment.fields.filter((field) => field.used));
 }
 
-export function referenceFields(document: TicketDocument): DocumentField[] {
-  return sortedFields(document.fields.filter((field) => !field.used)).filter(
+export function referenceFields(attachment: TicketDocument): DocumentField[] {
+  return sortedFields(attachment.fields.filter((field) => !field.used)).filter(
     (field) => field.name !== "line_items" || (field.line_items?.length ?? 0) > 0,
   );
 }
 
-export function missingFieldNames(document: TicketDocument): string[] {
-  const present = new Set(document.fields.map((field) => field.name));
+export function missingFieldNames(attachment: TicketDocument): string[] {
+  const present = new Set(attachment.fields.map((field) => field.name));
   return KNOWN_ORDER.filter((name) => !present.has(name)).map((name) => FIELD_LABEL[name] ?? name);
 }
 
@@ -78,8 +78,8 @@ export function documentsOf(ticket: Pick<Ticket, "documents">): TicketDocument[]
     .sort((a, b) => a.position - b.position);
 }
 
-export function fieldByName(document: TicketDocument, name: string): DocumentField | undefined {
-  return document.fields.find((field) => field.name === name);
+export function fieldByName(attachment: TicketDocument, name: string): DocumentField | undefined {
+  return attachment.fields.find((field) => field.name === name);
 }
 
 export function currentValue(field: DocumentField): string {
@@ -118,8 +118,8 @@ export function moneyOr(amount: string, currency: string | null, missing: string
   return `${plainAmount(amount)} ${missing}`;
 }
 
-export function documentCurrency(document: TicketDocument): string | null {
-  const field = fieldByName(document, "currency");
+export function documentCurrency(attachment: TicketDocument): string | null {
+  const field = fieldByName(attachment, "currency");
   if (!field) return null;
   const value = currentValue(field);
   return threeLetters(value) ? value.toUpperCase() : null;
@@ -131,12 +131,12 @@ export type ValueView =
   | { kind: "date"; text: string; iso: string }
   | { kind: "text"; text: string };
 
-export function valueView(name: string, value: string, document: TicketDocument): ValueView {
+export function valueView(name: string, value: string, attachment: TicketDocument): ValueView {
   switch (name) {
     case "order_number":
       return { kind: "order", text: `#${value}` };
     case "total_amount": {
-      const currency = fieldByName(document, "currency");
+      const currency = fieldByName(attachment, "currency");
       const code = currency ? currentValue(currency) : null;
       if (isIsoCurrency(code) && AMOUNT.test(value))
         return { kind: "money", text: formatMoney(value, code) };
@@ -151,8 +151,8 @@ export function valueView(name: string, value: string, document: TicketDocument)
   }
 }
 
-export function valueText(name: string, value: string, document: TicketDocument): string {
-  return valueView(name, value, document).text;
+export function valueText(name: string, value: string, attachment: TicketDocument): string {
+  return valueView(name, value, attachment).text;
 }
 
 function isIsoDate(value: string): boolean {
@@ -167,21 +167,21 @@ export function lineItemText(item: DocumentLineItem): string {
     : `${formatNumber(item.quantity)} × ${item.description}`;
 }
 
-export function lineItemAmount(item: DocumentLineItem, document: TicketDocument): string | null {
+export function lineItemAmount(item: DocumentLineItem, attachment: TicketDocument): string | null {
   if (item.amount === null) return null;
-  return valueText("total_amount", item.amount, document);
+  return valueText("total_amount", item.amount, attachment);
 }
 
 export type SourceView = { text: string; raw: boolean };
 
-export function sourceView(field: DocumentField, document: TicketDocument): SourceView {
+export function sourceView(field: DocumentField, attachment: TicketDocument): SourceView {
   switch (field.source) {
     case "text_layer":
       return { text: field.page ? `Text, page ${field.page}` : "Text", raw: false };
     case "vision":
       return {
         text:
-          field.page && document.detected_type === "pdf" ? `Image, page ${field.page}` : "Image",
+          field.page && attachment.detected_type === "pdf" ? `Image, page ${field.page}` : "Image",
         raw: false,
       };
     case "model":
@@ -237,8 +237,13 @@ function reasonRank(code: string): number {
   return index === -1 ? REASON_ORDER.length : index;
 }
 
+export function reasonKey(reason: FieldReason): string {
+  return `${reason.code}:${reason.expected ?? ""}`;
+}
+
 export function sortedReasons(reasons: FieldReason[]): FieldReason[] {
-  return [...reasons].sort((a, b) => reasonRank(a.code) - reasonRank(b.code));
+  const unique = new Map(reasons.map((reason) => [reasonKey(reason), reason]));
+  return [...unique.values()].sort((a, b) => reasonRank(a.code) - reasonRank(b.code));
 }
 
 export type ReasonContext = {
@@ -252,8 +257,8 @@ export function reasonContext(
 ): ReasonContext {
   return {
     orderCurrency: order?.currency ?? null,
-    anotherCustomerOrder: documentsOf(ticket).some((document) => {
-      const field = fieldByName(document, "order_number");
+    anotherCustomerOrder: documentsOf(ticket).some((attachment) => {
+      const field = fieldByName(attachment, "order_number");
       return (
         !!field &&
         field.confirmed_value !== null &&
@@ -272,7 +277,7 @@ const INVALID_FORMAT: Record<string, string> = {
 function expectedMoney(
   amount: string,
   field: DocumentField,
-  document: TicketDocument,
+  attachment: TicketDocument,
   context: ReasonContext,
 ): string {
   const fromReason = field.reasons.find(
@@ -280,7 +285,7 @@ function expectedMoney(
       (reason.code === "currency_mismatch" || reason.code === "currency_missing") &&
       threeLetters(reason.expected),
   )?.expected;
-  const currency = context.orderCurrency ?? fromReason ?? documentCurrency(document);
+  const currency = context.orderCurrency ?? fromReason ?? documentCurrency(attachment);
   return moneyOr(amount, currency, "(currency not known)");
 }
 
@@ -293,7 +298,7 @@ function dateRange(expected: string | null): [string, string] | null {
 export function reasonCopy(
   reason: FieldReason,
   field: DocumentField,
-  document: TicketDocument,
+  attachment: TicketDocument,
   context: ReasonContext,
 ): CopyPart[] {
   const expected = reason.expected;
@@ -309,7 +314,7 @@ export function reasonCopy(
     case "amount_mismatch":
       return expected && AMOUNT.test(expected)
         ? [
-            `Does not match the order total of ${expectedMoney(expected, field, document, context)}.`,
+            `Does not match the order total of ${expectedMoney(expected, field, attachment, context)}.`,
           ]
         : ["Does not match the order total."];
     case "currency_mismatch": {
@@ -366,10 +371,10 @@ export function reasonCopy(
 export type BlockingField = { document: TicketDocument; field: DocumentField };
 
 export function blockingFields(ticket: Pick<Ticket, "documents">): BlockingField[] {
-  return documentsOf(ticket).flatMap((document) =>
-    sortedFields(document.fields)
+  return documentsOf(ticket).flatMap((attachment) =>
+    sortedFields(attachment.fields)
       .filter((field) => field.blocks_approval)
-      .map((field) => ({ document, field })),
+      .map((field) => ({ document: attachment, field })),
   );
 }
 
@@ -384,14 +389,17 @@ export type CheckUnit = {
   fields: DocumentField[];
 };
 
-export function checkUnits(document: TicketDocument, ticket: Pick<Ticket, "status">): CheckUnit[] {
-  if (!isInteractive(ticket.status) || document.status !== "extracted") return [];
+export function checkUnits(
+  attachment: TicketDocument,
+  ticket: Pick<Ticket, "status">,
+): CheckUnit[] {
+  if (!isInteractive(ticket.status) || attachment.status !== "extracted") return [];
   const actionable = (field: DocumentField | undefined) =>
     !!field && field.used && field.blocks_approval;
   const changeable = (field: DocumentField | undefined) =>
     !!field && field.used && field.confirmed_value !== null;
-  const total = fieldByName(document, "total_amount");
-  const currency = fieldByName(document, "currency");
+  const total = fieldByName(attachment, "total_amount");
+  const currency = fieldByName(attachment, "currency");
   const pairMode =
     total && currency
       ? actionable(total) && actionable(currency)
@@ -401,11 +409,11 @@ export function checkUnits(document: TicketDocument, ticket: Pick<Ticket, "statu
           : null
       : null;
   const units: CheckUnit[] = [];
-  for (const field of checkedFields(document)) {
+  for (const field of checkedFields(attachment)) {
     if (pairMode && total && currency && (field === total || field === currency)) {
       if (field === total)
         units.push({
-          key: `${document.id}:pair`,
+          key: `${attachment.id}:pair`,
           kind: "pair",
           mode: pairMode,
           fields: [total, currency],
@@ -414,14 +422,14 @@ export function checkUnits(document: TicketDocument, ticket: Pick<Ticket, "statu
     }
     if (actionable(field))
       units.push({
-        key: `${document.id}:${field.name}`,
+        key: `${attachment.id}:${field.name}`,
         kind: "single",
         mode: "check",
         fields: [field],
       });
     else if (changeable(field))
       units.push({
-        key: `${document.id}:${field.name}`,
+        key: `${attachment.id}:${field.name}`,
         kind: "single",
         mode: "change",
         fields: [field],
@@ -452,25 +460,26 @@ export function normalizeValue(name: string, raw: string): string | null {
 
 export type FieldValues = Partial<Record<UsedField, string>>;
 
-export function willReprocess(document: TicketDocument, values: FieldValues): boolean {
+export function willReprocess(attachment: TicketDocument, values: FieldValues): boolean {
   return Object.entries(values).some(([name, raw]) => {
-    const field = fieldByName(document, name);
+    const field = fieldByName(attachment, name);
     if (!field || raw === undefined) return false;
     const sent = normalizeValue(name, raw);
+    if (sent === null) return false;
     if (sent !== currentValue(field)) return true;
     return field.will_reprocess;
   });
 }
 
-export function unchangedValues(document: TicketDocument, values: FieldValues): boolean {
+export function unchangedValues(attachment: TicketDocument, values: FieldValues): boolean {
   return Object.entries(values).every(([name, raw]) => {
-    const field = fieldByName(document, name);
+    const field = fieldByName(attachment, name);
     return !!field && raw !== undefined && normalizeValue(name, raw) === currentValue(field);
   });
 }
 
-export function isCorrection(document: TicketDocument, name: string, raw: string): boolean {
-  const field = fieldByName(document, name);
+export function isCorrection(attachment: TicketDocument, name: string, raw: string): boolean {
+  const field = fieldByName(attachment, name);
   return !!field && normalizeValue(name, raw) !== field.value;
 }
 
@@ -516,10 +525,6 @@ export function isUsedField(name: string): name is UsedField {
 export function fieldInputError(name: UsedField, raw: string): string | null {
   if (!raw.trim()) return FIELD_INPUT[name].empty;
   return normalizeValue(name, raw) === null ? FIELD_INPUT[name].invalid : null;
-}
-
-export function inputValue(field: DocumentField): string {
-  return currentValue(field);
 }
 
 export function savedSentence(saved: { name: string; corrected: boolean }[]): string {
@@ -570,7 +575,7 @@ export type SummaryLine = { tone: "attention" | "info" | "plain"; text: string }
 export function summaryLine(ticket: Pick<Ticket, "status" | "documents" | "history">): SummaryLine {
   const documents = documentsOf(ticket);
   const count = ticket.documents.length;
-  const unreadable = documents.filter((document) => UNREADABLE.has(document.status)).length;
+  const unreadable = documents.filter((attachment) => UNREADABLE.has(attachment.status)).length;
   const tail = unreadable > 0 ? ` ${formatNumber(unreadable)} could not be read.` : "";
   const attachments = plural(count, "attachment");
   const working = ticket.status === "received" || ticket.status === "processing";
@@ -592,8 +597,8 @@ export function summaryLine(ticket: Pick<Ticket, "status" | "documents" | "histo
       tone: "plain",
       text: `${attachments}. Fields can be checked once the agent has finished.${tail}`,
     };
-  const unchecked = documents.flatMap((document) =>
-    document.fields.filter(isUncheckedUnsure),
+  const unchecked = documents.flatMap((attachment) =>
+    attachment.fields.filter(isUncheckedUnsure),
   ).length;
   if (ticket.status !== "awaiting_approval" && unchecked > 0) {
     const text =
@@ -628,19 +633,19 @@ export const METHOD_LABEL: Record<string, string> = {
 
 export type MetaPart = { text: string; mono?: boolean };
 
-export function documentMeta(document: TicketDocument, sizeText: string): MetaPart[] {
+export function documentMeta(attachment: TicketDocument, sizeText: string): MetaPart[] {
   const items: MetaPart[] = [];
   const add = (labels: Record<string, string>, value: string | null) => {
     if (value === null) return;
     const label = knownLabel(labels, value);
     items.push({ text: label.text, mono: !label.known });
   };
-  add(DOCUMENT_TYPE_LABEL, document.document_type);
-  add(DETECTED_TYPE_LABEL, document.detected_type);
-  if (document.detected_type === "pdf" && document.pages !== null)
-    items.push({ text: plural(document.pages, "page") });
+  add(DOCUMENT_TYPE_LABEL, attachment.document_type);
+  add(DETECTED_TYPE_LABEL, attachment.detected_type);
+  if (attachment.detected_type === "pdf" && attachment.pages !== null)
+    items.push({ text: plural(attachment.pages, "page") });
   items.push({ text: sizeText });
-  add(METHOD_LABEL, document.method);
+  add(METHOD_LABEL, attachment.method);
   return items;
 }
 
@@ -666,16 +671,16 @@ export const ERROR_CAUSE: Record<string, string> = {
 const CHECK_ORIGINAL = "Check the original file yourself.";
 
 export function tooLargeSentence(
-  document: TicketDocument,
+  attachment: TicketDocument,
   limits: Pick<AttachmentLimits, "max_pdf_pages" | "max_image_pixels"> | null,
 ): string {
   const megapixels = limits ? formatNumber(Math.round(limits.max_image_pixels / 1_000_000)) : null;
-  if (document.detected_type === "pdf" && document.pages !== null) {
+  if (attachment.detected_type === "pdf" && attachment.pages !== null) {
     return limits
-      ? `This PDF has ${formatNumber(document.pages)} pages; only PDFs of up to ${formatNumber(limits.max_pdf_pages)} pages are read. ${CHECK_ORIGINAL}`
-      : `This PDF has ${formatNumber(document.pages)} pages, more than the agent reads. ${CHECK_ORIGINAL}`;
+      ? `This PDF has ${formatNumber(attachment.pages)} pages; only PDFs of up to ${formatNumber(limits.max_pdf_pages)} pages are read. ${CHECK_ORIGINAL}`
+      : `This PDF has ${formatNumber(attachment.pages)} pages, more than the agent reads. ${CHECK_ORIGINAL}`;
   }
-  if (document.detected_type === "png" || document.detected_type === "jpeg") {
+  if (attachment.detected_type === "png" || attachment.detected_type === "jpeg") {
     return megapixels
       ? `This image is over ${megapixels} megapixels, so it was not read. ${CHECK_ORIGINAL}`
       : `This image is larger than the agent reads. ${CHECK_ORIGINAL}`;
@@ -688,11 +693,11 @@ export function tooLargeSentence(
 export type StatusExplanation = { cause: CopyPart[] | null; text: string } | null;
 
 export function statusExplanation(
-  document: TicketDocument,
+  attachment: TicketDocument,
   working: boolean,
   limits: Pick<AttachmentLimits, "max_pdf_pages" | "max_image_pixels"> | null,
 ): StatusExplanation {
-  switch (document.status) {
+  switch (attachment.status) {
     case "pending":
       return {
         cause: null,
@@ -701,7 +706,7 @@ export function statusExplanation(
           : "It was not read, so nothing from it was used.",
       };
     case "failed": {
-      const error = document.error_type;
+      const error = attachment.error_type;
       const cause: CopyPart[] | null =
         error === null
           ? null
@@ -716,7 +721,7 @@ export function statusExplanation(
         text: `Only PDF, PNG and JPEG files are read, so this file was stored but never opened. ${CHECK_ORIGINAL}`,
       };
     case "too_large":
-      return { cause: null, text: tooLargeSentence(document, limits) };
+      return { cause: null, text: tooLargeSentence(attachment, limits) };
     default:
       return null;
   }
@@ -727,11 +732,11 @@ export function historyCopy(
   ticket: Pick<Ticket, "documents">,
   order: Pick<OrderSnapshot, "currency"> | null,
 ): CopyPart[] {
-  const document = documentsOf(ticket).find((item) => item.id === event.document_id) ?? null;
-  const file = document ? document.filename || "Unnamed file" : "an attachment";
+  const attachment = documentsOf(ticket).find((item) => item.id === event.document_id) ?? null;
+  const file = attachment ? attachment.filename || "Unnamed file" : "an attachment";
   const label = fieldLabel(event.field);
   const name: CopyPart = label.known ? label.text.toLowerCase() : { code: event.field };
-  const value = (raw: string): CopyPart => historyValue(event.field, raw, document, order);
+  const value = (raw: string): CopyPart => historyValue(event.field, raw, attachment, order);
   if (event.kind === "document_field_confirmed")
     return [`${event.actor} confirmed `, name, " ", value(event.value), ` on ${file}.`];
   if (event.kind === "document_field_corrected")
@@ -750,13 +755,13 @@ export function historyCopy(
 function historyValue(
   field: string,
   raw: string,
-  document: TicketDocument | null,
+  attachment: TicketDocument | null,
   order: Pick<OrderSnapshot, "currency"> | null,
 ): CopyPart {
   if (field === "order_number") return `#${raw}`;
   if (field === "document_date") return isIsoDate(raw) ? { date: raw, text: formatDay(raw) } : raw;
   if (field === "total_amount") {
-    const currency = (document ? documentCurrency(document) : null) ?? order?.currency ?? null;
+    const currency = (attachment ? documentCurrency(attachment) : null) ?? order?.currency ?? null;
     return moneyOr(raw, currency, "(currency not known)");
   }
   return raw;
@@ -768,8 +773,8 @@ export function foundThroughLine(
 ): string | null {
   if (!ticket.found_by_document) return null;
   const digits = order ? (order.order_number?.toString() ?? order.name.replace(/\D/g, "")) : null;
-  const matches = documentsOf(ticket).filter((document) => {
-    const field = fieldByName(document, "order_number");
+  const matches = documentsOf(ticket).filter((attachment) => {
+    const field = fieldByName(attachment, "order_number");
     if (!field || !digits) return false;
     const usable = field.verdict === "sure" || field.confirmed_value !== null;
     return usable && currentValue(field) === digits;
@@ -784,27 +789,78 @@ export function foundThroughLine(
   return `Found through the order number on ${file}.`;
 }
 
-export function blockedLine(count: number): string {
-  return count === 1
-    ? "Approval is blocked: 1 document field needs checking."
-    : `Approval is blocked: ${formatNumber(count)} document fields need checking.`;
+export const UNPARSED_ATTACHMENT =
+  "This attachment could not be shown. The dashboard and the API disagree on its format.";
+
+export function unparsedCount(ticket: Pick<Ticket, "documents">): number {
+  return ticket.documents.filter((entry) => !entry.ok).length;
+}
+
+export type ApprovalBlock = { fields: number; unparsed: number };
+
+export function approvalBlock(ticket: Pick<Ticket, "status" | "documents">): ApprovalBlock {
+  if (ticket.status !== "awaiting_approval") return { fields: 0, unparsed: 0 };
+  return { fields: blockingFields(ticket).length, unparsed: unparsedCount(ticket) };
+}
+
+export function isBlocked(block: ApprovalBlock): boolean {
+  return block.fields > 0 || block.unparsed > 0;
+}
+
+export function blockedLine(block: ApprovalBlock): string {
+  const unparsed =
+    block.unparsed === 1
+      ? "an attachment could not be shown. The dashboard and the API disagree on its format."
+      : `${formatNumber(block.unparsed)} attachments could not be shown. The dashboard and the API disagree on their format.`;
+  if (block.fields === 0) return `Approval is blocked: ${unparsed}`;
+  const fields =
+    block.fields === 1
+      ? "Approval is blocked: 1 document field needs checking."
+      : `Approval is blocked: ${formatNumber(block.fields)} document fields need checking.`;
+  if (block.unparsed === 0) return fields;
+  return `${fields} Also, ${unparsed}`;
 }
 
 export function refusedForFields(count: number): string {
+  if (count <= 0)
+    return "Approval was refused because document fields still need checking. Nothing was sent.";
   return count === 1
     ? "Approval was refused because 1 document field still needs checking. Nothing was sent."
     : `Approval was refused because ${formatNumber(count)} document fields still need checking. Nothing was sent.`;
 }
 
-export function confirmAccessibleName(unit: CheckUnit, document: TicketDocument, anyway: boolean) {
+export function hasFormatProblem(unit: CheckUnit): boolean {
+  return unit.fields.some(
+    (field) =>
+      field.confirmed_value === null &&
+      field.reasons.some((reason) => reason.code === "invalid_format"),
+  );
+}
+
+export function expectedValues(unit: CheckUnit): FieldValues {
+  return Object.fromEntries(
+    unit.fields.flatMap((field) => {
+      const seen = currentValue(field);
+      return isUsedField(field.name) && seen.length > 0 && seen.length <= 200
+        ? [[field.name, seen]]
+        : [];
+    }),
+  );
+}
+
+export function confirmAccessibleName(
+  unit: CheckUnit,
+  attachment: TicketDocument,
+  anyway: boolean,
+) {
   if (unit.kind === "pair") {
     const [total, currency] = unit.fields;
-    return `Confirm total ${total ? valueText("total_amount", total.value, document) : ""} and currency ${currency?.value ?? ""}`;
+    return `Confirm total ${total ? valueText("total_amount", total.value, attachment) : ""} and currency ${currency?.value ?? ""}`;
   }
   const [field] = unit.fields;
   if (!field) return "Confirm";
   const verb = anyway ? "Confirm anyway" : "Confirm";
-  return `${verb} ${lowerLabel(field.name)} ${valueText(field.name, field.value, document)}`;
+  return `${verb} ${lowerLabel(field.name)} ${valueText(field.name, field.value, attachment)}`;
 }
 
 export function unitLabel(unit: CheckUnit): string {

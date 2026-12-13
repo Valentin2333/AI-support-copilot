@@ -346,6 +346,15 @@ test.describe("documents", () => {
       action: "Reload",
     },
     {
+      name: "field_changed",
+      change: (_id, documentId) =>
+        runSql(
+          `UPDATE document_fields SET confirmed_value = '98.10', confirmed_by = 'Another Reviewer', confirmed_at = now() WHERE document_id = '${documentId}' AND name = 'total_amount'`,
+        ),
+      text: /^This ticket was decided or changed while you were checking it\. Nothing was saved\. Reload to see its current state\.$/,
+      action: "Reload",
+    },
+    {
       name: "ticket_not_found",
       change: (id) => runSql(`DELETE FROM tickets WHERE id = '${id}'`),
       text: /^This ticket no longer exists( \(the public demo resets daily\))?\. Nothing was saved\.$/,
@@ -459,6 +468,35 @@ test.describe("documents", () => {
       expect(widths.section, `${colorScheme}: Documents overflows`).toBeLessThanOrEqual(0);
       expect(widths.outside, `${colorScheme}: outside the Documents box`).toEqual([]);
     }
+  });
+
+  test("an order number in the wrong format can only be corrected", async ({ page }) => {
+    const { id, documents } = await processedTicket(OTHER, "docs-format", [
+      sample("invoice-1050-other-customer"),
+    ]);
+    const [document] = documents;
+    if (!document) throw new Error("no document");
+    runSql(
+      `UPDATE document_fields SET value = 'INV-2024-0042', reasons = '[{"code":"invalid_format","expected":null}]'::jsonb WHERE document_id = '${document.id}' AND name = 'order_number'`,
+    );
+    await openTicket(page, id);
+    const row = fieldRow(page, "order_number");
+    await expect(row).toContainText("Does not look like an order number of this store.");
+    await expect(row.getByRole("button", { name: /^Confirm/ })).toHaveCount(0);
+    await page
+      .getByTestId("approval-blocked")
+      .getByRole("button", { name: "Check the first field" })
+      .click();
+    const correct = page.getByRole("button", { name: "Correct order number" });
+    await expect(correct).toBeFocused();
+    await correct.click();
+    const form = page.getByTestId("correction-form");
+    await form.getByLabel("Correct order number").fill("#1042");
+    await form.getByRole("button", { name: "Save correction" }).click();
+    await expect(statusRegion(page)).toHaveText(
+      "Order number corrected. The ticket is being processed again with the new values.",
+    );
+    expect(await apiField(id, "order_number")).toMatchObject({ confirmed_value: "1042" });
   });
 
   test("1280 px: Check the first field focuses a Confirm button the bar does not cover", async ({
