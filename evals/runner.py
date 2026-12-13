@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import time
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 class CaseRecord(BaseModel):
     case_id: str
     status: str
+    ticket_sha256: str | None = None
     error: str | None = None
     category: str | None = None
     confidence: float | None = None
@@ -103,32 +105,52 @@ def ticket_for(case: EvalCase) -> TicketInput:
 async def run_case(
     agent: TicketAgent, case: EvalCase, meter: UsageMeter | None = None
 ) -> CaseRecord:
+    ticket = ticket_for(case)
+    record = await run_ticket(agent, case.id, ticket, meter)
+    record.ticket_sha256 = ticket_digest(ticket)
+    return record
+
+
+def ticket_digest(ticket: TicketInput) -> str:
+    fields = {
+        "customer_email": ticket["customer_email"],
+        "customer_name": ticket["customer_name"],
+        "subject": ticket["subject"],
+        "body": ticket["body"],
+    }
+    canonical = json.dumps(fields, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def run_ticket(
+    agent: TicketAgent, case_id: str, ticket: TicketInput, meter: UsageMeter | None
+) -> CaseRecord:
     started = time.perf_counter()
     usage = Usage()
     try:
         if meter is None:
-            outcome = await agent.start(ticket_for(case))
+            outcome = await agent.start(ticket)
         else:
             with meter.measure() as usage:
-                outcome = await agent.start(ticket_for(case))
+                outcome = await agent.start(ticket)
     except AgentNodeError as error:
         return CaseRecord(
-            case_id=case.id,
+            case_id=case_id,
             status="error",
             error=error.safe_message,
             latency_s=time.perf_counter() - started,
             usage=usage,
         )
     except Exception as error:
-        logger.warning("Case %s crashed: %s", case.id, type(error).__name__)
+        logger.warning("Case %s crashed: %s", case_id, type(error).__name__)
         return CaseRecord(
-            case_id=case.id,
+            case_id=case_id,
             status="error",
             error=f"unexpected error ({type(error).__name__})",
             latency_s=time.perf_counter() - started,
             usage=usage,
         )
-    record = record_from_state(case.id, outcome.status, outcome.state)
+    record = record_from_state(case_id, outcome.status, outcome.state)
     record.latency_s = time.perf_counter() - started
     record.usage = usage
     return record

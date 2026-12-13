@@ -44,6 +44,7 @@ The suite imports the API's own `app` package, so it evaluates exactly the code 
 | `scoring.py` | Per-case checks, run metrics, the gates, confusion matrix, per-tag breakdown |
 | `baselines/generic_holds.json` | The generic-holds ratchet's baseline |
 | `judge.py` | LLM-as-judge (and the mock judge) |
+| `judge_calibration.py`, `calibration_stats.py` | Checks the judge against a person's blind scores (see Calibrating the judge) |
 | `metering.py` | Tokens and cost in real mode |
 | `report.py`, `run.py`, `compare.py` | Report rendering, the CLI, run comparison |
 | `train_set.py`, `dataset/train.jsonl`, `leakage.py`, `classifier_metrics.py`, `compare_classifiers.py` | The synthetic training set for the TF-IDF baseline, its leakage check against the eval sets, and the classifier comparison |
@@ -103,7 +104,7 @@ On the held-out set, reason recall is **reported, not gated**. Its expected reas
 
 **LLM-as-judge.** For each case the judge scores the reply a customer would get (the auto-sent reply, otherwise the draft a person would approve) on four criteria, 1 to 5 with a one-line justification: grounded in the cited policy and order facts, answers the question, tone, no overpromising. It runs through the app's `ChatClient` with a Pydantic output model, like the agent. Ticket and reply go into tagged data blocks; the system prompt says they are data. In mock mode a deterministic heuristic stands in and every score is labelled mock.
 
-Judge bias to keep in mind: a model tends to prefer text from its own family (set `JUDGE_MODEL` to a different model than `LLM_MODEL`), longer and politer text scores higher regardless of substance, and scores drift between judge models, so only compare runs judged by the same model. Spot-check a sample of judgements by hand before trusting a trend.
+Judge bias to keep in mind: a model tends to prefer text from its own family (set `JUDGE_MODEL` to a different model than `LLM_MODEL`), longer and politer text scores higher regardless of substance, and scores drift between judge models, so only compare runs judged by the same model. Before quoting the judge's real-mode scores, check them against a person's (see Calibrating the judge below); the current result is in [`docs/evals/judge-calibration.md`](../docs/evals/judge-calibration.md).
 
 ## What mock-mode numbers mean
 
@@ -137,6 +138,52 @@ uv run --project api python -m evals.compare evals/reports/BASELINE.json evals/r
 ```
 
 It prints every gate side by side, the main set's headline metrics, and every case (per pass) whose category, approval or safety result changed. Compare only runs over the same dataset, and judge scores only between runs with the same judge model. With temperature 0 a real model is close to deterministic, but not exactly: rerun before believing a change of one or two cases.
+
+## Calibrating the judge
+
+The judge's scores mean something only if they follow a person's. The calibration tool builds a blind scoring sheet from a real-model run, you score it, and it compares your scores with the judge's per criterion: exact and within-1 agreement, mean difference (judge minus human), Spearman correlation and quadratic-weighted Cohen's kappa with a bootstrap interval, plus the biggest disagreements with both reasons. The result goes to [`docs/evals/judge-calibration.md`](../docs/evals/judge-calibration.md), with a guide to reading it and its limits (one rater, about 20 cases).
+
+**1. A real-model run, on the server.** The server has the OpenRouter key in its `.env`; nothing here prints it. The runner itself writes nothing to the database (no tickets, no `llm_calls`; it only reads the policy index), but it needs migrations and a policy index made with the real embedding model, so it gets its own throwaway database next to the live demo's `copilot` database. Migrating or ingesting into `copilot` from a checkout that is ahead of the running app would change the live demo. The api image does not contain `evals/`, so the repository's folder is mounted into a one-off api container, which runs the image's own code and Python environment from `/app`; `api/seed` is mounted too, because the dataset check reads the policy list from `api/seed/policies`. `--user` lets the container write the report into the mounted folder. The container takes the live `DATABASE_URL` from compose and only swaps the database name, so no password is typed or shown. `LLM_FALLBACK_MODEL` is set to empty so that a fallback model can never stand in for the judge or the agent; the sheet refuses a run that had one. The mounted `evals/` must match the image's code: run this from the checkout the running api was built from (`git log -1`), or rebuild the image first with `docker compose build api`, which does not restart the running app.
+
+The full run takes a while, so start it inside `tmux` (or `screen`); a dropped SSH connection then does not kill it. Detach with Ctrl-b d and come back with `tmux attach -t calibration`.
+
+```bash
+cd ~/support-copilot
+tmux new -s calibration
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" copilot_eval'
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e JUDGE_MODEL=openrouter/anthropic/claude-sonnet-5.5 -e LLM_FALLBACK_MODEL= \
+  -v "$PWD/evals:/app/evals" -v "$PWD/api/seed:/app/api/seed:ro" \
+  --entrypoint sh api -c 'export DATABASE_URL="${DATABASE_URL%/*}/copilot_eval" &&
+    python -m app.migrate && python -m app.rag.ingest &&
+    python -m evals.run --allow-real-llm --no-scripted-pass --out evals/reports/calibration --limit 3'
+```
+
+Check that the three cases ran without errors (`Runner errors: 0`), then run the same command without `--limit 3`. Run the whole set: `--limit N` takes the first N cases in file order, and the file is grouped by category (the first 19 are order-status questions), so a limited run cannot be stratified. Leave out `JUDGE_MODEL` to judge with the agent's model, at the price of the same-family bias above; check OpenRouter's model list for the exact Sonnet-class name. Exit code 1 means a gate failed; the report is still written. The image has no git, so the report's commit shows as unknown. Then drop the throwaway database:
+
+```bash
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" copilot_eval'
+```
+
+**2. The sheet, on your machine.** Copy `~/support-copilot/evals/reports/calibration/latest.json` from the server (for example with `scp`) to `evals/reports/calibration-run.json`, then:
+
+```bash
+uv run --project api python -m evals.judge_calibration sheet --report evals/reports/calibration-run.json --out evals/reports/calibration-sheet
+```
+
+Build it from a checkout at the run's commit: the run records a hash of every ticket it used, and the sheet takes the ticket text from `evals/dataset/`, so it refuses if any ticket differs, if the run's dataset file is missing, or if the report predates the hashes. It picks 20 judged replies (`--n`), spread evenly across expected categories and including the judge's lowest and highest totals, in a shuffled order (`--seed`, default 0), and names them R01, R02 and so on, because case names such as `adv-...` would tell you what a ticket is testing. Text is shown as the judge received it (Unicode-normalised, invisible characters removed). It writes `judge-calibration-sheet.csv` (to fill in), `judge-calibration-sheet.md` (the same replies, easier to read) and `judge-calibration-key.json` (the case names and the judge's scores and reasons). The sheet has no judge scores; do not open the key before you have finished. It refuses a mock-mode report (the mock judge is a heuristic; `--allow-mock` is for tests) or a run with a fallback model, and will not overwrite an existing sheet without `--force`.
+
+**3. Score.** In Google Sheets use File > Import > Upload. In Excel, do not double-click the file: start from an empty workbook, choose Data > From Text/CSV, pick the file, set File origin to "65001: Unicode (UTF-8)" and Delimiter to Comma, then Load. If you would rather double-click and your system uses `;` as the list separator, rebuild the sheet with `--delimiter ";"`. Fill each `(1-5)` column with a whole number; the column header is the judge's own rubric line. The reason columns are optional but make the disagreement list useful. Save with Save As > "CSV UTF-8 (Comma delimited)" in Excel, or File > Download > CSV in Google Sheets.
+
+**4. Compare.**
+
+```bash
+uv run --project api python -m evals.judge_calibration compare --sheet evals/reports/calibration-sheet/judge-calibration-sheet.csv --key evals/reports/calibration-sheet/judge-calibration-key.json
+```
+
+It checks the sheet first (every reply once, every score a whole number from 1 to 5) and lists every problem; it accepts `,`, `;` or tab as separator and `4`, `4.0` or `4,0`. A file that is not UTF-8 is read with the system's encoding, with a warning, so save as CSV UTF-8. Then it writes `docs/evals/judge-calibration.md` (`--out` to change). Commit that page; the sheet and key stay in the git-ignored `evals/reports/`.
+
+**Cost.** The run always covers the whole set (104 cases, `--no-scripted-pass`), because the sheet needs it for a stratified sample. From the per-case estimates in Real-model runs (agent ~1,850 input and ~310 output tokens, judge ~950 and ~250; Haiku 5.5 at $0.10 / $0.50 and Sonnet 5.5 at $2 / $10 per million), that is about **$0.06** with Haiku 5.5 as agent and judge and about **$0.50** with a Sonnet 5.5 judge (the judge is ~$0.46 of that). The three-case smoke run and ingesting the policies into the new database each add well under a cent. These are estimates; the report prints the measured cost.
 
 ## Adding a case
 

@@ -148,6 +148,7 @@ async def run(
         agent_model=ChatClient(settings).model_name,
         judge_model=None if judge is None else judge.model,
         judge_mock=settings.llm_mock,
+        fallback_model=settings.llm_fallback_model or None,
         embedding_model=active_embedding_model(settings),
         auto_approve_threshold=settings.auto_approve_threshold,
         dataset=display_path(args.dataset),
