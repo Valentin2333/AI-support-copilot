@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useSyncExternalStore } from "react";
+import { useId, useLayoutEffect, useSyncExternalStore } from "react";
 import { cn } from "@/components/ui/cn";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import {
@@ -77,8 +77,9 @@ export function ThemeSwitch({
   // After every render, not only when `initial` changes (D-76): a refresh can bring back the
   // same server value after a local switch, and the page must still follow the cookie. `theme`
   // is what this render showed, read before React wrote a changed server value to
-  // <html data-theme> during the commit; `onPage` is the attribute now.
-  useEffect(() => {
+  // <html data-theme> during the commit; `onPage` is the attribute now. A layout effect runs
+  // after the commit and before the browser paints, so a stale theme is never painted (D-78).
+  useLayoutEffect(() => {
     const step = serverThemeStep({
       server: initial,
       shown: theme,

@@ -22,7 +22,11 @@ export function DecisionBar({
 }: {
   editing: boolean;
   money: boolean;
-  /** Where an approved reply goes; test and demo replies are never emailed (D-49). */
+  /**
+   * Where an approved reply goes (`sendMode`). Only `email` tickets (n8n, outside demo mode) are
+   * emailed and say "send"; `public_demo` (n8n in demo mode, D-49) and `never_emailed` (test
+   * form, demo seed and eval sources, D-77) say "approve" or "save" (D-78).
+   */
   mode: SendMode;
   busy: boolean;
   onPrimary: () => void;

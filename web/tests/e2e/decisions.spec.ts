@@ -104,13 +104,14 @@ test.describe("decisions", () => {
       .getByRole("textbox", { name: /Reply/ })
       .fill("Hi Aoife,\n\nSorry about the mug. We will look at a refund for it.\n\nBest,\nDana");
     await page.locator("#reply-note").fill("Photo checked; one mug.");
-    await page.getByRole("button", { name: "Review and send…" }).click();
+    // A test-form ticket is never emailed, so its edit labels say "save" (D-78).
+    await page.getByRole("button", { name: "Review and save…" }).click();
 
     const dialog = page.getByTestId("money-approve-dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("Your note: Photo checked; one mug.")).toBeVisible();
     await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Send edited reply" }).click();
+    await dialog.getByRole("button", { name: "Save edited reply" }).click();
 
     await expectDecided(page, /Approved with edits/);
     const decided = await getTicket(id);
@@ -118,7 +119,7 @@ test.describe("decisions", () => {
     expect(decided.decision_note).toBe("Photo checked; one mug.");
   });
 
-  test("edit and send", async ({ page }) => {
+  test("edit and save", async ({ page }) => {
     const { id } = await needsApproval(EMAILS.unknownOrder, "edit");
     await openTicket(page, id);
     await page.getByRole("button", { name: "Edit reply" }).click();
@@ -127,12 +128,12 @@ test.describe("decisions", () => {
     await editor.fill(
       "Hi Rachel,\n\nWe couldn't find order #9999. Could you check the number?\n\nBest,\nDana",
     );
-    await page.getByRole("button", { name: "Send edited reply" }).click();
+    await page.getByRole("button", { name: "Save edited reply" }).click();
     await expectDecided(page, /Approved with edits/);
     // DESIGN 16.5 (D-32): "(edited)" names the person who edited it.
     await expect(page.getByRole("heading", { name: "Final reply (edited)" })).toBeVisible();
     await expect(page.getByTestId("reply-helper")).toHaveText(
-      `Edited by ${OPERATOR} before sending.`,
+      `Edited by ${OPERATOR} before approval.`,
     );
     await expect(page.getByRole("button", { name: "Show original AI draft" })).toBeVisible();
     // The final reply comes first; the original AI draft stays available below it.

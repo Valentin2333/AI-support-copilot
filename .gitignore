@@ -48,3 +48,6 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# ---- Owner-only local notes ----
+docs/LEARNING.md

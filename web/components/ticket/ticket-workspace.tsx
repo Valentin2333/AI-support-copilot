@@ -21,7 +21,7 @@ import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { type ActionFailure, decisionErrorCopy, reprocessErrorCopy } from "@/lib/action-result";
 import { toPercent } from "@/lib/confidence";
-import { approvedToast, sendMode } from "@/lib/demo-copy";
+import { approvedToast, emptyEditError, sendMode } from "@/lib/demo-copy";
 import { formatDuration } from "@/lib/format";
 import { isMoneyRelated, isSecurityFlagged, TICKET_STATUS } from "@/lib/labels";
 import { isTakingLong } from "@/lib/processing";
@@ -211,7 +211,7 @@ export function TicketWorkspace({
   }) {
     if (busy) return;
     if (input.action === "edit" && !editText.trim()) {
-      setEditError("Write a reply before sending, or cancel the edit.");
+      setEditError(emptyEditError(mode));
       editorRef.current?.focus();
       return;
     }
@@ -465,7 +465,7 @@ export function TicketWorkspace({
     <ReplyView
       to={ticket.customer_email}
       subject={ticket.subject}
-      presentation={replyPresentation(ticket)}
+      presentation={replyPresentation(ticket, { emailed: mode.kind === "email" })}
     />
   );
 
