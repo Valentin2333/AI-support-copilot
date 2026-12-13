@@ -9,6 +9,7 @@ import {
   demoFacts,
   demoPasswordToShow,
   moneyConfirmLabel,
+  moneyEmailLine,
   notFoundResetSentence,
   quickApproveCopy,
   sendMode,
@@ -138,53 +139,81 @@ describe("ticket not found (20.3)", () => {
 
 describe("approve copy (14.7, 15.6, 20.4)", () => {
   it("send mode: test sources, demo email tickets and real email tickets", () => {
-    expect(sendMode("test_form", false)).toBe("test");
-    expect(sendMode("demo", true)).toBe("test");
-    expect(sendMode("n8n", true)).toBe("demo");
-    expect(sendMode("n8n", false)).toBe("email");
+    expect(sendMode("test_form", false)).toEqual({ kind: "test", source: "test_form" });
+    expect(sendMode("demo", true)).toEqual({ kind: "test", source: "demo" });
+    expect(sendMode("eval", false)).toEqual({ kind: "test", source: "eval" });
+    expect(sendMode("n8n", true)).toEqual({ kind: "demo" });
+    expect(sendMode("n8n", false)).toEqual({ kind: "email" });
   });
 
   it("demo approvals never say send", () => {
+    const demo = sendMode("n8n", true);
     for (const editing of [false, true]) {
       for (const money of [false, true]) {
-        const copy = decisionBarCopy("demo", { editing, money });
+        const copy = decisionBarCopy(demo, { editing, money });
         expect(copy.primary, `${editing} ${money}`).not.toMatch(/send/i);
       }
     }
-    expect(decisionBarCopy("demo", { editing: false, money: false })).toEqual({
+    expect(decisionBarCopy(demo, { editing: false, money: false })).toEqual({
       primary: "Approve",
       helper: "Demo: the reply will not be emailed.",
     });
-    expect(quickApproveCopy("demo")).toEqual({
+    expect(quickApproveCopy(demo)).toEqual({
       title: "Approve this reply?",
       confirm: "Approve",
       line: "Demo: nothing is emailed.",
     });
-    expect(moneyConfirmLabel("demo", false)).toBe("Approve");
-    expect(moneyConfirmLabel("demo", true)).toBe("Save edited reply");
+    expect(moneyConfirmLabel(demo, false)).toBe("Approve");
+    expect(moneyConfirmLabel(demo, true)).toBe("Save edited reply");
   });
 
   it("outside demo mode the copy is unchanged", () => {
-    expect(decisionBarCopy("email", { editing: false, money: false }).primary).toBe(
+    const email = sendMode("n8n", false);
+    const test = sendMode("test_form", false);
+    expect(decisionBarCopy(email, { editing: false, money: false }).primary).toBe(
       "Approve and send",
     );
-    expect(decisionBarCopy("email", { editing: true, money: false }).primary).toBe(
+    expect(decisionBarCopy(email, { editing: true, money: false }).primary).toBe(
       "Send edited reply",
     );
-    expect(decisionBarCopy("email", { editing: true, money: true }).primary).toBe(
-      "Review and send…",
-    );
-    expect(decisionBarCopy("test", { editing: false, money: false }).helper).toBe(
+    expect(decisionBarCopy(email, { editing: true, money: true }).primary).toBe("Review and send…");
+    expect(decisionBarCopy(test, { editing: false, money: false }).helper).toBe(
       "Test ticket: the reply will not be emailed.",
     );
-    expect(decisionBarCopy("email", { editing: false, money: true }).primary).toBe(
+    expect(decisionBarCopy(email, { editing: false, money: true }).primary).toBe(
       "Review and approve…",
     );
-    expect(quickApproveCopy("email").title).toBe("Approve and send this reply?");
-    expect(quickApproveCopy("test").line).toBe("Test ticket: nothing is emailed.");
-    expect(moneyConfirmLabel("email", false)).toBe("Approve and send");
-    expect(moneyConfirmLabel("test", false)).toBe("Approve");
-    expect(moneyConfirmLabel("email", true)).toBe("Send edited reply");
+    expect(quickApproveCopy(email).title).toBe("Approve and send this reply?");
+    expect(quickApproveCopy(test).line).toBe("Test ticket: nothing is emailed.");
+    expect(moneyConfirmLabel(email, false)).toBe("Approve and send");
+    expect(moneyConfirmLabel(test, false)).toBe("Approve");
+    expect(moneyConfirmLabel(email, true)).toBe("Send edited reply");
+  });
+
+  // D-77: never-emailed copy names the ticket by its source, like its header notice.
+  it.each([
+    ["test_form", "Test ticket"],
+    ["demo", "Demo ticket"],
+    ["eval", "Eval ticket"],
+  ] as const)("a %s ticket is called '%s' in every never-emailed line", (source, noun) => {
+    for (const demoMode of [false, true]) {
+      const mode = sendMode(source, demoMode);
+      expect(decisionBarCopy(mode, { editing: false, money: false })).toEqual({
+        primary: "Approve",
+        helper: `${noun}: the reply will not be emailed.`,
+      });
+      expect(quickApproveCopy(mode)).toEqual({
+        title: "Approve this reply?",
+        confirm: "Approve",
+        line: `${noun}: nothing is emailed.`,
+      });
+      expect(moneyEmailLine(mode)).toBe(`${noun}: nothing is emailed.`);
+      expect(moneyConfirmLabel(mode, false)).toBe("Approve");
+      expect(moneyConfirmLabel(mode, true)).toBe("Send edited reply");
+      expect(approvedToast({ source, replyStatus: "none", demoMode })).toBe(
+        `Approved. ${noun}, nothing was emailed.`,
+      );
+    }
   });
 
   it("the approve toast follows the returned reply_status", () => {

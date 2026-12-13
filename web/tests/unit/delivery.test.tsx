@@ -37,6 +37,18 @@ describe("reply delivery states", () => {
     expect(render({ source: "test_form" })).toContain("Test ticket: replies are never emailed.");
   });
 
+  // D-77: the ticket is named by its source, as in its header notice.
+  it("demo and eval tickets are named by their source", () => {
+    for (const demoMode of [false, true]) {
+      const demo = render({ source: "demo" }, demoMode);
+      expect(demo).toContain("Demo ticket: replies are never emailed.");
+      expect(demo).not.toContain("Test ticket");
+      const evalTicket = render({ source: "eval", status: "awaiting_approval" }, demoMode);
+      expect(evalTicket).toContain("Eval ticket: replies are never emailed.");
+      expect(evalTicket).not.toContain("Test ticket");
+    }
+  });
+
   it("queued", () => {
     const html = render({ reply_status: "pending" });
     expect(html).toContain("Queued");

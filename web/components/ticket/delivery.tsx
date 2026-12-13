@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LocalTime } from "@/components/ui/local-time";
 import { Notice } from "@/components/ui/notice";
 import { formatShortSpan, withFullStop } from "@/lib/format";
-import { isTestSource, REPLY_STATUS } from "@/lib/labels";
+import { isTestSource, REPLY_STATUS, TEST_SOURCE_NOUN } from "@/lib/labels";
 import type { ReplyStatus, TicketSource, TicketStatus } from "@/lib/schemas";
 import { Section } from "./section";
 
@@ -128,7 +128,9 @@ export function DeliverySection({
 function describe(facts: DeliveryFacts, now: number, stuck: boolean, demoMode: boolean): ReactNode {
   switch (facts.reply_status) {
     case "none":
-      if (isTestSource(facts.source)) return "Test ticket: replies are never emailed.";
+      if (isTestSource(facts.source)) {
+        return `${TEST_SOURCE_NOUN[facts.source]}: replies are never emailed.`;
+      }
       if (facts.status === "rejected") return "No reply was sent.";
       if (facts.status === "failed") return "Nothing was sent: processing failed.";
       if (isNotEmailed(facts)) {

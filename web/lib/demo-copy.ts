@@ -1,3 +1,4 @@
+import { isTestSource, TEST_SOURCE_NOUN, type TestSource } from "./labels";
 import type { DashboardConfig, ReplyStatus, TicketSource } from "./schemas";
 
 /**
@@ -60,14 +61,17 @@ export function notFoundResetSentence(facts: DemoFacts): string | null {
 }
 
 /**
- * Where an approved reply goes: emailed by the outbox, never emailed because it is a test
- * ticket, or never emailed because the API runs the public demo (an n8n ticket in demo mode).
+ * Where an approved reply goes:
+ * - `email`: the outbox emails it (an n8n ticket).
+ * - `demo`: never emailed because the API runs the public demo (an n8n ticket in demo mode).
+ * - `test`: never emailed because of the ticket's source (test form, demo seed or eval). The
+ *   source is kept so the copy names the ticket the way its header notice does (D-77).
  */
-export type SendMode = "email" | "test" | "demo";
+export type SendMode = { kind: "email" } | { kind: "demo" } | { kind: "test"; source: TestSource };
 
 export function sendMode(source: TicketSource, demoMode: boolean): SendMode {
-  if (source !== "n8n") return "test";
-  return demoMode ? "demo" : "email";
+  if (isTestSource(source)) return { kind: "test", source };
+  return demoMode ? { kind: "demo" } : { kind: "email" };
 }
 
 /** The decision bar's primary label and helper line (14.7). Demo approvals never say "send". */
@@ -76,27 +80,30 @@ export function decisionBarCopy(
   { editing, money }: { editing: boolean; money: boolean },
 ): { primary: string; helper: string | null } {
   if (editing) {
-    if (mode === "demo")
+    if (mode.kind === "demo")
       return { primary: money ? "Review and save…" : "Save edited reply", helper: null };
     return { primary: money ? "Review and send…" : "Send edited reply", helper: null };
   }
   if (money) return { primary: "Review and approve…", helper: null };
-  if (mode === "test")
-    return { primary: "Approve", helper: "Test ticket: the reply will not be emailed." };
-  if (mode === "demo")
+  if (mode.kind === "test")
+    return {
+      primary: "Approve",
+      helper: `${TEST_SOURCE_NOUN[mode.source]}: the reply will not be emailed.`,
+    };
+  if (mode.kind === "demo")
     return { primary: "Approve", helper: "Demo: the reply will not be emailed." };
   return { primary: "Approve and send", helper: null };
 }
 
 /** The quick-approve dialog (15.6, 14.7). */
 export function quickApproveCopy(mode: SendMode): { title: string; confirm: string; line: string } {
-  if (mode === "test")
+  if (mode.kind === "test")
     return {
       title: "Approve this reply?",
       confirm: "Approve",
-      line: "Test ticket: nothing is emailed.",
+      line: `${TEST_SOURCE_NOUN[mode.source]}: nothing is emailed.`,
     };
-  if (mode === "demo")
+  if (mode.kind === "demo")
     return { title: "Approve this reply?", confirm: "Approve", line: "Demo: nothing is emailed." };
   return {
     title: "Approve and send this reply?",
@@ -107,15 +114,15 @@ export function quickApproveCopy(mode: SendMode): { title: string; confirm: stri
 
 /** The money dialog's last line about email (15.6, D-52), like the quick dialog; none for email. */
 export function moneyEmailLine(mode: SendMode): string | null {
-  if (mode === "email") return null;
+  if (mode.kind === "email") return null;
   return quickApproveCopy(mode).line;
 }
 
 /** The money dialog's confirm button (15.6, 14.7). */
 export function moneyConfirmLabel(mode: SendMode, edited: boolean): string {
-  if (mode === "demo") return edited ? "Save edited reply" : "Approve";
+  if (mode.kind === "demo") return edited ? "Save edited reply" : "Approve";
   if (edited) return "Send edited reply";
-  return mode === "test" ? "Approve" : "Approve and send";
+  return mode.kind === "test" ? "Approve" : "Approve and send";
 }
 
 /**
@@ -131,7 +138,7 @@ export function approvedToast({
   replyStatus: ReplyStatus;
   demoMode: boolean;
 }): string {
-  if (source !== "n8n") return "Approved. Test ticket, nothing was emailed.";
+  if (isTestSource(source)) return `Approved. ${TEST_SOURCE_NOUN[source]}, nothing was emailed.`;
   if (replyStatus !== "none") return "Approved. The reply is queued for sending.";
   return demoMode
     ? "Approved. Not emailed: this public demo never sends replies."

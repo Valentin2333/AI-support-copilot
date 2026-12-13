@@ -318,15 +318,27 @@ export const SOURCE_LABEL: Record<TicketSource, string> = {
   eval: "Eval",
 };
 
-/** Sources whose replies are never emailed. */
-export function isTestSource(source: TicketSource): boolean {
+/** Sources whose replies are never emailed: every source except email (n8n). */
+export type TestSource = Exclude<TicketSource, "n8n">;
+
+export function isTestSource(source: TicketSource): source is TestSource {
   return source !== "n8n";
 }
 
-export const TEST_SOURCE_NOTICE: Record<Exclude<TicketSource, "n8n">, string> = {
+export const TEST_SOURCE_NOTICE: Record<TestSource, string> = {
   test_form: "Test ticket. Replies to test tickets are never emailed.",
   demo: "Demo ticket. Replies are never emailed.",
   eval: "Eval ticket. Replies are never emailed.",
+};
+
+/**
+ * How the never-emailed copy names a ticket by its source (D-77), so the decision bar,
+ * dialogs, Delivery and toast name it the way the header notice above does.
+ */
+export const TEST_SOURCE_NOUN: Record<TestSource, string> = {
+  test_form: "Test ticket",
+  demo: "Demo ticket",
+  eval: "Eval ticket",
 };
 
 export const FINANCIAL_STATUS_LABEL: Record<string, string> = {
