@@ -7,7 +7,6 @@ import {
   type ErrorInfo,
   Fragment,
   type ReactNode,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -60,21 +59,10 @@ import {
   totalCost,
   traceMeta,
 } from "@/lib/trace";
+import { requestTraceFocus, takeTraceFocus } from "@/lib/trace-focus";
 
 const VISIBLE_RUNS = 3;
 const TITLE = "Agent trace";
-
-const focusRequest: { ticketId: string | null } = { ticketId: null };
-
-function requestTraceFocus(ticketId: string) {
-  focusRequest.ticketId = ticketId;
-}
-
-function takeTraceFocus(ticketId: string): boolean {
-  if (focusRequest.ticketId !== ticketId) return false;
-  focusRequest.ticketId = null;
-  return true;
-}
 
 type TraceContext = { ticketStatus: TicketStatus; renderedAt: number | null };
 
@@ -90,7 +78,7 @@ export function AgentTrace({
   renderedAt?: number | null;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!takeTraceFocus(trace.ticket_id)) return;
     sectionRef.current?.querySelector<HTMLButtonElement>("h2 button")?.focus();
   }, [trace.ticket_id]);
@@ -828,7 +816,7 @@ function TraceErrorNotice({ ticketId, text }: { ticketId: string; text: string }
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const buttonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pending && takeTraceFocus(ticketId)) buttonRef.current?.focus();
   }, [pending, ticketId]);
   useLayoutEffect(() => {

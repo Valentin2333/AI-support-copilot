@@ -8,6 +8,13 @@ export type Point = { key: string; axisLabel: string; fullLabel: string; value: 
 
 const HEIGHT = 200;
 const PAD = { top: 8, right: 8, bottom: 24, left: 44 };
+const TICK_LABEL_GAP = 6;
+const TICK_CHAR_WIDTH = 7;
+
+export function axisGutter(labels: string[]): number {
+  const longest = Math.max(0, ...labels.map((label) => label.length));
+  return Math.max(PAD.left, TICK_LABEL_GAP + longest * TICK_CHAR_WIDTH);
+}
 
 export function niceTicks(max: number, fixedMax?: number): number[] {
   if (fixedMax !== undefined)
@@ -54,21 +61,23 @@ function ChartTooltip({ hover }: { hover: Hover }) {
 
 function YAxis({
   ticks,
+  labels,
   scale,
   width,
-  format,
+  left = PAD.left,
 }: {
   ticks: number[];
+  labels: string[];
   scale: (v: number) => number;
   width: number;
-  format: (v: number) => string;
+  left?: number;
 }) {
   return (
     <g>
-      {ticks.map((tick) => (
+      {ticks.map((tick, index) => (
         <g key={tick}>
           <line
-            x1={PAD.left}
+            x1={left}
             x2={width - PAD.right}
             y1={scale(tick)}
             y2={scale(tick)}
@@ -77,13 +86,13 @@ function YAxis({
             shapeRendering="crispEdges"
           />
           <text
-            x={PAD.left - 6}
+            x={left - TICK_LABEL_GAP}
             y={scale(tick)}
             dy="0.32em"
             textAnchor="end"
             className="tabular fill-fg-tertiary text-caption"
           >
-            {format(tick)}
+            {labels[index]}
           </text>
         </g>
       ))}
@@ -119,29 +128,33 @@ function XLabels({
   );
 }
 
-function labelStep(count: number, width: number) {
-  const fits = Math.max(1, Math.floor((width - PAD.left) / 44));
+function labelStep(count: number, width: number, left = PAD.left) {
+  const fits = Math.max(1, Math.floor((width - left) / 44));
   return Math.max(1, Math.ceil(count / fits));
 }
 
 export function BarChart({
   points,
   format,
+  tickLabels,
   labelledBy,
 }: {
   points: Point[];
   format: (value: number) => string;
+  tickLabels?: (ticks: number[]) => string[];
   labelledBy: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<Hover>(null);
   const max = Math.max(0, ...points.map((p) => p.value ?? 0));
   const ticks = niceTicks(max);
+  const labels = tickLabels ? tickLabels(ticks) : ticks.map(format);
+  const left = axisGutter(labels);
   const top = ticks.at(-1) ?? 1;
   const scale = (value: number) => PAD.top + (1 - value / top) * (HEIGHT - PAD.top - PAD.bottom);
-  const band = points.length > 0 ? (width - PAD.left - PAD.right) / points.length : 0;
+  const band = points.length > 0 ? (width - left - PAD.right) / points.length : 0;
   const barWidth = band * 0.65;
-  const x = (index: number) => PAD.left + band * index + band / 2;
+  const x = (index: number) => left + band * index + band / 2;
 
   return (
     <div ref={ref} className="relative" onPointerLeave={() => setHover(null)}>
@@ -154,7 +167,7 @@ export function BarChart({
           height={HEIGHT}
           className="block overflow-visible"
         >
-          <YAxis ticks={ticks} scale={scale} width={width} format={format} />
+          <YAxis ticks={ticks} labels={labels} scale={scale} width={width} left={left} />
           {points.map((point, index) => {
             const value = point.value ?? 0;
             const y = scale(value);
@@ -185,7 +198,7 @@ export function BarChart({
               </g>
             );
           })}
-          <XLabels points={points} x={x} every={labelStep(points.length, width)} />
+          <XLabels points={points} x={x} every={labelStep(points.length, width, left)} />
         </svg>
       ) : (
         <div style={{ height: HEIGHT }} />
@@ -236,9 +249,9 @@ export function LineChart({
         >
           <YAxis
             ticks={ticks}
+            labels={ticks.map((v) => `${Math.round(v * 100)}%`)}
             scale={scale}
             width={width}
-            format={(v) => `${Math.round(v * 100)}%`}
           />
           {segments.map((d) => (
             <path

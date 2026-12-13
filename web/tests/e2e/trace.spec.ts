@@ -5,7 +5,10 @@ import {
   EMAILS,
   getTicket,
   openTicket,
+  rowsFrom,
   runSql,
+  saveRows,
+  ticketHeading,
   waitUntilProcessed,
 } from "./support";
 
@@ -182,24 +185,40 @@ test.describe("agent trace", () => {
 
   test("falls back to a call list for a ticket processed before step timings", async ({ page }) => {
     const id = await processedTicket("trace-old");
-    runSql(
-      `UPDATE llm_calls SET step = NULL WHERE ticket_id = '${id}'; DELETE FROM agent_runs WHERE ticket_id = '${id}';`,
-    );
-    await openTicket(page, id);
-    const section = traceSection(page);
-    await expect(section).toContainText(/\d+ LLM calls?\u00a0·, .+\u00a0·, no timeline/);
-    await traceToggle(page).click();
-    await expect(section).toContainText(
-      "This ticket was processed before the agent recorded its steps",
-    );
-    await expect(
-      section.getByRole("heading", { level: 3, name: "Calls without a step" }),
-    ).toBeVisible();
-    await expect(section).toContainText("Classify step");
-    await expect(section.getByTestId("trace-run")).toHaveCount(0);
-    await expect(
-      section.getByRole("heading", { level: 3, name: "What the agent looked up" }),
-    ).toBeVisible();
+    const runsOfTicket = `ticket_id = '${id}'`;
+    const stepsOfTicket = `run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}')`;
+    const runs = saveRows("agent_runs", runsOfTicket);
+    const steps = saveRows("agent_steps", stepsOfTicket);
+    const calls = saveRows("llm_calls", runsOfTicket);
+    try {
+      runSql(
+        `UPDATE llm_calls SET step = NULL WHERE ticket_id = '${id}'; DELETE FROM agent_runs WHERE ticket_id = '${id}';`,
+      );
+      await openTicket(page, id);
+      const section = traceSection(page);
+      await expect(section).toContainText(/\d+ LLM calls?\u00a0·, .+\u00a0·, no timeline/);
+      await traceToggle(page).click();
+      await expect(section).toContainText(
+        "This ticket was processed before the agent recorded its steps",
+      );
+      await expect(
+        section.getByRole("heading", { level: 3, name: "Calls without a step" }),
+      ).toBeVisible();
+      await expect(section).toContainText("Classify step");
+      await expect(section.getByTestId("trace-run")).toHaveCount(0);
+      await expect(
+        section.getByRole("heading", { level: 3, name: "What the agent looked up" }),
+      ).toBeVisible();
+    } finally {
+      runSql(
+        `INSERT INTO agent_runs SELECT * FROM ${rowsFrom("agent_runs", runs)} ON CONFLICT (id) DO NOTHING;` +
+          ` INSERT INTO agent_steps SELECT * FROM ${rowsFrom("agent_steps", steps)} ON CONFLICT (run_id, seq) DO NOTHING;` +
+          ` UPDATE llm_calls SET run_id = saved.run_id, step = saved.step FROM ${rowsFrom("llm_calls", calls)} AS saved WHERE llm_calls.id = saved.id;`,
+      );
+    }
+    expect(saveRows("agent_runs", runsOfTicket)).toBe(runs);
+    expect(saveRows("agent_steps", stepsOfTicket)).toBe(steps);
+    expect(saveRows("llm_calls", runsOfTicket)).toBe(calls);
   });
 
   test("shows an error notice when the trace fails while the ticket still renders", async ({
@@ -209,7 +228,7 @@ test.describe("agent trace", () => {
     try {
       breakTrace(id);
       await openTicket(page, id);
-      await expect(page.locator("#ticket-subject")).toBeVisible();
+      await expect(ticketHeading(page)).toBeVisible();
       await expect(page.getByTestId("trace-error")).toHaveText(
         "The agent trace could not be loaded.",
       );
@@ -229,6 +248,7 @@ test.describe("agent trace", () => {
       await openTicket(page, id);
       const retry = traceSection(page).getByRole("button", { name: "Try again" });
       await retry.focus();
+      await sampleFocusEachFrame(page);
       await page.keyboard.press("Enter");
       await page.waitForLoadState("networkidle");
       await expect(retry).not.toHaveAttribute("aria-disabled", "true");
@@ -239,6 +259,9 @@ test.describe("agent trace", () => {
       await page.keyboard.press("Enter");
       await expect(traceToggle(page)).toBeFocused();
       await expect(page.getByTestId("trace-error")).toHaveCount(0);
+      const frames = await stopSamplingFocus(page);
+      expect(frames.length).toBeGreaterThan(10);
+      expect(frames.filter((tag) => tag === "BODY")).toEqual([]);
     } finally {
       repairTrace(id);
     }
@@ -246,6 +269,7 @@ test.describe("agent trace", () => {
 
   test("a processing ticket shows its running step without an error notice", async ({ page }) => {
     const id = await processedTicket("trace-running");
+    const { status } = await getTicket(id);
     const runId = randomUUID();
     try {
       runSql(
@@ -277,80 +301,93 @@ test.describe("agent trace", () => {
       expect(await bar.evaluate((node) => getComputedStyle(node).borderTopStyle)).toBe("solid");
     } finally {
       runSql(
-        `UPDATE agent_steps SET status = 'ok', duration_ms = 5 WHERE run_id = '${runId}' AND seq = 1;` +
-          ` UPDATE agent_runs SET status = 'awaiting_approval', duration_ms = 3000 WHERE id = '${runId}';` +
-          ` UPDATE tickets SET status = 'awaiting_approval' WHERE id = '${id}';`,
+        `DELETE FROM agent_runs WHERE id = '${runId}';` +
+          ` UPDATE tickets SET status = '${status}' WHERE id = '${id}';`,
       );
     }
   });
 
   test("shows earlier runs on request", async ({ page }) => {
     const id = await processedTicket("trace-many-runs");
-    runSql(
-      `INSERT INTO agent_runs (id, ticket_id, kind, status, started_at, duration_ms) SELECT gen_random_uuid(), '${id}', 'reprocess', 'rejected', now() - make_interval(mins => 10 + n), 100 FROM generate_series(1, 3) AS n;`,
-    );
-    await openTicket(page, id);
-    await traceToggle(page).click();
-    const section = traceSection(page);
-    const more = section.getByRole("button", { name: "Show 1 earlier run" });
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(3);
-    await more.click();
-    const less = section.getByRole("button", { name: "Hide 1 earlier run" });
-    await expect(less).toHaveAttribute("aria-expanded", "true");
-    await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(4);
-    await expect(
-      section.getByRole("heading", { level: 3, name: "Run 1 · Reprocessing" }),
-    ).toBeVisible();
-    await expect(
-      section.getByRole("heading", { level: 3, name: "Run 4 · Processing" }),
-    ).toBeVisible();
+    const added = [randomUUID(), randomUUID(), randomUUID()];
+    const ids = added.map((runId) => `'${runId}'`).join(", ");
+    try {
+      runSql(
+        `INSERT INTO agent_runs (id, ticket_id, kind, status, started_at, duration_ms) SELECT (ARRAY[${ids}]::uuid[])[n], '${id}', 'reprocess', 'rejected', now() - make_interval(mins => 10 + n), 100 FROM generate_series(1, 3) AS n;`,
+      );
+      await openTicket(page, id);
+      await traceToggle(page).click();
+      const section = traceSection(page);
+      const more = section.getByRole("button", { name: "Show 1 earlier run" });
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(3);
+      await more.click();
+      const less = section.getByRole("button", { name: "Hide 1 earlier run" });
+      await expect(less).toHaveAttribute("aria-expanded", "true");
+      await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(4);
+      await expect(
+        section.getByRole("heading", { level: 3, name: "Run 1 · Reprocessing" }),
+      ).toBeVisible();
+      await expect(
+        section.getByRole("heading", { level: 3, name: "Run 4 · Processing" }),
+      ).toBeVisible();
+    } finally {
+      runSql(`DELETE FROM agent_runs WHERE id IN (${ids});`);
+    }
   });
 
   test("meta lines wrap between items and span the row at 768 px", async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 900 });
     const id = await processedTicket("trace-768");
-    runSql(
-      `UPDATE agent_steps SET tool_calls = '[{"tool": "lookup_order", "started_at": "2026-12-13T10:00:00Z", "duration_ms": 12, "status": "error", "error_type": "OrdersApiTimeout"}, {"tool": "find_orders_by_email", "started_at": "2026-12-13T10:00:01Z", "duration_ms": 9, "status": "ok", "error_type": null}]'::jsonb WHERE step = 'lookup_order' AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}');`,
-    );
-    await openTicket(page, id);
-    await traceToggle(page).click();
-    const lookup = traceSection(page)
-      .getByTestId("trace-step")
-      .filter({ hasText: "Look up order" })
-      .first();
-    await expect(lookup).toContainText("2 tool calls");
-    await expect(lookup).toContainText("1 failed tool call");
+    const lookupSteps = `step = 'lookup_order' AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}')`;
+    const saved = saveRows("agent_steps", lookupSteps);
+    try {
+      runSql(
+        `UPDATE agent_steps SET tool_calls = '[{"tool": "lookup_order", "started_at": "2026-12-13T10:00:00Z", "duration_ms": 12, "status": "error", "error_type": "OrdersApiTimeout"}, {"tool": "find_orders_by_email", "started_at": "2026-12-13T10:00:01Z", "duration_ms": 9, "status": "ok", "error_type": null}]'::jsonb WHERE ${lookupSteps};`,
+      );
+      await openTicket(page, id);
+      await traceToggle(page).click();
+      const lookup = traceSection(page)
+        .getByTestId("trace-step")
+        .filter({ hasText: "Look up order" })
+        .first();
+      await expect(lookup).toContainText("2 tool calls");
+      await expect(lookup).toContainText("1 failed tool call");
 
-    await expandEverything(page);
-    expect(await separatorsStartingALine(page)).toEqual({
-      checked: expect.any(Number),
-      starting: 0,
-    });
-    expect((await separatorsStartingALine(page)).checked).toBeGreaterThan(3);
-    const layout = await traceSection(page).evaluate((section) => {
-      const row = section.querySelector('[data-testid="trace-step"]');
-      const meta = row?.querySelector('[data-testid="meta-items"]')?.closest("div");
-      const label = row?.firstElementChild;
-      return {
-        metaWidth: meta?.getBoundingClientRect().width ?? 0,
-        labelWidth: label?.getBoundingClientRect().width ?? 0,
-      };
-    });
-    expect(layout.metaWidth).toBeGreaterThan(layout.labelWidth + 100);
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      await expandEverything(page);
+      expect(await separatorsStartingALine(page)).toEqual({
+        checked: expect.any(Number),
+        starting: 0,
+      });
+      expect((await separatorsStartingALine(page)).checked).toBeGreaterThan(3);
+      const layout = await traceSection(page).evaluate((section) => {
+        const row = section.querySelector('[data-testid="trace-step"]');
+        const meta = row?.querySelector('[data-testid="meta-items"]')?.closest("div");
+        const label = row?.firstElementChild;
+        return {
+          metaWidth: meta?.getBoundingClientRect().width ?? 0,
+          labelWidth: label?.getBoundingClientRect().width ?? 0,
+        };
+      });
+      expect(layout.metaWidth).toBeGreaterThan(layout.labelWidth + 100);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    } finally {
+      runSql(
+        `UPDATE agent_steps SET tool_calls = saved.tool_calls FROM ${rowsFrom("agent_steps", saved)} AS saved WHERE agent_steps.run_id = saved.run_id AND agent_steps.seq = saved.seq;`,
+      );
+    }
+    expect(saveRows("agent_steps", lookupSteps)).toBe(saved);
   });
 
   for (const theme of ["light", "dark"] as const) {
-    test(`reflows at 320 px with every step expanded (${theme})`, async ({ context }) => {
+    test(`reflows at 320 px with every step expanded (${theme})`, async ({ page }) => {
       const ordinary = await processedTicket(`trace-320-${theme}`);
       const retried = await processedTicket(`trace-320-retry-${theme}`);
+      await applyTheme(page, theme);
+      await page.setViewportSize({ width: 320, height: 800 });
       try {
         addRetryWithFallback(retried);
         for (const id of [ordinary, retried]) {
-          const page = await context.newPage();
-          await applyTheme(page, theme);
-          await page.setViewportSize({ width: 320, height: 800 });
           await openTicket(page, id);
           expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
           await expandEverything(page);
@@ -359,24 +396,7 @@ test.describe("agent trace", () => {
             await expect(traceSection(page)).toContainText("(estimated)");
             await expect(traceSection(page)).toContainText("fallback model");
           }
-          expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-          const outside = await traceSection(page).evaluate((section) => {
-            const box = section.getBoundingClientRect();
-            const lines = section.querySelectorAll(
-              '[data-testid="meta-item"], [data-testid="attempt-detail"], [data-testid="trace-llm-call"] > p',
-            );
-            return [...lines]
-              .filter((line) => line.getClientRects().length > 0)
-              .filter((line) => {
-                const rect = line.getBoundingClientRect();
-                return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
-              })
-              .map((line) => line.textContent);
-          });
-          expect(outside).toEqual([]);
-          const sectionBox = await traceSection(page).boundingBox();
-          expect((sectionBox?.x ?? 0) + (sectionBox?.width ?? 0)).toBeLessThanOrEqual(320);
-          await page.close();
+          await expectNoReflowOverflow(page);
         }
       } finally {
         removeRetryWithFallback(retried);
@@ -391,6 +411,48 @@ async function applyTheme(page: Page, theme: "light" | "dark") {
     .context()
     .addCookies([{ name: "sc-theme", value: theme, domain: url.hostname, path: "/" }]);
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+}
+
+async function expectNoReflowOverflow(page: Page) {
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  const outside = await traceSection(page).evaluate((section) => {
+    const box = section.getBoundingClientRect();
+    const lines = section.querySelectorAll(
+      '[data-testid="meta-item"], [data-testid="attempt-detail"], [data-testid="trace-llm-call"] > p',
+    );
+    return [...lines]
+      .filter((line) => line.getClientRects().length > 0)
+      .filter((line) => {
+        const rect = line.getBoundingClientRect();
+        return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
+      })
+      .map((line) => line.textContent);
+  });
+  expect(outside).toEqual([]);
+  const sectionBox = await traceSection(page).boundingBox();
+  expect((sectionBox?.x ?? 0) + (sectionBox?.width ?? 0)).toBeLessThanOrEqual(320);
+}
+
+async function sampleFocusEachFrame(page: Page) {
+  await page.evaluate(() => {
+    const frames: string[] = [];
+    const record = () => {
+      frames.push(document.activeElement?.tagName ?? "NONE");
+      if ((window as unknown as { focusFrames?: string[] }).focusFrames === frames)
+        window.requestAnimationFrame(record);
+    };
+    (window as unknown as { focusFrames?: string[] }).focusFrames = frames;
+    window.requestAnimationFrame(record);
+  });
+}
+
+async function stopSamplingFocus(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const holder = window as unknown as { focusFrames?: string[] };
+    const frames = holder.focusFrames ?? [];
+    holder.focusFrames = undefined;
+    return frames;
+  });
 }
 
 async function expandEverything(page: Page) {

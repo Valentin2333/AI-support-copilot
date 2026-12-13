@@ -5,11 +5,14 @@ test.describe("dashboard demo flag without an API in demo mode", () => {
 
   test("the sign-in page shows no demo password", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-    const page = await context.newPage();
-    await page.goto("/sign-in");
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByText(/Demo access/)).toHaveCount(0);
-    await context.close();
+    try {
+      const page = await context.newPage();
+      await page.goto("/sign-in");
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      await expect(page.getByText(/Demo access/)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 
   test("the banner warns that replies may be emailed (D-51)", async ({ page }) => {
