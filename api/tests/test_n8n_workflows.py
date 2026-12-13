@@ -1,5 +1,10 @@
+import base64
 import json
+import math
+import os
 import re
+import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -8,6 +13,9 @@ import pytest
 from annotated_types import MaxLen
 from pydantic import ValidationError
 
+from app.config import Settings
+from app.documents.models import MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES
+from app.documents.samples import SAMPLES_DIR
 from app.intake.models import EmailWebhook
 from app.tickets.models import MAX_BODY_CHARS, MAX_NAME_CHARS, MAX_SUBJECT_CHARS
 
@@ -231,7 +239,7 @@ def test_intake_skips_automatic_mail_before_anything_else(intake: Workflow) -> N
     ):
         assert marker in rule
     assert gate.get("onError") == "continueRegularOutput"
-    assert targets(intake, gate["name"], 1) == ["Normalise email"]
+    assert targets(intake, gate["name"], 1) == ["Read attachments"]
     skipped = reachable(intake, targets(intake, gate["name"], 0))
     assert skipped
     assert all(node_named(intake, name)["type"] == "n8n-nodes-base.noOp" for name in skipped)
@@ -297,9 +305,11 @@ def test_intake_body_has_the_webhook_fields_only(intake: Workflow) -> None:
         "from_name",
         "subject",
         "text",
+        "attachments",
         "source",
     }
     assert "source: 'n8n'" in fields["body"]
+    assert "attachments: $json.attachments" in fields["body"]
 
 
 def test_intake_lets_the_api_set_the_receive_time(intake: Workflow) -> None:
@@ -427,3 +437,206 @@ def test_signing_credentials_hold_env_references_not_secrets() -> None:
     for name, credential in by_name.items():
         assert credential["type"] == "crypto"
         assert credential["data"] == {"hmacSecret": expected[name]}
+
+
+MIB = 1024 * 1024
+SMALL_IMAGE_BYTES = 10 * 1024
+LOGO_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+CODE_HARNESS = """
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const run = (code, item, helpers) => new AsyncFunction('$input', '$json', '$itemIndex', code)
+  .call({ helpers }, { item }, item.json, 0);
+const stored = new Map();
+let nextId = 0;
+const prepareBinaryData = async (buffer, fileName, mimeType) => {
+  nextId += 1;
+  const id = String(nextId);
+  stored.set(id, Buffer.from(buffer));
+  return { id, fileName, mimeType };
+};
+const getBinaryDataBuffer = async (index, key) => {
+  const id = item.binary[key].id;
+  if (!stored.has(id)) throw new Error('binary data not found');
+  return stored.get(id);
+};
+let item = { json: input.json, binary: {} };
+(async () => {
+  for (const file of input.files) {
+    const content = Buffer.from(file.base64, 'base64');
+    const meta = await prepareBinaryData(content, file.fileName, file.mimeType);
+    if (file.missing) stored.delete(meta.id);
+    item.binary[file.key] = meta;
+  }
+  if (input.sampleCode) item = await run(input.sampleCode, item, { prepareBinaryData });
+  const result = await run(input.readCode, item, { getBinaryDataBuffer });
+  process.stdout.write(JSON.stringify(result.json));
+})();
+"""
+
+BinaryFile = dict[str, Any]
+
+
+def code_of(workflow: Workflow, name: str) -> str:
+    node = node_named(workflow, name)
+    assert node["type"] == "n8n-nodes-base.code"
+    assert node["parameters"]["mode"] == "runOnceForEachItem"
+    return str(node["parameters"]["jsCode"])
+
+
+def constant(code: str, name: str) -> int:
+    match = re.search(rf"^const {name} = ([\d *]+);$", code, re.M)
+    assert match, name
+    return math.prod(int(factor) for factor in match.group(1).split("*"))
+
+
+def node_binary() -> str:
+    found = shutil.which("node")
+    if found is None:
+        reason = "Node.js is needed to run the workflow's Code nodes"
+        if os.environ.get("CI"):
+            pytest.fail(reason)
+        pytest.skip(reason)
+    return found
+
+
+def binary_file(key: str, name: str | None, mime: str, content: bytes, **extra: Any) -> BinaryFile:
+    file: BinaryFile = {"key": key, "mimeType": mime, "base64": base64.b64encode(content).decode()}
+    if name is not None:
+        file["fileName"] = name
+    return {**file, **extra}
+
+
+def run_code_nodes(
+    workflow: Workflow, files: list[BinaryFile], with_sample: bool = False
+) -> dict[str, Any]:
+    payload = {
+        "json": {"subject": "Receipt"},
+        "files": files,
+        "readCode": code_of(workflow, "Read attachments"),
+        "sampleCode": code_of(workflow, "Sample attachments") if with_sample else None,
+    }
+    completed = subprocess.run(  # noqa: S603
+        [node_binary(), "-e", CODE_HARNESS],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=60,
+    )
+    result: dict[str, Any] = json.loads(completed.stdout)
+    return result
+
+
+def webhook_with(attachments: list[dict[str, Any]]) -> EmailWebhook:
+    return EmailWebhook.model_validate(
+        {
+            "message_id": "n8n-attachments@mail.example.com",
+            "from_email": "emma.janssens@example.com",
+            "subject": "Receipt",
+            "text": "See the attachments.",
+            "source": "n8n",
+            "attachments": attachments,
+        }
+    )
+
+
+def skipped_reasons(result: dict[str, Any]) -> dict[str, str]:
+    return {item["filename"]: item["reason"] for item in result["skipped_attachments"]}
+
+
+def test_intake_reads_attachments_between_the_gate_and_normalising(intake: Workflow) -> None:
+    assert targets(intake, "Automatic mail?", 1) == ["Read attachments"]
+    assert targets(intake, "Read attachments") == ["Normalise email"]
+    assert targets(intake, "Sample email") == ["Sample attachments"]
+    assert targets(intake, "Sample attachments") == ["Automatic mail?"]
+    normalised = assignments(node_named(intake, "Normalise email"))
+    assert normalised["attachments"] == "={{ $json.attachments ?? [] }}"
+    assert normalised["skipped_attachments"] == "={{ $json.skipped_attachments ?? [] }}"
+    stored = assignments(node_named(intake, "Ticket stored"))
+    assert "skipped_attachments" in stored
+    assert "skipped_attachments" in assignments(node_named(intake, "Inspect failure"))
+
+
+def test_intake_attachment_limits_match_the_api(intake: Workflow) -> None:
+    code = code_of(intake, "Read attachments")
+    assert constant(code, "MAX_FILES") == MAX_ATTACHMENTS
+    assert constant(code, "MAX_FILE_BYTES") == MAX_ATTACHMENT_BYTES
+    assert constant(code, "MAX_TOTAL_BYTES") == MAX_TOTAL_ATTACHMENT_BYTES
+    assert constant(code, "SMALL_IMAGE_BYTES") == SMALL_IMAGE_BYTES
+
+
+def test_intake_largest_body_fits_the_webhook_limit() -> None:
+    per_file = MAX_TOTAL_ATTACHMENT_BYTES // MAX_ATTACHMENTS + 1
+    base64_chars = MAX_ATTACHMENTS * 4 * math.ceil(per_file / 3)
+    escaped = 6
+    text_bytes = (MAX_BODY_CHARS + MAX_SUBJECT_CHARS + MAX_NAME_CHARS) * escaped
+    filename_bytes = MAX_ATTACHMENTS * (255 * escaped + 100 + 100)
+    envelope = 1024
+    largest = base64_chars + text_bytes + filename_bytes + envelope
+    limit = Settings.model_fields["webhook_max_body_bytes"].default
+    assert largest <= limit
+
+
+def test_intake_sends_files_and_skips_what_the_api_would_refuse(intake: Workflow) -> None:
+    invoice = (SAMPLES_DIR / "invoice-1042.pdf").read_bytes()
+    photo = b"\xff\xd8\xff" + b"p" * (20 * 1024)
+    files = [
+        binary_file(
+            "attachment_0", "C:\\scans/\u202einvoice\tMay\u00a0.pdf", "application/pdf", invoice
+        ),
+        binary_file("attachment_1", "logo.png", "image/png", LOGO_PNG),
+        binary_file(
+            "attachment_2", "huge.pdf", "application/pdf", b"%PDF" + b"x" * MAX_ATTACHMENT_BYTES
+        ),
+        binary_file("attachment_3", "empty.txt", "text/plain", b""),
+        binary_file("attachment_4", "gone.pdf", "application/pdf", invoice, missing=True),
+        binary_file("attachment_5", None, "image/jpeg", photo),
+        binary_file("attachment_6", "notes.txt", "text/plain", b"order 1042"),
+        binary_file("attachment_7", "fourth.pdf", "application/pdf", invoice),
+    ]
+    result = run_code_nodes(intake, files)
+    sent = result["attachments"]
+    expected_names = ["C:_scans__invoice May .pdf", "attachment-6", "notes.txt"]
+    assert [a["filename"] for a in sent] == expected_names
+    assert [base64.b64decode(a["data_base64"]) for a in sent] == [invoice, photo, b"order 1042"]
+    assert skipped_reasons(result) == {
+        "logo.png": "small_inline_image",
+        "huge.pdf": "file_over_5_mib",
+        "empty.txt": "empty_file",
+        "gone.pdf": "unreadable_file",
+        "fourth.pdf": "more_than_3_files",
+    }
+    documents = webhook_with(sent).new_documents()
+    assert [document.detected_type for document in documents] == ["pdf", "jpeg", "unknown"]
+
+
+def test_intake_keeps_the_total_under_10_mib(intake: Workflow) -> None:
+    big = b"b" * (4 * MIB)
+    names = ["a.pdf", "b.pdf", "c.pdf", "small.pdf"]
+    contents = [big, big, big, b"%PDF-1.4"]
+    files = [
+        binary_file(f"attachment_{index}", name, "application/pdf", content)
+        for index, (name, content) in enumerate(zip(names, contents, strict=True))
+    ]
+    result = run_code_nodes(intake, files)
+    assert [a["filename"] for a in result["attachments"]] == ["a.pdf", "b.pdf", "small.pdf"]
+    assert skipped_reasons(result) == {"c.pdf": "total_over_10_mib"}
+    webhook_with(result["attachments"])
+
+
+def test_intake_sample_sends_the_seed_invoice_and_skips_the_logo(intake: Workflow) -> None:
+    result = run_code_nodes(intake, [], with_sample=True)
+    (invoice,) = result["attachments"]
+    assert invoice["filename"] == "invoice-INV-1042.pdf"
+    assert invoice["content_type"] == "application/pdf"
+    seed = (SAMPLES_DIR / "invoice-1042.pdf").read_bytes()
+    assert base64.b64decode(invoice["data_base64"]) == seed
+    assert skipped_reasons(result) == {"logo.png": "small_inline_image"}
+    assert result["subject"] == "Receipt"
+    webhook_with(result["attachments"])

@@ -40,7 +40,7 @@
     {
       "parameters": {
         "mode": "raw",
-        "jsonOutput": "{\n  \"messageId\": \"<n8n-sample-0001@mail.example.com>\",\n  \"from\": {\n    \"value\": [\n      {\n        \"address\": \"emma.janssens@example.com\",\n        \"name\": \"Emma Janssens\"\n      }\n    ],\n    \"text\": \"Emma Janssens <emma.janssens@example.com>\"\n  },\n  \"to\": {\n    \"value\": [\n      {\n        \"address\": \"support@store.example\",\n        \"name\": \"\"\n      }\n    ],\n    \"text\": \"support@store.example\"\n  },\n  \"subject\": \"Where is my order #1042?\",\n  \"date\": \"2026-12-11T09:30:00.000Z\",\n  \"text\": \"Hi,\\n\\nI ordered last week (order #1042) and it has not arrived yet. Can you tell me when it will be delivered?\\n\\nThanks,\\nEmma\",\n  \"html\": false\n}",
+        "jsonOutput": "{\n  \"messageId\": \"<n8n-sample-0002@mail.example.com>\",\n  \"from\": {\n    \"value\": [\n      {\n        \"address\": \"emma.janssens@example.com\",\n        \"name\": \"Emma Janssens\"\n      }\n    ],\n    \"text\": \"Emma Janssens <emma.janssens@example.com>\"\n  },\n  \"to\": {\n    \"value\": [\n      {\n        \"address\": \"support@store.example\",\n        \"name\": \"\"\n      }\n    ],\n    \"text\": \"support@store.example\"\n  },\n  \"subject\": \"Invoice for order #1042\",\n  \"date\": \"2026-12-11T09:30:00.000Z\",\n  \"text\": \"Hi,\\n\\nI attached the invoice for order #1042. It has not arrived yet. Can you tell me when it will be delivered?\\n\\nThanks,\\nEmma\",\n  \"html\": false\n}",
         "options": {}
       },
       "id": "bb0507a7-73be-5fe2-bb8c-d61cda761cea",
@@ -52,6 +52,22 @@
         200
       ],
       "notes": "Shaped like the IMAP trigger's 'resolved' output, so the manual path tests everything after the mailbox.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const invoice = \"%PDF-1.4\\n1 0 obj\\n<< /Type /Catalog /Pages 2 0 R >>\\nendobj\\n2 0 obj\\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\\nendobj\\n3 0 obj\\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\\nendobj\\n4 0 obj\\n<< /Length 921 >>\\nstream\\nBT 0 0 0 rg /F1 16 Tf 56 772 Td (Quillmoss Supply Co.) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 747 Td (Veldstraat 12, 9000 Ghent, Belgium) Tj ET\\nBT 0 0 0 rg /F1 14 Tf 56 727 Td (Invoice) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 704 Td (Invoice number: INV-1042) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 684 Td (Order number: #1042) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 664 Td (Date: 2026-12-08) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 644 Td (Billed to: Emma Janssens) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 624 Td () Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 604 Td (Lambswool Throw, Fjord  1 x 149.00  149.00) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 584 Td (Stoneware Mug, Moss Glaze  2 x 24.00  48.00) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 564 Td () Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 544 Td (Shipping: 0.00) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 524 Td (Discounts: -0.00) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 504 Td (Total: EUR 197.00) Tj ET\\nBT 0 0 0 rg /F1 11 Tf 56 484 Td (Thank you for shopping with us.) Tj ET\\nendstream\\nendobj\\n5 0 obj\\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\\nendobj\\nxref\\n0 6\\n0000000000 65535 f \\n0000000009 00000 n \\n0000000058 00000 n \\n0000000115 00000 n \\n0000000241 00000 n \\n0000001213 00000 n \\ntrailer\\n<< /Size 6 /Root 1 0 R >>\\nstartxref\\n1310\\n%%EOF\\n\";\nconst logo = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);\n\nreturn {\n  json: $json,\n  binary: {\n    attachment_0: await this.helpers.prepareBinaryData(Buffer.from(invoice, 'latin1'), 'invoice-INV-1042.pdf', 'application/pdf'),\n    attachment_1: await this.helpers.prepareBinaryData(logo, 'logo.png', 'image/png'),\n  },\n};\n"
+      },
+      "id": "3de6bb43-d10e-4565-96d5-d237d31ea1a0",
+      "name": "Sample attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "notes": "Attaches invoice-INV-1042.pdf (sent) and a 1x1 logo.png (skipped as a small image), like the IMAP trigger does.",
       "notesInFlow": true
     },
     {
@@ -84,7 +100,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        440,
+        660,
         100
       ],
       "notes": "Skips Auto-Submitted, Precedence bulk/junk/list/auto_reply, mailer-daemon and postmaster mail.",
@@ -98,9 +114,25 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        660,
+        880,
         260
       ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const MAX_FILES = 3;\nconst MAX_FILE_BYTES = 5 * 1024 * 1024;\nconst MAX_TOTAL_BYTES = 10 * 1024 * 1024;\nconst SMALL_IMAGE_BYTES = 10 * 1024;\n\nconst printable = (value, limit) => Array.from(\n  String(value ?? '')\n    .replace(/\\s/g, ' ')\n    .replace(/[^\\p{L}\\p{M}\\p{N}\\p{P}\\p{S} ]/gu, '_')\n    .trim()\n).slice(0, limit).join('').trim();\n\nconst fileNameOf = (meta, position) =>\n  printable(String(meta.fileName ?? '').replace(/[\\\\/]/g, '_'), 255) || `attachment-${position}`;\n\nconst skipReason = (size, contentType, accepted, total) => {\n  if (size === 0) return 'empty_file';\n  if (contentType.startsWith('image/') && size < SMALL_IMAGE_BYTES) return 'small_inline_image';\n  if (size > MAX_FILE_BYTES) return 'file_over_5_mib';\n  if (accepted >= MAX_FILES) return 'more_than_3_files';\n  if (total + size > MAX_TOTAL_BYTES) return 'total_over_10_mib';\n  return null;\n};\n\nconst attachments = [];\nconst skipped = [];\nlet total = 0;\nlet position = 0;\n\nfor (const [key, meta] of Object.entries($input.item.binary ?? {})) {\n  position += 1;\n  const filename = fileNameOf(meta ?? {}, position);\n  const contentType = printable(meta?.mimeType, 100).toLowerCase();\n  let content;\n  try {\n    content = await this.helpers.getBinaryDataBuffer($itemIndex, key);\n  } catch (error) {\n    skipped.push({ filename, content_type: contentType, size_bytes: null, reason: 'unreadable_file' });\n    continue;\n  }\n  const reason = skipReason(content.length, contentType, attachments.length, total);\n  if (reason) {\n    skipped.push({ filename, content_type: contentType, size_bytes: content.length, reason });\n    continue;\n  }\n  total += content.length;\n  attachments.push({ filename, content_type: contentType || null, data_base64: content.toString('base64') });\n}\n\nreturn { json: { ...$json, attachments, skipped_attachments: skipped } };\n"
+      },
+      "id": "1b28382c-1335-4129-8a6e-5c780ffa7c55",
+      "name": "Read attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "notes": "Base64 of at most 3 files, 5 MiB each, 10 MiB in all. Skips images under 10 KB, empty files and anything over the limits, and lists them in skipped_attachments.",
+      "notesInFlow": true
     },
     {
       "parameters": {
@@ -142,6 +174,18 @@
               "name": "fallback_key",
               "value": "={{ [$json.from?.value?.[0]?.address, $json.date, $json.subject].map(part => String(part ?? '')).join('\\n') }}",
               "type": "string"
+            },
+            {
+              "id": "8f47c026-0844-434a-80ec-8e3adaee614d",
+              "name": "attachments",
+              "value": "={{ $json.attachments ?? [] }}",
+              "type": "array"
+            },
+            {
+              "id": "3fee50a9-f278-4145-b73e-a1abf76a34ce",
+              "name": "skipped_attachments",
+              "value": "={{ $json.skipped_attachments ?? [] }}",
+              "type": "array"
             }
           ]
         },
@@ -153,7 +197,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        660,
+        1100,
         100
       ]
     },
@@ -170,7 +214,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        880,
+        1320,
         100
       ],
       "notes": "Used as the message_id when the Message-ID header is missing or unusable.",
@@ -196,8 +240,20 @@
             {
               "id": "41908ee5-1463-5e2e-8481-af643525d07a",
               "name": "body",
-              "value": "={{ JSON.stringify({ message_id: $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid'), from_email: $json.from_email, from_name: $json.from_name || null, subject: $json.subject, text: $json.text, source: 'n8n' }) }}",
+              "value": "={{ JSON.stringify({ message_id: $json.header_message_id || ('sha256.' + $json.fallback_hash + '@n8n.invalid'), from_email: $json.from_email, from_name: $json.from_name || null, subject: $json.subject, text: $json.text, attachments: $json.attachments, source: 'n8n' }) }}",
               "type": "string"
+            },
+            {
+              "id": "d9150012-c821-420f-9ca8-a9e95a90219d",
+              "name": "attachments_sent",
+              "value": "={{ $json.attachments.length }}",
+              "type": "number"
+            },
+            {
+              "id": "c454c74f-b646-494c-95db-8d246472a392",
+              "name": "skipped_attachments",
+              "value": "={{ $json.skipped_attachments }}",
+              "type": "array"
             },
             {
               "id": "e966a026-365f-56c2-ac79-4cfe10066e1f",
@@ -215,7 +271,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1100,
+        1540,
         100
       ],
       "notes": "The JSON is serialised once here; the same string is signed and sent.",
@@ -242,7 +298,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1320,
+        1760,
         100
       ]
     },
@@ -259,7 +315,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 2,
       "position": [
-        1540,
+        1980,
         100
       ],
       "credentials": {
@@ -299,7 +355,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1760,
+        2200,
         100
       ],
       "onError": "continueErrorOutput"
@@ -326,6 +382,18 @@
               "name": "status",
               "value": "={{ $json.status }}",
               "type": "string"
+            },
+            {
+              "id": "d8a09312-ef52-4508-9928-62bd1675de4a",
+              "name": "attachments_sent",
+              "value": "={{ $('Sign intake request').item.json.attachments_sent }}",
+              "type": "number"
+            },
+            {
+              "id": "8af9e528-118d-453d-b222-512e3b02b5e5",
+              "name": "skipped_attachments",
+              "value": "={{ $('Sign intake request').item.json.skipped_attachments }}",
+              "type": "array"
             }
           ]
         },
@@ -337,7 +405,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2000,
+        2440,
         0
       ]
     },
@@ -377,6 +445,18 @@
               "type": "string"
             },
             {
+              "id": "be62a1e8-520d-458f-8bc5-785378821c10",
+              "name": "attachments_sent",
+              "value": "={{ $('Sign intake request').item.json.attachments_sent }}",
+              "type": "number"
+            },
+            {
+              "id": "19f1a4c7-2fbd-453f-acb9-0544e56e5b62",
+              "name": "skipped_attachments",
+              "value": "={{ $('Sign intake request').item.json.skipped_attachments }}",
+              "type": "array"
+            },
+            {
               "id": "50f686c1-c961-5a32-b2fd-e1993537f457",
               "name": "retry",
               "value": "={{ (() => { const status = Number($json.error?.httpCode ?? $json.error?.status ?? $json.error?.statusCode ?? 0) || 0; const attempt = $('Sign intake request').item.json.attempt; return (status === 0 || status === 429 || status >= 500) && attempt < 8; })() }}",
@@ -392,7 +472,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2000,
+        2440,
         220
       ],
       "notes": "Network errors, 429 and 5xx are retried (8 attempts, about 15 minutes); 4xx are not.",
@@ -428,7 +508,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2220,
+        2660,
         220
       ]
     },
@@ -442,7 +522,7 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2440,
+        2880,
         140
       ],
       "notes": "10, 20, 40, 80, 160, 300, 300 s. Each attempt is signed again with a fresh timestamp.",
@@ -469,21 +549,21 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2660,
+        3100,
         140
       ]
     },
     {
       "parameters": {
         "errorType": "errorMessage",
-        "errorMessage": "={{ 'Email intake failed after ' + $json.attempt + ' attempt(s): ' + ($json.status ? 'HTTP ' + $json.status : 'no response from the API') + ' (message_id ' + $json.message_id + '). The email was not stored and n8n will not read it again: re-ingest it as described in n8n/README.md, section Re-ingest a failed email.' }}"
+        "errorMessage": "={{ 'Email intake failed after ' + $json.attempt + ' attempt(s): ' + ($json.status ? 'HTTP ' + $json.status : 'no response from the API') + ' (message_id ' + $json.message_id + ', ' + ($json.attachments_sent ?? 0) + ' attachment(s) in the request, ' + ($json.skipped_attachments ?? []).length + ' skipped). The email was not stored and n8n will not read it again: re-ingest it as described in n8n/README.md, section Re-ingest a failed email.' }}"
       },
       "id": "3d600d1c-ac7f-51f3-ba34-e85847c756f5",
       "name": "Intake failed",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        2440,
+        2880,
         320
       ]
     }
@@ -515,6 +595,17 @@
       "main": [
         [
           {
+            "node": "Sample attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample attachments": {
+      "main": [
+        [
+          {
             "node": "Automatic mail?",
             "type": "main",
             "index": 0
@@ -531,6 +622,17 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Read attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read attachments": {
+      "main": [
         [
           {
             "node": "Normalise email",

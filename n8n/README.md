@@ -3,12 +3,12 @@
 n8n is the store's mail robot. It reads customer emails from a mailbox and posts them to the API, and it sends the replies a person (or the policy gate) approved. The API decides everything that matters: what becomes a ticket, what may be sent, and to whom. Background: [ADR 0005](../docs/adr/0005-signed-intake-and-outbox.md) and the [intake runbook](../docs/runbooks/intake.md).
 
 ```
-Email Trigger (IMAP) ──────────┐
-Manual Trigger ─ Sample email ─┴─ Automatic mail? ─ yes ─ Skip automatic mail
-                                    │ no
-                                    Normalise ─ Hash fallback id ─ Build body ─ Timestamp ─ Sign ─ POST /webhooks/email ─ Ticket stored
-                                                                                  ▲                     │ error output
-                                                                                  └─ Back off ◄─ yes ─ Retry? ─ no ─ Intake failed
+Email Trigger (IMAP) ───────────────────────────────┐
+Manual Trigger ─ Sample email ─ Sample attachments ─┴─ Automatic mail? ─ yes ─ Skip automatic mail
+                                                          │ no
+                                                          Read attachments ─ Normalise ─ Hash fallback id ─ Build body ─ Timestamp ─ Sign ─ POST /webhooks/email ─ Ticket stored
+                                                                                                                           ▲                     │ error output
+                                                                                                                           └─ Back off ◄─ yes ─ Retry? ─ no ─ Intake failed
 
 Every minute / Manual ─ Sender configured? ─ no ─ Sender not configured
                           │ yes
@@ -21,7 +21,7 @@ Every minute / Manual ─ Sender configured? ─ no ─ Sender not configured
 
 | File | What it is |
 |---|---|
-| `workflows/email-intake.json` | IMAP trigger and a manual trigger with a sample email, to `POST /webhooks/email` |
+| `workflows/email-intake.json` | IMAP trigger and a manual trigger with a sample email and attachments, to `POST /webhooks/email` |
 | `workflows/reply-outbox.json` | Every minute (and manually): claim approved replies, send them over SMTP, report each result |
 | `credentials/signing.json` | The two HMAC signing credentials. They hold no secret, only `$env` references |
 
@@ -51,7 +51,9 @@ The compose service also sets:
 | `N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true` | The settings file (with the generated key) is readable by the n8n user only. |
 | `GENERIC_TIMEZONE=UTC`, `TZ=UTC` | Schedules and timestamps in UTC. |
 
-The HMAC is computed by n8n's built-in Crypto node (version 2), which reads its key from a credential of type Crypto. No Code node is used, so no `NODE_FUNCTION_ALLOW_BUILTIN` or task-runner setting is needed.
+The HMAC is computed by n8n's built-in Crypto node (version 2), which reads its key from a credential of type Crypto.
+
+The intake workflow has two Code nodes (JavaScript): `Read attachments`, because expressions cannot read a file's bytes (n8n keeps binary data outside the item), and `Sample attachments` on the manual path. They use no modules, so `NODE_FUNCTION_ALLOW_BUILTIN` stays unset. They run in the JavaScript task runner that n8n starts by itself; nothing needs configuring. n8n also logs `Failed to start Python task runner ... Python 3 is missing`: harmless, because no node uses Python.
 
 ## First start and import
 
@@ -89,13 +91,27 @@ The HMAC is computed by n8n's built-in Crypto node (version 2), which reads its 
 
 ## Run the manual paths
 
-The intake workflow's manual trigger posts a fixed sample email (Message-ID `n8n-sample-0001@mail.example.com`, from `emma.janssens@example.com`, order #1042) through the same nodes as a real email. In the editor: open the workflow and click **Execute workflow**. From the command line:
+The intake workflow's manual trigger posts a fixed sample email (Message-ID `n8n-sample-0002@mail.example.com`, from `emma.janssens@example.com`, order #1042) through the same nodes as a real email. `Sample attachments` gives it two files, the way the IMAP trigger does: `invoice-INV-1042.pdf` (a copy of the built-in sample `invoice-1042`, which matches seed order #1042) and a 68-byte `logo.png`. In the editor: open the workflow and click **Execute workflow**. From the command line:
 
 ```
 docker compose exec -e N8N_RUNNERS_BROKER_PORT=5690 n8n n8n execute --id copilotEmailIntake
 ```
 
-`n8n execute` starts a second n8n process next to the running one; the extra port keeps its task broker from colliding with the server's (port 5679). Expect the output of `Ticket stored` to be `{"ticket_id": "...", "created": true, "status": "received"}`, and `created: false` on the next run (the Message-ID is the idempotency key). The ticket shows up in `GET /tickets` with `source` `n8n`.
+`n8n execute` starts a second n8n process next to the running one; the extra port keeps its task broker from colliding with the server's (port 5679). Expect the output of `Ticket stored` to be:
+
+```json
+{
+  "ticket_id": "...",
+  "created": true,
+  "status": "received",
+  "attachments_sent": 1,
+  "skipped_attachments": [
+    {"filename": "logo.png", "content_type": "image/png", "size_bytes": 68, "reason": "small_inline_image"}
+  ]
+}
+```
+
+The next run gives `created: false` (the Message-ID is the idempotency key). The ticket shows up in `GET /tickets` with `source` `n8n`. `GET /tickets/{id}` lists one document, `invoice-INV-1042.pdf`, read from its text layer, with order number, total, currency and date all sure. Like every ticket with a document, it waits for approval (`has_document`).
 
 The outbox works the same way:
 
@@ -107,7 +123,9 @@ With nothing approved, the claim returns an empty list and the run stops after `
 
 ## Testing without a mailbox
 
-- **Intake:** the manual path above covers everything after the mailbox: the automatic-mail filter, normalising, signing, the webhook, duplicates and the error branch. Manual runs are not stored in n8n's execution list (`saveManualExecutions: false`, so the sample and any test email stay out of n8n's database); the CLI prints the result, and the editor shows it while the workflow is open. To see the error branch, run it with a wrong secret: add `-e WEBHOOK_SECRET=wrong-wrong-wrong-wrong-wrong-wrong` to the `docker compose exec` command; the run ends in `Intake failed` with `HTTP 401`, and the API logs `invalid signature`.
+- **Intake:** the manual path above covers everything after the mailbox: the automatic-mail filter, reading and skipping attachments, normalising, signing, the webhook, duplicates and the error branch. Manual runs are not stored in n8n's execution list (`saveManualExecutions: false`, so the sample and any test email stay out of n8n's database); the CLI prints the result, and the editor shows it while the workflow is open. To see the error branch, run it with a wrong secret: add `-e WEBHOOK_SECRET=wrong-wrong-wrong-wrong-wrong-wrong` to the `docker compose exec` command; the run ends in `Intake failed` with `HTTP 401 (message_id n8n-sample-0002@mail.example.com, 1 attachment(s) in the request, 1 skipped)`, and the API logs `invalid signature`.
+- **Attachments from a real mailbox:** send an email with files to the IMAP credential's mailbox while the workflow is published, then open the ticket's documents in the dashboard. Successful runs are not stored, so to see which files were skipped, temporarily set the workflow's **Settings**, **Save successful production executions** to save, send the email, and open the run's `Ticket stored` output under **Executions**. Set it back afterwards and delete those runs: they hold the email and its files in base64.
+- **Attachment rules offline:** `uv run pytest tests/test_n8n_workflows.py` in `api/` runs both Code nodes with Node.js (skipped locally when Node.js is missing, a failure in CI), checks the limits against the API's constants, and validates the output with the API's own model.
 - **Outbox:** use any SMTP account you are happy to send from (a personal address with an app password works). Approve a ticket whose `customer_email` you control, then execute the outbox: the reply goes to that address and the ticket's `reply_status` becomes `sent`. Tickets created by the manual intake path use `emma.janssens@example.com`, a reserved domain where mail goes nowhere. Pointing the SMTP credential at a closed port (for example `127.0.0.1`, port `2525`) exercises the failure branch instead: the ticket's `reply_status` becomes `failed` with the SMTP error.
 
 ## How the workflows behave
@@ -117,6 +135,18 @@ With nothing approved, the claim returns an empty list and the run stops after `
 - **Automatic mail is skipped.** Before anything else, `Automatic mail?` drops emails with an `Auto-Submitted` header other than `no`, a `Precedence` of `bulk`, `junk`, `list` or `auto_reply`, or a From address whose local part is `mailer-daemon` or `postmaster`. Out-of-office answers to our replies and bounces never become tickets, and the robot cannot end up answering a robot. These emails are still marked as read. If the check itself fails, the email goes on to intake: a stray auto-reply ticket is better than a lost customer email.
 - **Normalising.** `message_id` is the Message-ID header without angle brackets. If the header is missing, or is not 1-255 printable ASCII characters without `<`, `>` or spaces, it becomes `sha256.<hash of from + date + subject>@n8n.invalid`, so the same email still maps to the same ticket.
 - **Fields.** `from_email` is the From address only. Reply-To is never read: a reply goes where the email came from, not where the email asks it to go. `text` is the plain-text body, or the HTML body with tags removed when there is no plain text. Control characters, DEL and NEL (U+0085) are removed (line breaks and tabs are kept in the text). The name, subject and text are truncated to the API's limits (200, 500 and 20,000 characters).
+- **Attachments.** The IMAP trigger hands over every attachment of the email as binary data (`attachment_0`, `attachment_1`, ...), inline images included. `Read attachments` goes through them in order and sends each as `{"filename", "content_type", "data_base64"}` (standard base64) in the body's `attachments` list. It skips, in this order of checks:
+
+  | `reason` | Skipped when | Why |
+  |---|---|---|
+  | `empty_file` | the file has 0 bytes | The API refuses empty files with 422. |
+  | `small_inline_image` | the type is `image/*` and the file is under 10 KB (10,240 bytes) | Signatures, logos and tracking pixels. The IMAP trigger does not say whether a part was inline, so this applies to every small image. |
+  | `file_over_5_mib` | the file is over 5 MiB | The API's per-file limit. |
+  | `more_than_3_files` | 3 files were already taken | The API's limit per email. |
+  | `total_over_10_mib` | the file would take the total over 10 MiB | The API's total limit. A smaller file later in the email can still fit. |
+  | `unreadable_file` | n8n could not read the file's data | Better to send the email without it than to lose the email. |
+
+  Files of other types (Word, text, calendar invites) are sent: the API stores them as `unsupported` documents, so the reviewer sees that the customer attached something the copilot could not read. The type is decided by the API from the file's bytes; `content_type` is informational. File names are made safe for the API: path separators and characters that are not printable become `_`, other whitespace becomes a space, the name is cut to 255 characters, and a file without a name becomes `attachment-<n>`. Skipped files are listed in `skipped_attachments` (file name, type, size and reason) in the output of `Read attachments` and `Ticket stored`, and their count is in the `Intake failed` message. They are not sent to the API, so the ticket does not show them. With these limits the largest body is about 14.1 MB (10 MiB of files in base64 plus the text), under the API's `WEBHOOK_MAX_BODY_BYTES` of 14 MiB.
 - **No received_at.** The workflow does not send `received_at`, so the API uses the time the email reached it. The Date header is written by the sender and can say anything.
 - **Signing.** The JSON body is serialised once, in `Build request body`. The HMAC is computed over that exact string, and the HTTP node sends the same string as a raw body.
 - **Retries.** Network errors, 429 and 5xx are retried up to 8 attempts, waiting 10, 20, 40, 80, 160, 300 and 300 seconds (15 minutes in all), long enough for the API to restart. Each attempt gets a fresh timestamp and signature, so the API's 300-second window never runs out. Waits longer than about a minute are parked in n8n's database and resumed by the n8n server, so they survive the wait but need the n8n container to keep running. Other 4xx answers (401, 413, 422) are not retried: they need a person.
@@ -130,7 +160,7 @@ With nothing approved, the claim returns an empty list and the run stops after `
 - **Results.** Success reports `{"claim_id": ..., "sent": true}`. An SMTP error goes to the node's error output and reports `sent: false` with the error message (one line, at most 200 characters). Both are signed with `OUTBOX_SECRET`. Repeating the same result is a no-op, so each result call is retried like the claim (3 tries, same signature, well inside the window). A result that still fails is noted and the loop goes on with the next reply, so one failure does not leave the others unreported. After the last reply, `All results recorded?` ends the run in `Results not recorded` if any result failed, naming the tickets. Those replies stay in `sending`: the email may have gone out, so see the runbook before retrying them.
 - **Missing sender address.** If `COPILOT_REPLY_FROM` is unset, every scheduled run ends in `Sender not configured`, once a minute, and nothing is claimed. Set it, or keep the outbox workflow unpublished until it is set.
 
-Successful executions and manual runs are not stored (`saveDataSuccessExecution: none`, `saveManualExecutions: false`), so the every-minute schedule does not fill n8n's database. Failed executions from the triggers are stored with their data for debugging, and that data includes the email. `EXECUTIONS_DATA_PRUNE` and `EXECUTIONS_DATA_MAX_AGE=168` in `docker-compose.yml` delete them after 7 days.
+Successful executions and manual runs are not stored (`saveDataSuccessExecution: none`, `saveManualExecutions: false`), so the every-minute schedule does not fill n8n's database. Failed executions from the triggers are stored with their data for debugging, and that data includes the email and its attachments (base64 in `Build request body`, up to about 14 MB per email). `EXECUTIONS_DATA_PRUNE` and `EXECUTIONS_DATA_MAX_AGE=168` in `docker-compose.yml` delete them after 7 days.
 
 ## Re-ingest a failed email
 
@@ -142,7 +172,7 @@ When a run ends in `Intake failed`, the email is not in the API, and n8n will no
 Re-send it by hand instead:
 
 1. Fix the cause first. For a 401 or 503, fix the secret or the API. For a 422, change the field the API refused, for example a From address that is not a single plain address.
-2. In the editor, open **Executions**, open the failed run and select the `Build request body` node. Copy the value of its `body` output: the exact JSON that was posted. Save it as `failed-email.json`, outside the repository (it contains the customer's email).
+2. In the editor, open **Executions**, open the failed run and select the `Build request body` node. Copy the value of its `body` output: the exact JSON that was posted, attachments included. Save it as `failed-email.json`, outside the repository (it contains the customer's email and files). With large attachments the value can be several megabytes; copy it with the output panel's copy button rather than by selecting text.
 3. Post it with the signing script from the [runbook](../docs/runbooks/intake.md#sign-a-request-by-hand). Replace its last part with:
 
    ```python
@@ -161,8 +191,9 @@ Expect `202` with `"created": true`. If the email did reach the API after all, t
 |---|---|
 | `HTTP 401` in `Intake failed` or `Claim failed` | The secret in n8n's environment differs from the API's, or the clocks are more than 300 s apart. Compare fingerprints rather than printing the secret: `docker compose exec n8n sh -c 'printenv WEBHOOK_SECRET | sha256sum'` and the same with `api` instead of `n8n` (or `OUTBOX_SECRET`). Then compare `date -u` in both containers. Restart both services after changing `.env`. |
 | `HTTP 503` | The API's `WEBHOOK_SECRET`/`OUTBOX_SECRET` is unset or shorter than 32 characters ("signing is not configured"), or its database is down. |
-| `HTTP 422` | The payload does not fit the API's model: for example a From address that is not a single plain address. The API does not echo the values; check the failed execution's `Build request body` output. |
-| `HTTP 413` | The body is larger than `WEBHOOK_MAX_BODY_BYTES` (256 KiB). |
+| `HTTP 422` | The payload does not fit the API's model: for example a From address that is not a single plain address. The API does not echo the values; check the failed execution's `Build request body` output. With attachments: an API in demo mode (`DEMO_MODE=true`) accepts only built-in samples, so every email with a file gets 422 (`demo_mode_upload`); do not point a real mailbox at the public demo. |
+| `HTTP 413` | The body is larger than the API's `WEBHOOK_MAX_BODY_BYTES` (default 14 MiB). The workflow's limits keep a body under about 14.1 MB, so this means the API runs with a lower value; raise it back to at least 14 MiB. |
+| A file the customer sent is not on the ticket | It was skipped: see `skipped_attachments` and the table under [Attachments](#how-the-workflows-behave). Ask the customer for a smaller file. A ticket cannot get files after it was created: re-posting the same `message_id` returns the existing ticket unchanged. |
 | `no response from the API` | The api container is down or unhealthy, or `COPILOT_API_URL` is wrong. `docker compose ps`. |
 | `access to env vars denied` | `N8N_BLOCK_ENV_ACCESS_IN_NODE` is not `false` in the n8n service. |
 | `Node "..." uses invalid credential` | A credential named in the workflow does not exist, or was created after the import. Create it with the exact name and type, then import the workflows again. |
@@ -179,3 +210,6 @@ Expect `202` with `"created": true`. If the email did reach the API after all, t
 - **Environment exposure.** With `$env` allowed, any workflow in this n8n instance can read the container's environment, including both signing secrets and `N8N_ENCRYPTION_KEY` if set. That is acceptable for a single-owner local n8n, not for a shared one.
 - **The image is pinned** to `n8nio/n8n:3.5.6`. After upgrading, run both manual paths again before activating.
 - **Duplicate detection.** The fallback message_id hashes From, Date and Subject. Two different emails without a Message-ID that share all three would be treated as one.
+- **Skipped files are not on the ticket.** The API has no field for them, so a reviewer does not see that a file was dropped. The record is `skipped_attachments` in n8n's output, which is only kept for failed runs (successful runs are not stored).
+- **Small images are always skipped.** The IMAP trigger drops each part's disposition, so an attached image under 10 KB is skipped like an inline logo. Real receipt photos are far larger.
+- **Memory.** Each email's files are read into memory and carried as base64 through four nodes, and the IMAP trigger hands over up to 20 emails per batch. A batch of large emails can take a few hundred megabytes in the n8n container for a moment.
