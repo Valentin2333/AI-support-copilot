@@ -26,6 +26,13 @@ SET status = EXCLUDED.status, error_type = EXCLUDED.error_type, duration_ms = EX
 RETURNING kind
 """
 
+CLOSE_ABANDONED_STEPS_SQL = """
+UPDATE agent_steps
+SET status = 'error', error_type = 'Abandoned', duration_ms = 0
+WHERE status = 'running'
+  AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = %(ticket_id)s AND status = 'running')
+"""
+
 CLOSE_ABANDONED_SQL = """
 UPDATE agent_runs AS r
 SET status = 'failed',
@@ -50,7 +57,9 @@ INSERT_STEP_SQL = """
 INSERT INTO agent_steps (run_id, seq, step, started_at, duration_ms, status, error_type, tool_calls)
 VALUES (%(run_id)s, %(seq)s, %(step)s, %(started_at)s, %(duration_ms)s, %(status)s,
         %(error_type)s, %(tool_calls)s)
-ON CONFLICT (run_id, seq) DO NOTHING
+ON CONFLICT (run_id, seq) DO UPDATE
+SET started_at = EXCLUDED.started_at, duration_ms = EXCLUDED.duration_ms,
+    status = EXCLUDED.status, error_type = EXCLUDED.error_type, tool_calls = EXCLUDED.tool_calls
 """
 
 RUNS_SQL = """
@@ -85,6 +94,7 @@ WHERE tickets.id = %(ticket_id)s
 
 
 async def close_abandoned_runs(conn: AsyncConnection, ticket_id: UUID) -> None:
+    await conn.execute(CLOSE_ABANDONED_STEPS_SQL, {"ticket_id": ticket_id})
     await conn.execute(CLOSE_ABANDONED_SQL, {"ticket_id": ticket_id})
 
 
@@ -116,18 +126,20 @@ async def insert_steps(conn: AsyncConnection, run_id: UUID, steps: list[StepTrac
     if not steps:
         return
     async with conn.cursor() as cur:
-        await cur.executemany(
-            INSERT_STEP_SQL, [step_params(run_id, seq, step) for seq, step in enumerate(steps)]
-        )
+        await cur.executemany(INSERT_STEP_SQL, [step_params(run_id, step) for step in steps])
 
 
-def step_params(run_id: UUID, seq: int, step: StepTrace) -> dict[str, Any]:
+async def upsert_step(conn: AsyncConnection, run_id: UUID, step: StepTrace) -> None:
+    await conn.execute(INSERT_STEP_SQL, step_params(run_id, step))
+
+
+def step_params(run_id: UUID, step: StepTrace) -> dict[str, Any]:
     tool_calls = [
         {**asdict(call), "started_at": call.started_at.isoformat()} for call in step.tool_calls
     ]
     return {
         "run_id": run_id,
-        "seq": seq,
+        "seq": step.seq,
         "step": step.step,
         "started_at": step.started_at,
         "duration_ms": step.duration_ms,

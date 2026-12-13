@@ -85,6 +85,12 @@ def build_trace(ticket_id: UUID, rows: TraceRows) -> TicketTrace:
         placed.add(key)
         steps_by_run[row["run_id"]].append(trace_step(row, step_calls))
 
+    running = {row["id"] for row in rows.runs if row["status"] == "running"}
+    for (run_id, step), step_calls in calls_by_step.items():
+        if run_id in running and (run_id, step) not in placed:
+            placed.add((run_id, step))
+            steps_by_run[run_id].append(unwritten_step(step, step_calls))
+
     runs = [TraceRun(**row, steps=steps_by_run.get(row["id"], [])) for row in rows.runs]
     untraced = [stored for stored in calls if (stored.run_id, stored.step) not in placed]
     return TicketTrace(
@@ -94,6 +100,18 @@ def build_trace(ticket_id: UUID, rows: TraceRows) -> TicketTrace:
         untraced_llm_calls=group_by_purpose(untraced),
         untraced_tool_calls=untraced_tools(runs, rows.ticket_tools),
         totals=totals(runs, [stored.call for stored in calls]),
+    )
+
+
+def unwritten_step(step: StepName, llm_calls: list[TraceLLMCall]) -> TraceStep:
+    return TraceStep(
+        step=step,
+        started_at=min(call.recorded_at for call in llm_calls),
+        duration_ms=None,
+        status="running",
+        error_type=None,
+        llm_calls=llm_calls,
+        tool_calls=[],
     )
 
 

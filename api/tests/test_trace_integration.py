@@ -26,6 +26,7 @@ from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
 from app.main import create_app
 from app.orders.provider import SeedOrdersProvider
 from app.rag.ingest import ingest_policies
+from app.tickets import repository as tickets_repository
 from app.tickets import service
 from app.tickets.models import NewTicket, Ticket
 from app.trace import repository as trace_repository
@@ -542,8 +543,11 @@ async def test_concurrent_tickets_link_each_call_to_its_own_run(
 
 
 class BlockingChat:
-    def __init__(self) -> None:
+    def __init__(self, block_on: str = "classify") -> None:
+        self.block_on = block_on
         self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.other = ScriptedChat()
 
     async def complete[OutputT: BaseModel](
         self,
@@ -553,9 +557,12 @@ class BlockingChat:
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
-        self.started.set()
-        await asyncio.Event().wait()
-        raise AssertionError("unreachable")
+        if task == self.block_on:
+            self.started.set()
+            await self.release.wait()
+        return await self.other.complete(
+            task=task, messages=messages, output_model=output_model, mock=mock
+        )
 
 
 @pytest.mark.asyncio
@@ -621,3 +628,68 @@ async def test_the_repair_branch_saves_one_resume_run_with_finalize_and_answers_
     assert (first["kind"], first["status"]) == ("process", "awaiting_approval")
     assert (second["kind"], second["status"]) == ("resume", "approved")
     assert steps_of(second) == [("finalize", "ok")]
+
+
+@pytest.mark.asyncio
+async def test_a_running_run_shows_the_steps_finished_so_far(
+    pool: AsyncConnectionPool, database: str
+) -> None:
+    chat = BlockingChat(block_on="draft_reply")
+    agent = agent_with(pool, settings_for(database), chat)
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+
+    task = asyncio.create_task(
+        service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
+    )
+    await asyncio.wait_for(chat.started.wait(), timeout=10)
+    live = await asyncio.to_thread(fetch_trace, database, created.ticket.id)
+    chat.release.set()
+    done = await task
+
+    (run,) = live["runs"]
+    assert (run["kind"], run["status"], run["duration_ms"]) == ("process", "running", None)
+    assert steps_of(run) == [
+        ("classify", "ok"),
+        ("lookup_order", "ok"),
+        ("search_policies", "ok"),
+        ("draft_reply", "running"),
+    ]
+    by_step = {step["step"]: step for step in run["steps"]}
+    assert by_step["draft_reply"]["duration_ms"] is None
+    assert [c["purpose"] for c in by_step["classify"]["llm_calls"]] == ["classify"]
+    assert [t["tool"] for t in by_step["search_policies"]["tool_calls"]] == ["search_policies"]
+    assert live["untraced_llm_calls"] == []
+    assert done.status == "auto_approved"
+    final = await asyncio.to_thread(fetch_trace, database, created.ticket.id)
+    assert steps_of(final["runs"][0])[3] == ("draft_reply", "ok")
+
+
+@pytest.mark.asyncio
+async def test_the_run_ends_in_the_same_transaction_as_the_ticket(
+    pool: AsyncConnectionPool, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = mock_agent(pool, database)
+    good = await processed(pool, agent, new_ticket(ORDER_STATUS))
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+    real_update = tickets_repository.update_ticket
+
+    async def update_then_fail(conn: Any, ticket_id: UUID, values: dict[str, Any]) -> None:
+        await real_update(conn, ticket_id, values)
+        if values.get("status") == "auto_approved":
+            raise psycopg.OperationalError("simulated failure while saving the result")
+
+    monkeypatch.setattr(tickets_repository, "update_ticket", update_then_fail)
+    with pytest.raises(psycopg.OperationalError):
+        await service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
+
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            "SELECT t.status, r.status, r.error_type FROM tickets AS t "
+            "JOIN agent_runs AS r ON r.ticket_id = t.id WHERE t.id = ANY(%s) ORDER BY t.status",
+            ([good.id, created.ticket.id],),
+        )
+        rows = await cursor.fetchall()
+    assert rows == [
+        ("auto_approved", "auto_approved", None),
+        ("processing", "failed", "OperationalError"),
+    ]

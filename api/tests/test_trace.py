@@ -13,7 +13,7 @@ from app.agent.schemas import HumanDecision
 from app.config import Settings
 from app.llm import call_log
 from app.llm.call_log import METADATA_KEY, LLMCallRecord, llm_call_logging
-from app.trace.context import RunTrace, run_scope, step_scope, tool_scope
+from app.trace.context import RunTrace, StepTrace, run_scope, step_scope, tool_scope
 from app.trace.service import TraceRows, build_trace
 from tests.fakes import ScriptedChat
 from tests.test_agent_graph import OPERATOR, ORDER_STATUS, REFUND, make_agent
@@ -62,7 +62,8 @@ async def test_an_auto_approved_run_records_every_step_in_order() -> None:
 
     assert [step.step for step in run.steps] == AUTO_APPROVED_STEPS
     assert {step.status for step in run.steps} == {"ok"}
-    assert all(step.duration_ms >= 0 and step.error_type is None for step in run.steps)
+    assert all(step.duration_ms is not None for step in run.steps)
+    assert all(step.error_type is None for step in run.steps)
     assert run.steps == sorted(run.steps, key=lambda step: step.started_at)
     assert (run.status, run.error_type) == ("auto_approved", None)
     assert run.duration_ms is not None
@@ -422,3 +423,51 @@ def test_a_successful_real_call_without_usage_or_price_makes_the_cost_unknown() 
     assert with_unpriced.totals.cost_usd is None
     assert with_unpriced.totals.known_cost_usd == pytest.approx(0.0001)
     assert with_unpriced.totals.calls_without_cost == 1
+
+
+@pytest.mark.asyncio
+async def test_each_step_is_published_when_it_starts_and_when_it_ends() -> None:
+    seen: list[tuple[str, str, int | None]] = []
+
+    async def sink(run: RunTrace, step: StepTrace) -> None:
+        seen.append((step.step, step.status, step.seq))
+
+    run = new_run()
+    run.step_sink = sink
+    with run_scope(run):
+        await make_agent().start(ORDER_STATUS)
+
+    assert seen[:4] == [
+        ("classify", "running", 0),
+        ("classify", "ok", 0),
+        ("lookup_order", "running", 1),
+        ("lookup_order", "ok", 1),
+    ]
+    assert len(seen) == 2 * len(AUTO_APPROVED_STEPS)
+
+
+def test_live_calls_of_an_unwritten_step_show_under_their_running_run() -> None:
+    running, finished = uuid4(), uuid4()
+    rows = TraceRows(
+        runs=[
+            run_row(finished, status="failed", error_type="LLMError"),
+            run_row(running, "reprocess", status="running", duration_ms=None),
+        ],
+        steps=[step_row(running, 0, "classify")],
+        llm_calls=[
+            call_row("classify", running, "classify"),
+            call_row("draft", running, "draft_reply"),
+            call_row("draft", finished, "draft_reply"),
+        ],
+        ticket_tools=[],
+    )
+
+    trace = build_trace(TICKET_ID, rows)
+
+    live = trace.runs[1]
+    assert [(s.step, s.status, s.duration_ms) for s in live.steps] == [
+        ("classify", "ok", 10),
+        ("draft_reply", "running", None),
+    ]
+    assert len(live.steps[1].llm_calls) == 1
+    assert [(g.purpose, len(g.llm_calls)) for g in trace.untraced_llm_calls] == [("draft", 1)]

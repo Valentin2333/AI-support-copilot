@@ -19,7 +19,7 @@ from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
 from app.llm.daily_budget import DailyBudgetError, DailyBudgetReached
 from app.llm.embeddings import EmbeddingError
-from app.trace.context import StepName, step_scope
+from app.trace.context import StepName, traced_step
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
 def guarded(name: StepName, node: Node) -> Node:
 
     async def run(state: AgentState) -> AgentState:
-        with step_scope(name) as step:
+        async with traced_step(name) as step:
             try:
                 return await node(state)
             except GraphBubbleUp:

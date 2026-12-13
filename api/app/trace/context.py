@@ -1,7 +1,7 @@
 import asyncio
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -28,12 +28,14 @@ RunStatus = Literal[
     "failed",
     "cancelled",
 ]
-StepStatus = Literal["ok", "error", "interrupted"]
+StepStatus = Literal["running", "ok", "error", "interrupted"]
 ToolStatus = Literal["ok", "error"]
 
 STEP_NAMES: frozenset[str] = frozenset(get_args(StepName))
 
 MAX_ERROR_TYPE_CHARS = 100
+
+StepSink = Callable[["RunTrace", "StepTrace"], Awaitable[None]]
 
 
 @dataclass
@@ -49,8 +51,9 @@ class ToolTrace:
 class StepTrace:
     step: StepName
     started_at: datetime
-    duration_ms: int = 0
-    status: StepStatus | None = None
+    seq: int = 0
+    duration_ms: int | None = None
+    status: StepStatus = "running"
     error_type: str | None = None
     tool_calls: list[ToolTrace] = field(default_factory=list)
 
@@ -73,6 +76,8 @@ class RunTrace:
     duration_ms: int | None = None
     steps: list[StepTrace] = field(default_factory=list)
     clock_start: float = field(default_factory=time.perf_counter, repr=False)
+    step_sink: "StepSink | None" = field(default=None, repr=False, compare=False)
+    persisted: bool = field(default=False, repr=False, compare=False)
 
     @property
     def is_open(self) -> bool:
@@ -114,24 +119,54 @@ def run_scope(run: RunTrace) -> Iterator[RunTrace]:
         _current_run.reset(token)
 
 
-@contextmanager
-def step_scope(name: StepName) -> Iterator[StepTrace]:
+def begin_step(name: StepName) -> StepTrace:
+    run = _current_run.get()
     step = StepTrace(step=name, started_at=datetime.now(UTC))
+    if run is not None:
+        step.seq = len(run.steps)
+        run.steps.append(step)
+    return step
+
+
+@contextmanager
+def timed_step(step: StepTrace) -> Iterator[StepTrace]:
+    step.started_at = datetime.now(UTC)
     started = time.perf_counter()
     token = _current_step.set(step)
     try:
         yield step
     except BaseException as error:
-        if step.status is None:
+        if step.status == "running":
             step.fail(error)
         raise
     finally:
         _current_step.reset(token)
         step.duration_ms = elapsed_ms(started)
-        step.status = step.status or "ok"
-        run = _current_run.get()
-        if run is not None:
-            run.steps.append(step)
+        if step.status == "running":
+            step.status = "ok"
+
+
+@contextmanager
+def step_scope(name: StepName) -> Iterator[StepTrace]:
+    with timed_step(begin_step(name)) as step:
+        yield step
+
+
+@asynccontextmanager
+async def traced_step(name: StepName) -> AsyncIterator[StepTrace]:
+    run = _current_run.get()
+    step = begin_step(name)
+    await publish_step(run, step)
+    try:
+        with timed_step(step):
+            yield step
+    finally:
+        await publish_step(run, step)
+
+
+async def publish_step(run: RunTrace | None, step: StepTrace) -> None:
+    if run is not None and run.step_sink is not None:
+        await run.step_sink(run, step)
 
 
 @contextmanager

@@ -58,9 +58,12 @@ class TraceStep(BaseModel):
 
     step: StepName
     started_at: datetime
-    duration_ms: int
+    duration_ms: int | None = Field(description="Null while the step is running.")
     status: StepStatus = Field(
-        description="'interrupted' means the run paused here for a human decision."
+        description=(
+            "'running' while the step runs (its tool calls appear when it ends); "
+            "'interrupted' means the run paused here for a human decision."
+        )
     )
     error_type: str | None = Field(description="Error class name only, when status is error.")
     llm_calls: list[TraceLLMCall]

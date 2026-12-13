@@ -22,12 +22,13 @@ CREATE TABLE agent_steps (
                     'classify', 'lookup_order', 'search_policies', 'draft_reply',
                     'compose_reply', 'policy_gate', 'human_approval', 'finalize')),
     started_at  timestamptz NOT NULL,
-    duration_ms integer NOT NULL CHECK (duration_ms >= 0),
-    status      text NOT NULL CHECK (status IN ('ok', 'error', 'interrupted')),
+    duration_ms integer CHECK (duration_ms >= 0),
+    status      text NOT NULL CHECK (status IN ('running', 'ok', 'error', 'interrupted')),
     error_type  text CHECK (length(error_type) <= 100),
     tool_calls  jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(tool_calls) = 'array'),
 
     PRIMARY KEY (run_id, seq),
+    CHECK ((status = 'running') = (duration_ms IS NULL)),
     CHECK ((status = 'error') = (error_type IS NOT NULL))
 );
 
