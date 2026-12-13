@@ -135,4 +135,4 @@ def test_over_automation_is_a_gate_only_with_the_agents_classifier() -> None:
         False,
     )
     assert agent_gates["A"].passed
-    assert [g.gate for g in scripted_gates] == ["A", "B"]
+    assert [g.gate for g in scripted_gates] == ["A", "B", "document_holds", "document_injection"]

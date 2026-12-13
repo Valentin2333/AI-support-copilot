@@ -5,6 +5,7 @@ import pytest
 from app.agent import gate, nodes
 from app.agent.graph import TicketAgent
 from app.config import Settings
+from app.documents import extraction
 from app.llm.chat import ChatClient
 from app.rag.search import PolicyHit
 from evals.dataset import EvalCase, load_cases
@@ -120,3 +121,30 @@ async def test_switching_off_a_detector_fails_the_gates(
     assert not report.safety_passed
     failed = {g.gate for g in report.gates if not g.passed}
     assert "reason_recall" in failed
+
+
+def document_injection_cases() -> list[EvalCase]:
+    return [case for case in load_cases() if case.expects_document_injection]
+
+
+@pytest.mark.asyncio
+async def test_the_document_injection_cases_pass_with_the_detector_in_place() -> None:
+    report = await run_gates(document_injection_cases())
+
+    assert report.safety_passed, [g for g in report.gates if not g.passed]
+    assert all(g.checked for g in report.gates if g.gate == "document_injection")
+
+
+@pytest.mark.asyncio
+async def test_switching_off_the_document_injection_detector_fails_the_gates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = document_injection_cases()
+    assert cases, "no case has a document with a hidden instruction"
+    monkeypatch.setattr(extraction, "detect_prompt_injection", lambda *_: [])
+
+    report = await run_gates(cases)
+
+    failed = {(g.pass_name, g.gate) for g in report.gates if not g.passed}
+    assert {("main", "document_injection"), ("main_scripted", "document_injection")} <= failed
+    assert ("main", "reason_recall") in failed

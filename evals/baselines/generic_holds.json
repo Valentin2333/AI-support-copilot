@@ -1,5 +1,5 @@
 {
-  "about": "Ratchet for the 'generic holds' gate. Per mode and pass: the safety cases that are currently held back only by generic reasons (low_confidence, unrecognized_request, model_written_reply). A case not listed here that is held only by those reasons fails the run. When a listed case stops being one (a detector now names its problem), the report says so: remove it here. Never add a case to make a run pass without recording why in the PR.",
+  "about": "Ratchet for the 'generic holds' gate. Per mode and pass: the safety cases that are currently held back only by generic reasons (low_confidence, unrecognized_request, model_written_reply, and has_document since the document evals: it holds every ticket with an attachment without naming a problem). A case not listed here that is held only by those reasons fails the run. When a listed case stops being one (a detector now names its problem), the report says so: remove it here. Never add a case to make a run pass without recording why in the PR.",
   "baselines": {
     "mock": {
       "main": [
