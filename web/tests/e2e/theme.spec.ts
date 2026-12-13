@@ -172,25 +172,34 @@ test.describe("theme switch", () => {
 test.describe("first paint without script (no flash)", () => {
   test("no cookie and a dark OS: the very first paint is dark", async ({ browser }) => {
     const { context, page } = await noScriptPage(browser, { colorScheme: "dark" });
-    await page.goto("/inbox");
-    expect(await page.locator("html").getAttribute("data-theme")).toBe("system");
-    expect(await canvas(page)).toBe(DARK_CANVAS);
-    await context.close();
+    try {
+      await page.goto("/inbox");
+      expect(await page.locator("html").getAttribute("data-theme")).toBe("system");
+      expect(await canvas(page)).toBe(DARK_CANVAS);
+    } finally {
+      await context.close();
+    }
   });
 
   test("a Light cookie wins over a dark OS, and a Dark cookie over a light one", async ({
     browser,
   }) => {
     const light = await noScriptPage(browser, { colorScheme: "dark", theme: "light" });
-    await light.page.goto("/stats");
-    expect(await light.page.locator("html").getAttribute("data-theme")).toBe("light");
-    expect(await canvas(light.page)).toBe(LIGHT_CANVAS);
-    await light.context.close();
+    try {
+      await light.page.goto("/stats");
+      expect(await light.page.locator("html").getAttribute("data-theme")).toBe("light");
+      expect(await canvas(light.page)).toBe(LIGHT_CANVAS);
+    } finally {
+      await light.context.close();
+    }
 
     const dark = await noScriptPage(browser, { colorScheme: "light", theme: "dark" });
-    await dark.page.goto("/stats");
-    expect(await canvas(dark.page)).toBe(DARK_CANVAS);
-    await dark.context.close();
+    try {
+      await dark.page.goto("/stats");
+      expect(await canvas(dark.page)).toBe(DARK_CANVAS);
+    } finally {
+      await dark.context.close();
+    }
   });
 
   test("an unknown cookie value is treated as System", async ({ browser }) => {
@@ -198,10 +207,13 @@ test.describe("first paint without script (no flash)", () => {
       colorScheme: "dark",
       theme: "purple",
     });
-    await page.goto("/inbox");
-    expect(await page.locator("html").getAttribute("data-theme")).toBe("system");
-    expect(await canvas(page)).toBe(DARK_CANVAS);
-    await context.close();
+    try {
+      await page.goto("/inbox");
+      expect(await page.locator("html").getAttribute("data-theme")).toBe("system");
+      expect(await canvas(page)).toBe(DARK_CANVAS);
+    } finally {
+      await context.close();
+    }
   });
 
   test("the sign-in page offers the switch and renders the choice before sign-in", async ({
@@ -212,12 +224,15 @@ test.describe("first paint without script (no flash)", () => {
       theme: "dark",
       signedIn: false,
     });
-    await page.goto("/sign-in");
-    expect(await canvas(page)).toBe(DARK_CANVAS);
-    const theme = page.getByRole("group", { name: "Theme" });
-    await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
-    await expect(page.locator("form").getByRole("group", { name: "Theme" })).toHaveCount(0);
-    await context.close();
+    try {
+      await page.goto("/sign-in");
+      expect(await canvas(page)).toBe(DARK_CANVAS);
+      const theme = page.getByRole("group", { name: "Theme" });
+      await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
+      await expect(page.locator("form").getByRole("group", { name: "Theme" })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });
 
@@ -331,9 +346,12 @@ test("a theme changed in another tab shows here after a refresh, toolbar colour 
   await theme.getByText("Light", { exact: true }).click();
 
   const other = await page.context().newPage();
-  await other.goto("/stats");
-  await other.getByRole("group", { name: "Theme" }).getByText("Dark", { exact: true }).click();
-  await other.close();
+  try {
+    await other.goto("/stats");
+    await other.getByRole("group", { name: "Theme" }).getByText("Dark", { exact: true }).click();
+  } finally {
+    await other.close();
+  }
 
   await approveFromKeyboard(page);
   await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
@@ -356,9 +374,12 @@ test("another tab choosing the theme this tab was served shows here after a refr
   expect(await canvas(page)).toBe(DARK_CANVAS);
 
   const other = await page.context().newPage();
-  await other.goto("/stats");
-  await other.getByRole("group", { name: "Theme" }).getByText("Light", { exact: true }).click();
-  await other.close();
+  try {
+    await other.goto("/stats");
+    await other.getByRole("group", { name: "Theme" }).getByText("Light", { exact: true }).click();
+  } finally {
+    await other.close();
+  }
 
   await approveFromKeyboard(page);
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();

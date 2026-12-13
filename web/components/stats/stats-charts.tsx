@@ -13,6 +13,7 @@ import {
   formatNumber,
   formatPercent,
   formatUsd,
+  formatUsdTicks,
   formatWeekdayDay,
   plural,
 } from "@/lib/format";
@@ -147,6 +148,7 @@ export function StatsCharts({ stats }: { stats: Stats }) {
             <BarChart
               points={points(daily, (day) => day.cost_usd)}
               format={formatUsd}
+              tickLabels={formatUsdTicks}
               labelledBy={labelledBy}
             />
           )}

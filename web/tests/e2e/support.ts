@@ -95,22 +95,49 @@ export function scratchDatabase(): string {
   return name;
 }
 
-export function runSql(statement: string) {
+function psql(statement: string, extra: string[] = []): string {
   const database = scratchDatabase();
   const container = process.env.E2E_DB_CONTAINER ?? "support-copilot-db-1";
-  execFileSync("docker", [
-    "exec",
-    container,
-    "psql",
-    "-U",
-    "copilot",
-    "-d",
-    database,
-    "-v",
-    "ON_ERROR_STOP=1",
-    "-c",
-    statement,
-  ]);
+  return execFileSync(
+    "docker",
+    [
+      "exec",
+      container,
+      "psql",
+      "-U",
+      "copilot",
+      "-d",
+      database,
+      "-v",
+      "ON_ERROR_STOP=1",
+      ...extra,
+      "-c",
+      statement,
+    ],
+    { encoding: "utf8" },
+  );
+}
+
+export function runSql(statement: string) {
+  psql(statement);
+}
+
+function querySql(statement: string): string {
+  return psql(statement, ["-A", "-t", "-q"]).trim();
+}
+
+function sqlText(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+export function saveRows(table: string, where: string): string {
+  return querySql(
+    `SELECT coalesce(json_agg(saved ORDER BY saved::text), '[]') FROM ${table} saved WHERE ${where};`,
+  );
+}
+
+export function rowsFrom(table: string, saved: string): string {
+  return `json_populate_recordset(null::${table}, ${sqlText(saved)})`;
 }
 
 export async function waitUntilProcessed(id: string) {
@@ -142,8 +169,13 @@ export async function failDelivery(ticketId: string, error: string) {
   }
 }
 
+export function ticketHeading(page: Page) {
+  return page.getByRole("heading", { level: 1 }).and(page.locator("#ticket-subject"));
+}
+
 export async function openTicket(page: Page, id: string) {
   await page.goto(`/tickets/${id}`);
-  await expect(page.locator("#ticket-subject")).toBeVisible();
+  await expect(ticketHeading(page)).toBeVisible();
+  await expect(page.locator("#ticket-subject")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
 }

@@ -63,9 +63,12 @@ test.describe("public demo (D-49)", () => {
 
   test("the sign-in page shows the demo password", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-    const page = await context.newPage();
-    await page.goto("/sign-in");
-    await expect(page.getByText("Demo access: use any name and the password")).toBeVisible();
-    await context.close();
+    try {
+      const page = await context.newPage();
+      await page.goto("/sign-in");
+      await expect(page.getByText("Demo access: use any name and the password")).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 });

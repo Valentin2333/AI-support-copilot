@@ -29,6 +29,34 @@ export function formatUsd(value: number): string {
   }).format(value);
 }
 
+const MAX_TICK_DECIMALS = 12;
+
+function decimalsOf(value: number): number {
+  if (value === 0) return 0;
+  for (let digits = 0; digits < MAX_TICK_DECIMALS; digits += 1) {
+    const scaled = Math.abs(value) * 10 ** digits;
+    const whole = Math.round(scaled);
+    if (whole > 0 && Math.abs(scaled - whole) < scaled * 1e-9) return digits;
+  }
+  return MAX_TICK_DECIMALS;
+}
+
+function formatUsdFixed(value: number, digits: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
+}
+
+export function formatUsdTicks(ticks: number[]): string[] {
+  const step = ticks.find((tick) => tick !== 0);
+  if (step === undefined) return ticks.map(formatUsd);
+  const digits = Math.max(Math.abs(step) < 0.01 ? 4 : 2, decimalsOf(step));
+  return ticks.map((tick) => (tick === 0 ? formatUsd(0) : formatUsdFixed(tick, digits)));
+}
+
 export function formatUsdLowerBound(value: number): string {
   if (value > 0 && value < TINY_USD) return "more than $0";
   return `at least ${formatUsd(value)}`;
