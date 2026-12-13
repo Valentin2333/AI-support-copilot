@@ -21,7 +21,7 @@ function render(props: {
       order={null}
       edited={props.edited}
       editorNote={props.editorNote}
-      mode={props.mode ?? "email"}
+      mode={props.mode ?? { kind: "email" }}
       thresholdPercent={85}
       error={null}
     />,
@@ -61,13 +61,20 @@ describe("money dialog notes (D-29)", () => {
 // D-52: the money dialog says what the quick dialog says about email.
 describe("money dialog email line (D-52)", () => {
   it("demo: ends with 'Demo: nothing is emailed.'", () => {
-    const html = render({ edited: false, mode: "demo" });
+    const html = render({ edited: false, mode: { kind: "demo" } });
     expect(html).toContain('data-testid="money-email-line">Demo: nothing is emailed.</p>');
     expect(html).not.toMatch(/send/i);
   });
 
-  it("test ticket: 'Test ticket: nothing is emailed.'", () => {
-    expect(render({ edited: false, mode: "test" })).toContain("Test ticket: nothing is emailed.");
+  // D-77: never-emailed tickets are named by their source.
+  it.each([
+    ["test_form", "Test ticket"],
+    ["demo", "Demo ticket"],
+    ["eval", "Eval ticket"],
+  ] as const)("%s ticket: '%s: nothing is emailed.'", (source, noun) => {
+    const html = render({ edited: false, mode: { kind: "test", source } });
+    expect(html).toContain(`data-testid="money-email-line">${noun}: nothing is emailed.</p>`);
+    expect(html).toContain(">Approve</button>");
   });
 
   it("email ticket: no line", () => {

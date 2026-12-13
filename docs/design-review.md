@@ -13,7 +13,8 @@
 - **Milestone 9 round 2 result (commit `6d90519`):** 0 critical, 0 major, 0 minor, 1 optional; M9-1 to M9-4 fixed (section 14).
 - **Modern theme v2 result (commit `eb2f475`, branch `feat/modern-theme`):** 0 critical, 0 major, 5 minor, 3 optional (section 15).
 - **Modern theme v2 round 2 result (commit `a619d9c`):** T-1 to T-5 and T-8 fixed; 0 critical, 0 major, 0 minor, 3 optional (T-6, T-7 and the new R2-1) (section 16).
-- **Theme cross-tab fix result (commit `e4e23ae`, branch `fix/theme-cross-tab`):** R2-1 closed; 0 critical, 0 major, 1 minor (pre-existing copy, outside the change), 2 optional (section 17). The only verdict line is at the end of the file.
+- **Theme cross-tab fix result (commit `e4e23ae`, branch `fix/theme-cross-tab`):** R2-1 closed; 0 critical, 0 major, 1 minor (pre-existing copy, outside the change), 2 optional (section 17).
+- **Demo ticket wording result (commit `b59cb64`, branch `fix/demo-ticket-wording`):** X-3 closed; 0 critical, 0 major, 0 minor, 1 optional (Y-1) (section 18). The only verdict line is at the end of the file.
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1423,6 +1424,72 @@ R2-1 (section 16) is closed: the known gap is fixed, and the client-navigation b
 
 The D-76 gap is fixed: a tab that switched locally now follows another tab's choice after a refresh, in both directions and for System, and a stale refresh no longer leaves the canvas disagreeing with the switch. Nothing regressed in System, first paint, keyboard, forced colours, sign-in or the drawer, and axe is clean. No critical or major issues remain. X-3 is minor and outside this change; X-1 and X-2 are optional.
 
-Reviewed commit: e4e23ae78d07e9c806c7f2d8db1e124a8d8d60dd
+Theme cross-tab fix reviewed commit `e4e23ae78d07e9c806c7f2d8db1e124a8d8d60dd`; its verdict: approved for that commit (superseded by section 18, because `web/` changed afterwards).
+
+---
+
+## 18. Never-emailed copy names the ticket by its source (`fix/demo-ticket-wording`, D-77)
+
+- **Commit reviewed:** `b59cb64443a4b45ca6e3aa3cb7b5b0b4247bfddc`.
+- **Change since `d9bfebf` (main):** implements follow-up X-3 (17.5) as D-77. `TEST_SOURCE_NOUN` in `web/lib/labels.ts` maps `test_form` → "Test ticket", `demo` → "Demo ticket", `eval` → "Eval ticket". `SendMode` keeps the source, so `web/lib/demo-copy.ts` builds the decision bar helper, the quick and money dialog line and the approve toast from it; `web/components/ticket/delivery.tsx` uses it for `reply_status = none`. DESIGN 14.7, 15.6, 16.2 and 20.4 updated; unit tests for all three sources. No markup, token or style changes.
+- **Setup:**
+  - **Data:** a throwaway database `review_x3` (migrations, ingest, the 10 demo tickets plus `--extra 10`, mock mode), dropped at the end. Two `test_form` tickets came through the signed test-form webhook and one `n8n` ticket through the signed email webhook. No code path writes `eval` tickets today, so I set `source = 'eval'` on two seeded tickets in this database to see that branch. The shared `copilot` database was not touched.
+  - **Servers:** API on 8300 with throwaway secrets; production builds of `d9bfebf` (before) on 3500 and `b59cb64` (after) on 3600, each extracted with `git archive` into a scratch folder.
+- **Impeccable:** Operate mode. `clarify` (terminology consistency across the notice, helper, dialogs, Delivery and toast), `audit` (axe, keyboard fast path and dialog focus, both themes), `adapt` (375, 768, 1280, 1440) and `critique` against `craft-floor.md`. `harden` limited to the source branches (demo, test_form, eval, n8n). The detector (`impeccable detect`) on the three changed source files returned no findings; it ran in this same context (see the DEGRADED note at the top), after the browser checks. `polish` not run: this round only reviews.
+- **Method:** one Playwright script ran against both builds. For each width and theme it opens a seeded demo ticket awaiting approval, reads the header notice, the decision bar helper and the Delivery text, opens the quick-approve dialog with `a`, then opens the money dialog on a demo money ticket from the primary button. It then opens the `test_form` and `eval` tickets and approves fresh demo tickets with `a` then Enter to read the toast. Each approval used a different ticket on each build.
+
+### 18.1 Copy, before and after
+
+| Where | Source | `d9bfebf` (before) | `b59cb64` (after) |
+|---|---|---|---|
+| Header notice (unchanged) | demo | Demo ticket. Replies are never emailed. | same |
+| Decision bar helper | demo | **Test ticket**: the reply will not be emailed. | Demo ticket: the reply will not be emailed. |
+| Quick-approve dialog line | demo | **Test ticket**: nothing is emailed. | Demo ticket: nothing is emailed. |
+| Money dialog line | demo | **Test ticket**: nothing is emailed. | Demo ticket: nothing is emailed. |
+| Delivery (`none`) | demo | **Test ticket**: replies are never emailed. | Demo ticket: replies are never emailed. |
+| Approve toast | demo | Approved. **Test ticket**, nothing was emailed. | Approved. Demo ticket, nothing was emailed. |
+| Notice / helper / dialogs / Delivery / toast | eval | Eval ticket notice, everything else **Test ticket** | Eval ticket everywhere |
+| All five places | test_form | Test ticket | Test ticket (unchanged) |
+| Decision bar, quick dialog, Delivery | n8n (not demo mode) | — | "Approve and send", "The reply is queued and sent by the outbox.", "Nothing is sent until a person approves the draft." (unchanged) |
+
+Every row was read from the rendered page at 375, 768, 1280 and 1440 in light, and at 375 and 1440 in dark (eval and `test_form` dialogs at 1440 in both themes). The strings match D-77 word for word, and one screen now names the ticket one way. Money tickets show "Review and approve…" with no helper, on both builds, as DESIGN 14.7 specifies. Demo mode was not run (see 18.5).
+
+### 18.2 Layout, interaction and themes
+
+- **Length:** "Demo ticket" and "Eval ticket" are as long as "Test ticket", so nothing reflows. The helper fits on one line under the sticky bar at 375 and 768 and under the pane's bar at 1280 and 1440. The toast wraps to two lines at 375 on both builds, as before.
+- **Keyboard:** `a` opens the quick dialog with focus on Approve, and Enter approves (fast path, 15.6). The money dialog opens with focus on its title. After approval focus moves to "Next ticket needing approval" and the status badge updates in place. Same on both builds.
+- **Themes:** the helper (`text-fg-tertiary`), dialog line and Delivery text keep their tokens in light and dark; no change in contrast, and axe agrees (18.3).
+- **Page errors:** none on either build.
+
+### 18.3 axe (`b59cb64`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice: **0 violations on 29 scans**. Scans: demo ticket, quick dialog open, money dialog open and `test_form` ticket at 375, 768, 1280 and 1440 light and at 375 and 1440 dark; the eval ticket at 1440 light and dark; the page with the approve toast at 1440 light, 375 light and 1440 dark.
+
+### 18.4 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| Y-1 | Optional | Ticket after approve, any width, both themes | The toast is the only never-emailed line that joins the noun with a comma ("Approved. Demo ticket, nothing was emailed."); the helper, dialogs and Delivery use a colon. The sentence shape predates D-77 and D-77 kept it on purpose, so this is not a defect. | If the copy is touched again: "Approved. Demo ticket: nothing was emailed." (architect decision). |
+
+X-3 (17.5) is closed. X-1, X-2, T-6 and T-7 remain optional.
+
+### 18.5 Not tested, and limits
+
+- Demo mode (`DEMO_MODE=true`) was not started; its `n8n` copy is unchanged by this commit and covered by the updated unit tests. In demo mode, seeded tickets are `demo` and so get the per-source wording seen here.
+- `eval` tickets were made by changing `source` in the throwaway database, since no code path creates them.
+- Chromium only, emulated themes, no real screen reader or phone.
+- I did not run the engineer's vitest or Playwright suites.
+
+### 18.6 Screenshots
+
+All named `demo-ticket-wording-<screen>-<width>-<theme>.png`.
+- **Before (`d9bfebf`, 16 images):** `demo-ticket`, `delivery-demo`, `dialog-quick-demo`, `dialog-money-demo`, `test-form-ticket` and `toast-demo` at 375 and 1440 light; `eval-ticket`, `dialog-money-eval`, `dialog-quick-test-form` and `dialog-money-test-form` at 1440 light. Each demo image shows "Test ticket" under a "Demo ticket" notice.
+- **After (`b59cb64`, 42 images):** `demo-ticket`, `delivery-demo`, `dialog-quick-demo`, `dialog-money-demo` and `test-form-ticket` at 375, 768, 1280 and 1440 light and at 375 and 1440 dark; `eval-ticket`, `dialog-money-eval`, `dialog-quick-test-form` and `dialog-money-test-form` at 1440 light and dark; `toast-demo` at 1440 light, 375 light and 1440 dark; `toast-eval` at 1440 light.
+
+### 18.7 Verdict
+
+The never-emailed copy now names a demo ticket "Demo ticket" and an eval ticket "Eval ticket" in the decision bar helper, both approve dialogs, the Delivery section and the toast, matching each ticket's header notice; `test_form` and `n8n` copy is unchanged. Nothing reflowed at any width, keyboard behaviour is the same, and axe is clean on 29 scans. No critical or major issues remain; Y-1 is optional.
+
+Reviewed commit: b59cb64443a4b45ca6e3aa3cb7b5b0b4247bfddc
 
 Verdict: APPROVED

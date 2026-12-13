@@ -464,3 +464,18 @@ The first design review approved the build but found five problems, the biggest 
 
 **Q: How would you add dark mode to an existing app without a flash of the wrong theme?**
 A: Store the choice where the server can read it, a cookie, and render the theme attribute into the HTML. Keep "system" as a real option that defers to `prefers-color-scheme` through CSS `color-scheme`, so no script is needed for the first paint. Define every colour as a semantic token with a light and a dark value, check contrast for both, and make components use tokens only, so the switch changes one attribute and nothing else.
+
+## Naming tickets by their source
+
+### What was built
+
+Seeded demo tickets said "Demo ticket" in their header notice but "Test ticket" next to the Approve button, in both approve dialogs, in the Delivery section and in the toast. Every "never emailed" line now names the ticket the way its header does: Test ticket, Demo ticket or Eval ticket (`docs/DESIGN.md` D-77). Email tickets are unchanged.
+
+### The key concept, in plain words
+
+- **Keep the fact, not a summary of it.** The copy functions only knew "this is a test-like ticket", so they could not say which kind. The send mode now carries the ticket's source, and one shared map turns a source into its name, so the header and the buttons can never disagree again.
+
+### Interview practice
+
+**Q: A label says one thing in one place and another elsewhere. How do you stop it from happening again?**
+A: Find why the second place lost the information. Here the source was collapsed into a yes/no too early. Pass the real value down, look the wording up in one shared map, and add tests that run every source through every place the wording appears.
