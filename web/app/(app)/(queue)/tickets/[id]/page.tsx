@@ -12,6 +12,7 @@ import {
 } from "@/components/ticket/trace";
 import { narrowPaddedPanelClasses } from "@/components/ui/panel";
 import { orderSnapshot, type TicketStatus, type ToolCall } from "@/lib/schemas";
+import type { ApiFailure } from "@/lib/server/api";
 import {
   autoApproveThreshold,
   getTicket,
@@ -19,6 +20,7 @@ import {
   readDashboardConfig,
 } from "@/lib/server/data";
 import { requireSession } from "@/lib/server/session";
+import { settleTrace, type TraceRead } from "@/lib/trace-load";
 import TicketNotFound from "./not-found";
 
 type Props = { params: Promise<{ id: string }> };
@@ -77,7 +79,7 @@ export default async function TicketPage({ params }: Props) {
   );
 }
 
-type LoadedTrace = { result: Awaited<ReturnType<typeof getTicketTrace>>; renderedAt: number };
+type LoadedTrace = TraceRead<ApiFailure>;
 
 async function loadTrace(id: string): Promise<LoadedTrace> {
   const result = await getTicketTrace(id);
@@ -95,7 +97,7 @@ async function TraceSlot({
   status: TicketStatus;
   toolCalls: ToolCall[];
 }) {
-  const { result, renderedAt } = await loaded;
+  const { result, renderedAt } = await settleTrace(loaded, status, () => loadTrace(id));
   if (!result.ok) return <AgentTraceError ticketId={id} kind={result.error.kind} />;
   return (
     <TraceErrorBoundary ticketId={id} resetKey={renderedAt}>

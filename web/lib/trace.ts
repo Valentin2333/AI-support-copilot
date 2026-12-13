@@ -70,8 +70,10 @@ export function stepOffsetMs(run: TraceRun, step: TraceStep): number {
   return Math.max(0, msBetween(run.started_at, step.started_at));
 }
 
-function finishedEnd(run: TraceRun, step: TraceStep): number {
-  return stepOffsetMs(run, step) + Math.max(0, step.duration_ms ?? 0);
+function recordedEnds(run: TraceRun, ticketStatus: TicketStatus): number[] {
+  return run.steps
+    .filter((step) => step.duration_ms !== null && isFinished(stepState(run, step, ticketStatus)))
+    .map((step) => stepOffsetMs(run, step) + Math.max(0, step.duration_ms ?? 0));
 }
 
 export function runScale(
@@ -79,7 +81,7 @@ export function runScale(
   ticketStatus: TicketStatus,
   renderedAt: number | null = null,
 ): number {
-  const ends = run.steps.map((step) => finishedEnd(run, step));
+  const ends = recordedEnds(run, ticketStatus);
   if (isLiveRun(run, ticketStatus)) {
     const elapsed = renderedAt === null ? 0 : renderedAt - Date.parse(run.started_at);
     const running = run.steps
@@ -96,7 +98,7 @@ export function runScale(
 export function barGeometry(
   run: TraceRun,
   step: TraceStep,
-  ticketStatus: TicketStatus = "approved",
+  ticketStatus: TicketStatus,
   renderedAt: number | null = null,
 ): BarGeometry {
   const scale = runScale(run, ticketStatus, renderedAt);
@@ -252,7 +254,7 @@ function headSentence(
   return `${plural(total, "step")} in ${formatTraceDuration(run.duration_ms)}.`;
 }
 
-export function runSummary(run: TraceRun, ticketStatus: TicketStatus = "approved"): string {
+export function runSummary(run: TraceRun, ticketStatus: TicketStatus): string {
   const states = run.steps.map((step) => ({ step, state: stepState(run, step, ticketStatus) }));
   const finished = states.filter(({ state }) => isFinished(state)).map(({ step }) => step);
   const running = states.find(({ state }) => state === "running")?.step;
@@ -309,23 +311,26 @@ export type MetaItem = { text: string; warning?: boolean };
 
 export function stepMeta(facts: StepFacts, state: StepState): MetaItem[] {
   const showFailures = state !== "error";
-  const counts: MetaItem[] = [];
-  if (facts.calls > 0) counts.push({ text: plural(facts.calls, "LLM call") });
-  if (facts.attempts > facts.calls) counts.push({ text: plural(facts.attempts, "attempt") });
+  const entries: { item: MetaItem; count: boolean }[] = [];
+  const add = (item: MetaItem, count: boolean) => entries.push({ item, count });
+  if (facts.calls > 0) add({ text: plural(facts.calls, "LLM call") }, true);
+  if (facts.attempts > facts.calls) add({ text: plural(facts.attempts, "attempt") }, true);
   if (showFailures && facts.failedAttempts > 0)
-    counts.push({ text: plural(facts.failedAttempts, "failed attempt"), warning: true });
-  const items = [...counts];
-  if (facts.fallback) items.push({ text: "fallback model" });
-  if (facts.tools > 0) items.push({ text: plural(facts.tools, "tool call") });
+    add({ text: plural(facts.failedAttempts, "failed attempt"), warning: true }, true);
+  if (facts.fallback) add({ text: "fallback model" }, false);
+  if (facts.tools > 0) add({ text: plural(facts.tools, "tool call") }, true);
   if (showFailures && facts.failedTools > 0)
-    items.push({ text: plural(facts.failedTools, "failed tool call"), warning: true });
+    add({ text: plural(facts.failedTools, "failed tool call"), warning: true }, true);
   const cost = stepCost(facts);
-  if (cost) items.push({ text: cost });
-  if (state === "running" && counts.length > 0) {
-    const first = items[0];
-    if (first) items[0] = { ...first, text: `${first.text} so far` };
-  }
-  return items;
+  if (cost) add({ text: cost }, false);
+  const provisional = state === "running" ? entries.findIndex((entry) => entry.count) : -1;
+  return entries.map(({ item }, index) =>
+    index === provisional ? { ...item, text: `${item.text} so far` } : item,
+  );
+}
+
+export function lookedUpMeta(count: number, ticketStatus: TicketStatus): string[] {
+  return [plural(count, "tool call"), isWorking(ticketStatus) ? "earlier run" : "latest run"];
 }
 
 export type RunStatusView =

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp } from "@phosphor-icons/react/ssr";
 import { useState } from "react";
 import { Tag } from "@/components/ui/badge";
 import { DataTable, NoData } from "@/components/ui/data-table";
-import { formatNumber, formatUsd } from "@/lib/format";
+import { formatNumber, formatUsdMaybeLowerBound } from "@/lib/format";
 import type { ModelStats } from "@/lib/schemas";
 
 type SortKey = "calls" | "cost_usd";
@@ -103,10 +103,8 @@ export function ModelsTable({ models }: { models: ModelStats[] }) {
           cell: (row) =>
             row.is_mock ? (
               <span className="text-fg-tertiary">Not charged</span>
-            ) : row.calls_without_cost > 0 ? (
-              `at least ${formatUsd(row.cost_usd)}`
             ) : (
-              formatUsd(row.cost_usd)
+              formatUsdMaybeLowerBound(row.cost_usd, row.calls_without_cost > 0)
             ),
         },
         {

@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import {
   Component,
   type ErrorInfo,
+  Fragment,
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
@@ -41,6 +43,7 @@ import {
   callsSummary,
   distinctModels,
   hasTraceContent,
+  lookedUpMeta,
   type MetaItem,
   purposeGroupLabel,
   purposeLabel,
@@ -110,35 +113,46 @@ export function AgentTrace({
   );
 }
 
-function MetaItems({ items, className }: { items: MetaItem[]; className?: string }) {
+function MetaItems({ items }: { items: MetaItem[] }) {
   return (
-    <span data-testid="meta-items" className={className}>
+    <span data-testid="meta-items" className="min-w-0 wrap-anywhere">
       {items.map((item, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list built in this order on every render
-        <span key={index}>
+        <Fragment key={index}>
           {index > 0 ? " " : null}
-          <span
-            className={cn(
-              "whitespace-nowrap",
-              item.warning && "inline-flex items-center gap-1 text-attention-fg",
-            )}
-          >
-            {item.warning ? (
-              <StateIcon name="Warning" size={16} className="self-center text-attention-icon" />
-            ) : null}
-            {item.text}
+          <span data-testid="meta-item" className={item.warning ? "text-attention-fg" : undefined}>
+            {item.warning ? <WarningText text={item.text} /> : item.text}
             {index < items.length - 1 ? (
               <>
-                <span aria-hidden="true" className="text-fg-tertiary">
-                  {" ·"}
+                <span data-testid="meta-separator" aria-hidden="true" className="text-fg-tertiary">
+                  {"\u00a0·"}
                 </span>
                 <span className="sr-only">,</span>
               </>
             ) : null}
           </span>
-        </span>
+        </Fragment>
       ))}
     </span>
+  );
+}
+
+function WarningText({ text }: { text: string }) {
+  const space = text.indexOf(" ");
+  const head = space === -1 ? text : text.slice(0, space);
+  const tail = space === -1 ? "" : text.slice(space);
+  return (
+    <>
+      <span className="whitespace-nowrap">
+        <StateIcon
+          name="Warning"
+          size={16}
+          className="mr-1 inline-block align-text-bottom text-attention-icon"
+        />
+        {head}
+      </span>
+      {tail}
+    </>
   );
 }
 
@@ -151,7 +165,7 @@ function TraceBody({
   context: TraceContext;
   toolCalls: ToolCall[];
 }) {
-  const lookedUp = <LookedUp calls={toolCalls} />;
+  const lookedUp = <LookedUp calls={toolCalls} ticketStatus={context.ticketStatus} />;
   if (!hasTraceContent(trace)) {
     return (
       <div className="space-y-4">
@@ -475,7 +489,7 @@ function StepRow({
 
       <div className="col-span-2 row-start-3 min-w-0 space-y-0.5 pl-5.5 @trace:col-span-2 @trace:col-start-1 @trace:row-start-2">
         {meta.length > 0 ? (
-          <p className="text-caption text-fg-tertiary">
+          <p className="min-w-0 text-caption text-fg-tertiary wrap-anywhere">
             <MetaItems items={meta} />
           </p>
         ) : null}
@@ -515,13 +529,16 @@ function StepDuration({
         {hidden}
       </span>
     );
-  const text =
-    state === "unfinished" || step.duration_ms === null
-      ? "No end recorded"
-      : formatTraceDuration(step.duration_ms);
+  if (state === "unfinished" || step.duration_ms === null)
+    return (
+      <span className="whitespace-nowrap text-right text-small text-fg">
+        No end<span className="sr-only">{"\u00a0recorded"}</span>
+        {hidden}
+      </span>
+    );
   return (
     <span className="tabular text-right text-small text-fg">
-      {text}
+      {formatTraceDuration(step.duration_ms)}
       {hidden}
     </span>
   );
@@ -626,7 +643,10 @@ function LLMAttempt({ call, showAttempt }: { call: TraceLLMCall; showAttempt: bo
         {call.fallback_used ? <Tag>Fallback model</Tag> : null}
         {call.is_mock ? <Tag>Mock</Tag> : null}
       </p>
-      <p className="text-caption text-fg-tertiary wrap-anywhere">
+      <p
+        data-testid="attempt-detail"
+        className="min-w-0 text-caption text-fg-tertiary wrap-anywhere"
+      >
         <MetaItems items={callDetailItems(call).map((text) => ({ text }))} />
       </p>
     </li>
@@ -723,7 +743,7 @@ function UntracedGroup({ label, calls }: { label: string; calls: TraceLLMCall[] 
   );
 }
 
-function LookedUp({ calls }: { calls: ToolCall[] }) {
+function LookedUp({ calls, ticketStatus }: { calls: ToolCall[]; ticketStatus: TicketStatus }) {
   if (calls.length === 0) return null;
   return (
     <Disclosure
@@ -731,7 +751,7 @@ function LookedUp({ calls }: { calls: ToolCall[] }) {
       headingLevel={3}
       headingClassName="font-semibold text-body"
       meta={
-        <MetaItems items={[{ text: plural(calls.length, "tool call") }, { text: "latest run" }]} />
+        <MetaItems items={lookedUpMeta(calls.length, ticketStatus).map((text) => ({ text }))} />
       }
       className="min-w-0"
     >
@@ -804,21 +824,19 @@ function traceErrorTextFor(cause: string | null): string {
     : "The agent trace could not be loaded.";
 }
 
-function TraceErrorNotice({
-  ticketId,
-  text,
-  onRetry,
-}: {
-  ticketId: string;
-  text: string;
-  onRetry?: () => void;
-}) {
+function TraceErrorNotice({ ticketId, text }: { ticketId: string; text: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const buttonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!pending && takeTraceFocus(ticketId)) buttonRef.current?.focus();
   }, [pending, ticketId]);
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    return () => {
+      if (button && button.ownerDocument.activeElement === button) requestTraceFocus(ticketId);
+    };
+  }, [ticketId]);
   return (
     <section aria-label={TITLE} data-testid="agent-trace" className="min-w-0 space-y-2">
       <StaticHeading />
@@ -831,7 +849,6 @@ function TraceErrorNotice({
           onClick={() => {
             if (pending) return;
             requestTraceFocus(ticketId);
-            onRetry?.();
             startTransition(() => router.refresh());
           }}
           className={cn(linkClasses, "aria-disabled:cursor-not-allowed")}
@@ -848,21 +865,25 @@ export function AgentTraceError({ ticketId, kind }: { ticketId: string; kind: Lo
 }
 
 type BoundaryProps = { ticketId: string; resetKey: number | null; children: ReactNode };
+type BoundaryState = { failed: boolean; resetKey: number | null };
 
-export class TraceErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
-  override state = { failed: false };
+export class TraceErrorBoundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { failed: false, resetKey: this.props.resetKey };
 
-  static getDerivedStateFromError() {
+  static getDerivedStateFromError(): Partial<BoundaryState> {
     return { failed: true };
+  }
+
+  static getDerivedStateFromProps(
+    props: BoundaryProps,
+    state: BoundaryState,
+  ): Partial<BoundaryState> | null {
+    if (props.resetKey === state.resetKey) return null;
+    return { failed: false, resetKey: props.resetKey };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("The agent trace could not be rendered", error, info.componentStack);
-  }
-
-  override componentDidUpdate(previous: BoundaryProps) {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey)
-      this.setState({ failed: false });
   }
 
   override render() {
@@ -871,7 +892,6 @@ export class TraceErrorBoundary extends Component<BoundaryProps, { failed: boole
       <TraceErrorNotice
         ticketId={this.props.ticketId}
         text={traceErrorTextFor(RENDER_ERROR_CAUSE)}
-        onRetry={() => this.setState({ failed: false })}
       />
     );
   }

@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AgentTrace, AgentTraceError, traceErrorText } from "@/components/ticket/trace";
+import {
+  AgentTrace,
+  AgentTraceError,
+  RENDER_ERROR_CAUSE,
+  TraceErrorBoundary,
+  traceErrorText,
+} from "@/components/ticket/trace";
 import { loadErrorCopy } from "@/lib/error-copy";
 import { formatDateTime, formatTraceDuration, formatUsd, formatUsdLowerBound } from "@/lib/format";
 import {
@@ -17,6 +23,7 @@ import {
   attemptCost,
   barGeometry,
   callDetailItems,
+  lookedUpMeta,
   purposeGroupLabel,
   runDuration,
   runErrorText,
@@ -159,7 +166,7 @@ describe("formatUsd", () => {
 describe("barGeometry", () => {
   it("places a finished step by its offset and duration within the run", () => {
     const r = run({ duration_ms: 1000 });
-    expect(barGeometry(r, step({ started_at: at(250), duration_ms: 500 }))).toEqual({
+    expect(barGeometry(r, step({ started_at: at(250), duration_ms: 500 }), "approved")).toEqual({
       start: 0.25,
       width: 0.5,
     });
@@ -167,16 +174,19 @@ describe("barGeometry", () => {
 
   it("handles a zero-length run without dividing by zero", () => {
     const s = step({ started_at: at(0), duration_ms: 0 });
-    expect(barGeometry(run({ duration_ms: 0, steps: [s] }), s)).toEqual({ start: 0, width: 0 });
+    expect(barGeometry(run({ duration_ms: 0, steps: [s] }), s, "approved")).toEqual({
+      start: 0,
+      width: 0,
+    });
   });
 
   it("clamps steps that start before the run or end past it", () => {
     const r = run({ duration_ms: 1000 });
-    expect(barGeometry(r, step({ started_at: at(-50), duration_ms: 100 }))).toEqual({
+    expect(barGeometry(r, step({ started_at: at(-50), duration_ms: 100 }), "approved")).toEqual({
       start: 0,
       width: 0.1,
     });
-    const late = barGeometry(r, step({ started_at: at(5000), duration_ms: 400 }));
+    const late = barGeometry(r, step({ started_at: at(5000), duration_ms: 400 }), "approved");
     expect(late.start).toBe(0.99);
     expect(late.width).toBeCloseTo(0.01);
   });
@@ -211,6 +221,40 @@ describe("barGeometry", () => {
     expect(stepState(r, stuck, "failed")).toBe("unfinished");
     expect(barGeometry(r, stuck, "failed")).toEqual({ start: 0.99, width: 0 });
   });
+
+  it("places a did-not-finish tick on the run's last recorded time, never the live scale", () => {
+    const stuck = runningStep(50);
+    const r = runningRun([step({ duration_ms: 100 }), stuck]);
+    expect(runScale(r, "awaiting_approval", Date.parse(T0) + 60_000)).toBe(100);
+    expect(barGeometry(r, stuck, "awaiting_approval", Date.parse(T0) + 60_000)).toEqual({
+      start: 0.5,
+      width: 0,
+    });
+    const abandoned = step({
+      step: "draft_reply",
+      status: "error",
+      error_type: "Abandoned",
+      duration_ms: 0,
+      started_at: at(893),
+    });
+    const closed = run({
+      status: "failed",
+      error_type: "Abandoned",
+      duration_ms: 1000,
+      steps: [step({ duration_ms: 400 }), abandoned],
+    });
+    expect(barGeometry(closed, abandoned, "approved", Date.parse(T0) + 60_000)).toEqual({
+      start: 0.893,
+      width: 0,
+    });
+  });
+
+  it("ignores steps with no recorded end when it scales a run without a duration", () => {
+    const stuck = runningStep(900);
+    const r = runningRun([step({ duration_ms: 300 }), stuck]);
+    expect(runScale(r, "approved")).toBe(300);
+    expect(barGeometry(r, stuck, "approved").start).toBe(0.99);
+  });
 });
 
 describe("runSummary", () => {
@@ -223,7 +267,7 @@ describe("runSummary", () => {
         step({ step: "draft_reply", duration_ms: 1800, llm_calls: [call({ cost_usd: 0.003 })] }),
       ],
     });
-    expect(runSummary(r)).toBe(
+    expect(runSummary(r, "approved")).toBe(
       "3 steps in 2.4 s. Slowest step: Draft reply, 1.8 s. Highest cost: Draft reply, $0.0030.",
     );
   });
@@ -286,19 +330,19 @@ describe("runSummary", () => {
         }),
       ],
     });
-    expect(runSummary(r)).toBe(
+    expect(runSummary(r, "approved")).toBe(
       "2 steps in 1.0 s. Slowest step: Draft reply, 800 ms. Highest known cost: Draft reply, at least $0.0030. Price unknown for: Classify, Draft reply.",
     );
     const onlyUnknown = run({
       steps: [step({ llm_calls: [call({ cost_usd: null })] })],
     });
-    expect(runSummary(onlyUnknown)).toBe(
+    expect(runSummary(onlyUnknown, "approved")).toBe(
       "1 step in 2.0 s. Slowest step: Classify, 500 ms. Price unknown for: Classify.",
     );
   });
 
   it("shows unknown step names raw", () => {
-    expect(runSummary(run({ steps: [step({ step: "rerank" })] }))).toBe(
+    expect(runSummary(run({ steps: [step({ step: "rerank" })] }), "approved")).toBe(
       "1 step in 2.0 s. Slowest step: rerank, 500 ms.",
     );
   });
@@ -503,6 +547,43 @@ describe("run status and steps", () => {
     expect(texts(stepMeta(facts([call()]), "running"))).toEqual(["1 LLM call so far", "$0.0021"]);
   });
 
+  it("adds 'so far' to the first count of a running step only", () => {
+    const live = stepFacts(
+      step({
+        status: "running",
+        duration_ms: null,
+        llm_calls: [
+          call({
+            status: "error",
+            error_type: "RateLimitError",
+            cost_usd: null,
+            prompt_tokens: null,
+            completion_tokens: null,
+          }),
+          call({ attempt: 2, cost_usd: 0.0021 }),
+        ],
+      }),
+    );
+    const items = texts(stepMeta(live, "running"));
+    expect(items).toEqual(["1 LLM call so far", "2 attempts", "1 failed attempt", "$0.0021"]);
+    expect(items.filter((text) => text.includes("so far"))).toHaveLength(1);
+    const toolsOnly = stepFacts(
+      step({
+        tool_calls: [
+          {
+            tool: "lookup_order",
+            started_at: at(0),
+            duration_ms: 5,
+            status: "ok",
+            error_type: null,
+          },
+        ],
+      }),
+    );
+    expect(texts(stepMeta(toolsOnly, "running"))).toEqual(["1 tool call so far"]);
+    expect(texts(stepMeta(live, "ok"))).not.toContain("1 LLM call so far");
+  });
+
   it("labels calls without a step by the step", () => {
     expect(purposeGroupLabel("classify", "classify")).toBe("Classify step");
     expect(purposeGroupLabel("draft", "draft_reply")).toBe("Draft reply step");
@@ -585,12 +666,94 @@ describe("AgentTrace", () => {
     expect(open).toContain("LLM attempts");
   });
 
-  it("separates meta items with a hidden dot and a spoken comma", () => {
+  it("separates meta items with a no-break space, a hidden dot and a spoken comma", () => {
     const html = render(trace(), "approved");
     expect(html).toContain(
-      '<span class="whitespace-nowrap">1 run<span aria-hidden="true" class="text-fg-tertiary"> ·</span><span class="sr-only">,</span></span>',
+      '<span data-testid="meta-item">1 run<span data-testid="meta-separator" aria-hidden="true" class="text-fg-tertiary">\u00a0·</span><span class="sr-only">,</span></span> ',
     );
-    expect(html).toContain('<span class="whitespace-nowrap">2.0 s agent time</span>');
+    expect(html).toContain('<span data-testid="meta-item">2.0 s agent time</span>');
+    expect(html).toContain('data-testid="meta-items" class="min-w-0 wrap-anywhere"');
+    const metaLines =
+      html.match(/data-testid="meta-items"[\s\S]*?<\/span><\/span>(?!<span)/g) ?? [];
+    expect(metaLines.length).toBeGreaterThan(0);
+    for (const line of metaLines) expect(line).not.toContain("whitespace-nowrap");
+  });
+
+  it("keeps a warning icon with the first word of its item and lets the rest wrap", () => {
+    const html = render(
+      trace({
+        runs: [
+          run({
+            steps: [step({ llm_calls: [call({ status: "timeout" }), call({ attempt: 2 })] })],
+          }),
+        ],
+      }),
+      "approved",
+    );
+    expect(html).toMatch(
+      /<span data-testid="meta-item" class="text-attention-fg"><span class="whitespace-nowrap"><svg[^>]*>.*?<\/svg>1<\/span> failed attempt/,
+    );
+  });
+
+  it("wraps the step meta and attempt lines anywhere when a token is wider than the line", () => {
+    const html = render(
+      trace({
+        runs: [
+          run({
+            steps: [
+              step({
+                status: "error",
+                error_type: "TimeoutError",
+                llm_calls: [
+                  call({
+                    model_requested: "openrouter/openai/text-embedding-3-small",
+                    model_used: "openai/gpt-4o-mini",
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+      "approved",
+    );
+    expect(html).toContain(
+      '<p data-testid="attempt-detail" class="min-w-0 text-caption text-fg-tertiary wrap-anywhere">',
+    );
+    expect(html).toContain('<p class="min-w-0 text-caption text-fg-tertiary wrap-anywhere">');
+    expect(html).toContain("asked for openrouter/openai/text-embedding-3-small");
+  });
+
+  it("shows No end with the word recorded only for screen readers", () => {
+    const stuck = trace({ runs: [runningRun([step({ duration_ms: 100 }), runningStep(200)])] });
+    const html = render(stuck, "awaiting_approval");
+    expect(html).toContain(
+      'No end<span class="sr-only">\u00a0recorded</span><span class="sr-only">, started +200 ms after the run began</span>',
+    );
+    expect(html).toContain("Did not finish");
+    expect(html).toContain("No end recorded");
+  });
+
+  it("says the looked-up list is from an earlier run while the ticket is working", () => {
+    const toolCalls = [{ tool: "lookup_order", input: { order_number: "1047" }, result: "found" }];
+    const working = renderToStaticMarkup(
+      <AgentTrace
+        trace={trace({ runs: [runningRun([runningStep(0)])] })}
+        ticketStatus="processing"
+        toolCalls={toolCalls}
+        renderedAt={Date.parse(T0) + 100}
+      />,
+    );
+    expect(working).toMatch(
+      /1 tool call<span[^>]*>\u00a0·<\/span><span class="sr-only">,<\/span><\/span> <span data-testid="meta-item">earlier run</,
+    );
+    expect(working).not.toContain("latest run");
+    const done = renderToStaticMarkup(
+      <AgentTrace trace={trace()} ticketStatus="approved" toolCalls={toolCalls} />,
+    );
+    expect(done).toContain(">latest run</span>");
+    expect(lookedUpMeta(2, "received")).toEqual(["2 tool calls", "earlier run"]);
+    expect(lookedUpMeta(2, "awaiting_approval")).toEqual(["2 tool calls", "latest run"]);
   });
 
   it("renders a running step as a hollow bar with the word Running", () => {
@@ -704,5 +867,45 @@ describe("AgentTraceError", () => {
 
   it("maps timeouts to the unreachable copy on other screens", () => {
     expect(loadErrorCopy("timeout")).toEqual(loadErrorCopy("unreachable"));
+  });
+});
+
+describe("TraceErrorBoundary", () => {
+  const ticketId = "7f1c0e8e-0000-4000-8000-000000000001";
+
+  it("stays failed until a new read arrives, then resets on that render", () => {
+    expect(TraceErrorBoundary.getDerivedStateFromError()).toEqual({ failed: true });
+    expect(
+      TraceErrorBoundary.getDerivedStateFromProps(
+        { ticketId, resetKey: 1, children: null },
+        { failed: true, resetKey: 1 },
+      ),
+    ).toBeNull();
+    expect(
+      TraceErrorBoundary.getDerivedStateFromProps(
+        { ticketId, resetKey: 2, children: null },
+        { failed: true, resetKey: 1 },
+      ),
+    ).toEqual({ failed: false, resetKey: 2 });
+  });
+
+  it("renders the trace when nothing throws", () => {
+    const html = renderToStaticMarkup(
+      <TraceErrorBoundary ticketId={ticketId} resetKey={1}>
+        <AgentTrace trace={trace()} ticketStatus="approved" toolCalls={[]} renderedAt={1} />
+      </TraceErrorBoundary>,
+    );
+    expect(html).toContain('data-testid="agent-trace"');
+    expect(html).not.toContain("trace-error");
+  });
+
+  it("shows the render-error notice with a Try again button and no local reset", () => {
+    const boundary = new TraceErrorBoundary({ ticketId, resetKey: 1, children: null });
+    boundary.state = { failed: true, resetKey: 1 };
+    const html = renderToStaticMarkup(<div>{boundary.render()}</div>);
+    expect(html).toContain(`The agent trace could not be loaded. ${RENDER_ERROR_CAUSE}`);
+    expect(html).toContain(">Try again</button>");
+    expect(html).not.toContain('role="alert"');
+    expect(Object.keys(boundary)).not.toContain("onRetry");
   });
 });

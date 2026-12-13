@@ -24,7 +24,7 @@ import { toPercent } from "@/lib/confidence";
 import { approvedToast, emptyEditError, replyWasEmailed, sendMode } from "@/lib/demo-copy";
 import { formatDuration } from "@/lib/format";
 import { isMoneyRelated, isSecurityFlagged, TICKET_STATUS } from "@/lib/labels";
-import { isTakingLong } from "@/lib/processing";
+import { isTakingLong, pollDelayMs, processingStartMs } from "@/lib/processing";
 import { replyDraftKey } from "@/lib/reply-drafts";
 import { replyPresentation } from "@/lib/reply-heading";
 import type { LLMBudget, OrderSnapshot, Ticket } from "@/lib/schemas";
@@ -117,24 +117,21 @@ export function TicketWorkspace({
     }
   }, [ticket.status, ticket.id, announce, queue]);
 
-  const createdMs = Date.parse(ticket.created_at);
-  const stuck = working && isTakingLong(createdMs, now);
+  const startMs = processingStartMs(ticket.created_at, ticket.reprocessed_at);
+  const stuck = working && isTakingLong(startMs, now);
 
   useEffect(() => {
     if (!working) return;
-    const started = Date.now();
+    const opened = Date.now();
     let timer: number;
-    const delay = () => {
-      if (isTakingLong(createdMs, Date.now())) return 30_000;
-      return Date.now() - started < 60_000 ? 2_000 : 10_000;
-    };
+    const delay = () => pollDelayMs(startMs, opened, Date.now());
     const tick = () => {
       router.refresh();
       timer = window.setTimeout(tick, delay());
     };
     timer = window.setTimeout(tick, delay());
     return () => window.clearTimeout(timer);
-  }, [working, router, createdMs]);
+  }, [working, router, startMs]);
 
   const announcedStuck = useRef<string | null>(null);
   useEffect(() => {
@@ -384,7 +381,7 @@ export function TicketWorkspace({
 
   const processingNotice = stuck ? (
     <Notice tone="attention" title="Taking longer than usual" headingLevel={null}>
-      The agent has not finished after {formatDuration((now - createdMs) / 1000)}. It may not be
+      The agent has not finished after {formatDuration((now - startMs) / 1000)}. It may not be
       running. An operator can process waiting tickets with{" "}
       <code className="font-mono text-small">process_pending</code>.
     </Notice>

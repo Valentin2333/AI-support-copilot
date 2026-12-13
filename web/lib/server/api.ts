@@ -71,11 +71,12 @@ export async function apiRequest<S extends z.ZodType>(
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    return failure(timedOut ? "timeout" : "unreachable", null, null);
+    return failure(isTimeout(error) ? "timeout" : "unreachable", null, null);
   }
 
-  const payload = await readJson(response);
+  const read = await readJson(response);
+  if (read.timedOut) return failure("timeout", response.status, null);
+  const { payload } = read;
   if (!response.ok) return { ok: false, error: describeFailure(response, payload) };
 
   const parsed = schema.safeParse(payload);
@@ -89,11 +90,15 @@ export async function apiRequest<S extends z.ZodType>(
   return { ok: true, data: parsed.data, status: response.status };
 }
 
-async function readJson(response: Response): Promise<unknown> {
+function isTimeout(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "TimeoutError";
+}
+
+async function readJson(response: Response): Promise<{ payload: unknown; timedOut: boolean }> {
   try {
-    return await response.json();
-  } catch {
-    return null;
+    return { payload: await response.json(), timedOut: false };
+  } catch (error) {
+    return { payload: null, timedOut: isTimeout(error) };
   }
 }
 

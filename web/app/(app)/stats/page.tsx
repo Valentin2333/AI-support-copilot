@@ -15,7 +15,7 @@ import {
   formatLatency,
   formatNumber,
   formatPercent,
-  formatUsd,
+  formatUsdMaybeLowerBound,
   plural,
 } from "@/lib/format";
 import { REPLY_STATUS } from "@/lib/labels";
@@ -100,7 +100,7 @@ function aiKpis(stats: Stats): Kpi[] {
   return [
     {
       label: "LLM cost",
-      value: real ? `${lowerBound ? "at least " : ""}${formatUsd(llm.cost_usd)}` : null,
+      value: real ? formatUsdMaybeLowerBound(llm.cost_usd, lowerBound) : null,
       context: !real
         ? "no real-model calls"
         : lowerBound
@@ -112,7 +112,7 @@ function aiKpis(stats: Stats): Kpi[] {
       value:
         llm.cost_per_ticket_usd === null
           ? null
-          : `${lowerBound ? "at least " : ""}${formatUsd(llm.cost_per_ticket_usd)}`,
+          : formatUsdMaybeLowerBound(llm.cost_per_ticket_usd, lowerBound),
       context: `${plural(llm.tickets_with_calls, "ticket")} with calls`,
     },
     {

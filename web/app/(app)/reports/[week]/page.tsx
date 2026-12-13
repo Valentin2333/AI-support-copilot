@@ -20,7 +20,7 @@ import {
   formatLatency,
   formatNumber,
   formatPercent,
-  formatUsd,
+  formatUsdMaybeLowerBound,
   formatWeekRange,
   isMonday,
   mondayOf,
@@ -170,11 +170,11 @@ function headlineKpis(m: WeeklyMetrics): Kpi[] {
       value:
         m.llm.cost_usd === null
           ? null
-          : `${m.llm.calls_without_cost > 0 ? "at least " : ""}${formatUsd(m.llm.cost_usd)}`,
+          : formatUsdMaybeLowerBound(m.llm.cost_usd, m.llm.calls_without_cost > 0),
       context:
         m.llm.cost_per_ticket_usd === null
           ? "no cost per ticket"
-          : `${lower ? "at least " : ""}${formatUsd(m.llm.cost_per_ticket_usd)} per ticket`,
+          : `${formatUsdMaybeLowerBound(m.llm.cost_per_ticket_usd, lower)} per ticket`,
     },
     {
       label: "Failure rate",
@@ -397,7 +397,7 @@ function ReportBody({ metrics: m }: { metrics: WeeklyMetrics }) {
                     row.cost_usd === null ? (
                       <NoData />
                     ) : (
-                      `${row.calls_without_cost > 0 ? "at least " : ""}${formatUsd(row.cost_usd)}`
+                      formatUsdMaybeLowerBound(row.cost_usd, row.calls_without_cost > 0)
                     ),
                 },
                 {

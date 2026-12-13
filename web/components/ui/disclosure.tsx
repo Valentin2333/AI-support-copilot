@@ -49,7 +49,7 @@ export function Disclosure({
     <div className={className}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         {headingLevel ? <Heading className={headingClassName}>{button}</Heading> : button}
-        {meta ? <span className="text-small text-fg-tertiary">{meta}</span> : null}
+        {meta ? <span className="min-w-0 text-small text-fg-tertiary">{meta}</span> : null}
       </div>
       <div id={panelId} hidden={!open} className="pt-3">
         {children}

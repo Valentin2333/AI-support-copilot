@@ -34,6 +34,10 @@ export function formatUsdLowerBound(value: number): string {
   return `at least ${formatUsd(value)}`;
 }
 
+export function formatUsdMaybeLowerBound(value: number, lowerBound: boolean): string {
+  return lowerBound ? formatUsdLowerBound(value) : formatUsd(value);
+}
+
 export function formatPercent(rate: number, precise = false): string {
   const percent = rate * 100;
   if (precise && percent > 0 && percent < 10) return `${percent.toFixed(1)}%`;
