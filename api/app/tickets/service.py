@@ -180,8 +180,8 @@ async def _run_traced_agent(
         message = f"agent run failed ({type(error).__name__})"
         return await asyncio.shield(_fail(pool, ticket_id, message))
 
-    columns = outcome_columns(outcome, claimed.source, demo_mode=demo_mode)
     try:
+        columns = outcome_columns(outcome, claimed.source, demo_mode=demo_mode)
         saved = await asyncio.shield(_save(pool, ticket_id, columns))
     except BaseException as error:
         run.fail(error)
