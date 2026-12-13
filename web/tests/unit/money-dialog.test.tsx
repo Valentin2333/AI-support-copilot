@@ -45,6 +45,13 @@ describe("money dialog notes (D-29)", () => {
     expect(html).toContain("Send edited reply");
   });
 
+  // D-78: nothing is emailed for a test-form ticket, so the edited confirm says "save".
+  it("a never-emailed edited reply confirms with Save edited reply", () => {
+    const html = render({ edited: true, mode: { kind: "never_emailed", source: "test_form" } });
+    expect(html).toContain(">Save edited reply</button>");
+    expect(html).not.toContain("Send edited reply");
+  });
+
   it("an edited reply without a note shows nothing about notes", () => {
     const html = render({ edited: true, editorNote: "   " });
     expect(html).not.toContain("Your note:");
@@ -61,7 +68,7 @@ describe("money dialog notes (D-29)", () => {
 // D-52: the money dialog says what the quick dialog says about email.
 describe("money dialog email line (D-52)", () => {
   it("demo: ends with 'Demo: nothing is emailed.'", () => {
-    const html = render({ edited: false, mode: { kind: "demo" } });
+    const html = render({ edited: false, mode: { kind: "public_demo" } });
     expect(html).toContain('data-testid="money-email-line">Demo: nothing is emailed.</p>');
     expect(html).not.toMatch(/send/i);
   });
@@ -72,7 +79,7 @@ describe("money dialog email line (D-52)", () => {
     ["demo", "Demo ticket"],
     ["eval", "Eval ticket"],
   ] as const)("%s ticket: '%s: nothing is emailed.'", (source, noun) => {
-    const html = render({ edited: false, mode: { kind: "test", source } });
+    const html = render({ edited: false, mode: { kind: "never_emailed", source } });
     expect(html).toContain(`data-testid="money-email-line">${noun}: nothing is emailed.</p>`);
     expect(html).toContain(">Approve</button>");
   });

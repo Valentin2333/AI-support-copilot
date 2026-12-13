@@ -14,7 +14,8 @@ const DEFAULT_ICON: Record<Tone, StateIconName> = {
 };
 
 /**
- * Inline banner (DESIGN 14.14): tinted, with a 4 px left rule in the tone's icon color.
+ * Inline banner (DESIGN 14.14, D-78): tone tint with a full 1 px tone border; the tone icon and
+ * the words carry the tone. No side rule: the 4 px rule belongs to the approval slip only.
  * `role="alert"` only for errors that block the current task (pass `alert`).
  */
 export function Notice({
@@ -71,13 +72,7 @@ export function Notice({
       id={id}
       tabIndex={tabIndex}
       role={alert ? "alert" : undefined}
-      className={cn(
-        "flex gap-3 rounded-lg border border-l-4 px-4 py-3",
-        t.bg,
-        t.line,
-        t.rule,
-        className,
-      )}
+      className={cn("flex gap-3 rounded-lg border px-4 py-3", t.bg, t.line, className)}
     >
       <StateIcon name={icon ?? DEFAULT_ICON[tone]} size={20} className={cn("shrink-0", t.icon)} />
       <div className="min-w-0 flex-1 space-y-1">

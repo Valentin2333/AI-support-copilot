@@ -448,22 +448,38 @@ test("a refresh that lands after switching back does not leave the page in the o
 
   await theme.getByText("Light", { exact: true }).click();
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
-  // Record every data-theme value from here on, to know when the stale render has landed.
+  // From here on, record every data-theme value written to <html> (each mutation's old value,
+  // since the switch can overwrite React's value before the observer runs) and the value at
+  // every animation frame, which is what the browser is about to paint.
   await page.evaluate(() => {
-    const seen: string[] = [];
-    (window as unknown as { themesSeen: string[] }).themesSeen = seen;
-    new MutationObserver(() => seen.push(document.documentElement.dataset.theme ?? "")).observe(
-      document.documentElement,
-      { attributeFilter: ["data-theme"] },
-    );
+    const store = window as unknown as { themesWritten: string[]; themesPainted: string[] };
+    store.themesWritten = [];
+    store.themesPainted = [];
+    const root = document.documentElement;
+    new MutationObserver((records) => {
+      for (const record of records) store.themesWritten.push(record.oldValue ?? "");
+      store.themesWritten.push(root.dataset.theme ?? "");
+    }).observe(root, { attributeFilter: ["data-theme"], attributeOldValue: true });
+    const frame = () => {
+      store.themesPainted.push(root.dataset.theme ?? "");
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   });
   release();
   // React writes the stale render's data-theme="dark" to <html> itself; the switch puts back
-  // the theme its radios and the cookie hold.
+  // the theme its radios and the cookie hold, before the browser paints (D-78, X-2).
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { themesSeen: string[] }).themesSeen))
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { themesWritten: string[] }).themesWritten),
+    )
     .toContain("dark");
   await expect.poll(() => themeAttribute(page)).toBe("light");
+  const painted = await page.evaluate(
+    () => (window as unknown as { themesPainted: string[] }).themesPainted,
+  );
+  expect(painted.length).toBeGreaterThan(0);
+  expect(painted).not.toContain("dark");
   expect(await canvas(page)).toBe(LIGHT_CANVAS);
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
   expect(effectiveColor(await liveThemeColors(page), "dark")).toBe("#e9f1ee");

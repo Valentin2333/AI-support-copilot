@@ -1490,6 +1490,89 @@ All named `demo-ticket-wording-<screen>-<width>-<theme>.png`.
 
 The never-emailed copy now names a demo ticket "Demo ticket" and an eval ticket "Eval ticket" in the decision bar helper, both approve dialogs, the Delivery section and the toast, matching each ticket's header notice; `test_form` and `n8n` copy is unchanged. Nothing reflowed at any width, keyboard behaviour is the same, and axe is clean on 29 scans. No critical or major issues remain; Y-1 is optional.
 
-Reviewed commit: b59cb64443a4b45ca6e3aa3cb7b5b0b4247bfddc
+Never-emailed copy reviewed commit `b59cb64443a4b45ca6e3aa3cb7b5b0b4247bfddc`; its verdict: approved for that commit (superseded by section 19, because `web/` changed afterwards).
+
+---
+
+## 19. Review follow-ups (`fix/review-follow-ups`, D-78)
+
+- **Commit reviewed:** `22892ccc4970400743d76c78884298aa04726096` (head of `fix/review-follow-ups`).
+- **Changes since `db2ec91` (main):**
+  - `8d584c4`: implements Y-1, T-6 and X-2 (sections 18, 15 and 17) and the never-emailed edit wording as D-78. `SendMode` kinds are now `email`, `public_demo` and `never_emailed`; only `email` says "send". Edit mode on `test_form`, `demo` and `eval` tickets (and on `n8n` tickets in demo mode) says "Save edited reply" / "Review and save…", the money dialog's confirm says "Save edited reply", the empty-edit error says "…before saving…", and the edited-reply helper says "before approval". The toast joins the noun with a colon. `Notice` drops the 4 px left rule for a full 1 px `{tone}-line` border (`tone.ts` loses `rule`); the approval slip keeps its rule. The theme switch's after-render check moves from `useEffect` to `useLayoutEffect`.
+  - `22892cc`: the edited-reply helper says "before sending" only when the ticket is an email ticket **and** its `reply_status` is not `none` (`replyWasEmailed` in `web/lib/demo-copy.ts`), plus a D-78 note in DESIGN and `.gitignore`. No markup or style change.
+- **Setup:**
+  - **Data:** a throwaway database `review_d78` on 127.0.0.1:5433 (migrations, ingest, the 10 demo tickets, mock mode), dropped at the end; throwaway secrets generated in the shell and deleted at the end. 33 `test_form` tickets came through the signed test-form webhook and 5 `n8n` tickets through the signed email webhook. To see every source and state I changed rows in this database only: `source = 'demo'` on 8 and `'eval'` on 2 `test_form` tickets; one ticket set to `failed` with a hand-written `error`, one to `failed` with `failure_reason = 'llm_budget'`, one `n8n` ticket to `processing` 6 minutes old. One `n8n` ticket was approved through the API and its delivery failed through the signed outbox endpoints (the queue's "1 reply not sent." notice). The shared `copilot` database was not touched.
+  - **Servers:** one API on 8300, run in three modes one after the other (normal; daily budget reached: `LLM_MOCK=false`, budget 0, an invalid key; `DEMO_MODE=true`), and stopped between them to capture the "API unreachable" sign-in notice. Production builds of `db2ec91` (before) on 3500 and `22892cc` (after) on 3600, each extracted with `git archive` into a scratch folder; both restarted with `DEMO_MODE=true` for the demo-mode pass. I first built `8d584c4`, then rebuilt the after tree from `22892cc` when the branch moved; every after capture below is from `22892cc`.
+- **Impeccable:** Operate mode. `audit` (axe, forced colours, keyboard focus after the empty-edit error, both themes), `adapt` (375, 768, 1280, 1440), `clarify` (send / approve / save wording across bar, error, dialog, toast and helper for every source and for demo mode), `harden` (budget reached, API down, failed and stuck processing, failed delivery, cancelled order, the stale-refresh race) and `critique` against `craft-floor.md` and DESIGN 14.14. The detector (`impeccable detect --json`) on the seven changed `web/` source files returned no findings. `polish` not run: this round only reviews.
+- **Method:** the same Playwright scripts ran against both builds. Notices: inbox (orientation, expanded at 375; delivery), a demo ticket, failed processing, budget failure, processing and "Taking longer than usual", a cancelled order, the test-email page and its error summary, a missing report, at 375, 768, 1280 and 1440 in light and dark, plus forced colours (`forcedColors: active`) at 375 and 1440 for the inbox, demo ticket and failed ticket; sign-in "expired" and "signed out" at 1440 light and 375 dark; the budget notices at 1440 light and dark, 768 light, 375 light and dark. Each notice's computed border, background and radius were recorded. Edit flows used fresh tickets per width; the money dialog was opened from edit mode and closed with Escape.
+
+### 19.1 Copy, before and after
+
+| Where | Ticket | `db2ec91` (before) | `22892cc` (after) |
+|---|---|---|---|
+| Edit-mode primary | demo, test_form, eval | **Send edited reply** | Save edited reply |
+| Edit-mode primary, money | demo | **Review and send…** | Review and save… |
+| Money dialog confirm (edited) | demo | **Send edited reply** | Save edited reply |
+| Empty-edit error | demo, test_form | Write a reply before **sending**, or cancel the edit. | Write a reply before saving, or cancel the edit. |
+| Toast after saving | demo / test_form / eval | Approved. Demo ticket**,** nothing was emailed. | Approved. Demo ticket: nothing was emailed. (Test ticket, Eval ticket alike) |
+| Quick-approve toast | test_form | Approved. Test ticket**,** nothing was emailed. | Approved. Test ticket: nothing was emailed. |
+| Edited-reply helper | demo, test_form, eval | Edited by Mira Reviewer before **sending**. | Edited by Mira Reviewer before approval. |
+| Edit primary / error | n8n, demo mode | Save edited reply / before **sending** (mismatch) | Save edited reply / before saving |
+| Edited-reply helper | n8n, demo mode | before **sending** | before approval |
+| Toast, Delivery | n8n, demo mode | Approved. Not emailed: this public demo never sends replies. | same |
+| Edit primary / error / toast / helper | n8n, not demo mode | — | Send edited reply / before sending / "Approved. The reply is queued for sending." / "Edited by Mira Reviewer before sending." with Delivery "Queued" (unchanged, and `22892cc` keeps "sending" because the reply is queued) |
+
+Every after row was read from the rendered page: the demo edit bar, empty-edit error and money dialog at 375, 768, 1280 and 1440 light and 375 and 1440 dark; saves on demo (1440 light, 375 light, 1440 dark), `test_form` (768 light, 375 dark) and `eval` (1280 light) tickets. The strings match DESIGN 14.7 and 16.5 (D-78) word for word, and the demo-mode mismatch on `db2ec91` (a "Save" button whose error said "sending") is gone. In every case the error is announced through the textarea's `aria-describedby`, the textarea gets `aria-invalid="true"` and keeps focus. After saving, focus moves to "Next ticket needing approval" and the badge reads "Approved with edits", as before.
+
+### 19.2 Notices (T-6)
+
+- **Shape:** on `22892cc` every notice measures a 1 px border on all four sides in its `{tone}-line` colour, the same tint as before and `radius-lg` (12 px), for all tones seen: info (demo and test ticket header, test-email "Nothing is emailed", sign-in "signed out"), neutral (orientation, missing report), attention (budget failure, budget compact notice, test-email budget, taking longer, cancelled order, sign-in "expired"), danger (failed processing, delivery compact notice, error summary, API unreachable). On `db2ec91` the left side measured 4 px in the tone's icon colour. The approval slip still has its 4 px rule (`followups-demo-ticket-*`), so it is now the only element with a heavy coloured edge, which gives it the weight DESIGN 14.6 asks for.
+- **Does the tone still read?** Yes. Without the rule each notice is still a tinted box with a visible edge in both themes, and the tone is carried by the icon and the title or first words. The light-theme borders are soft (DESIGN 6.3 lists 1.09 to 1.45 against the tint), but the tint itself sets the box off from the canvas and the surface; a notice is not a control, so WCAG 1.4.11 asks for no boundary. The compact queue notices (budget, delivery) now look like the full notices, which they did not quite do with the bent rule.
+- **Forced colours:** the 1 px border becomes the system text colour on all four sides, so every notice keeps a complete outline; the icons and text stay legible. Before, the outline was there too, with a thick left side.
+- **Layout:** no reflow at any width. The text block starts 3 px further left because the side is 1 px, not 4 px; nothing wraps differently in the captures that matter (the orientation list at 1440 gains one line of width: "A customer email arrives and becomes a ticket." fits on one line).
+
+### 19.3 Theme switch (X-2)
+
+The section 17 race, six runs per build at 1440: served Light, Dark chosen here, a quick approve whose server-action response is held, Light chosen while it is pending, then the stale response (rendered with the Dark cookie) released. A `MutationObserver` on `data-theme` and a `requestAnimationFrame` sampler of the body colour recorded each run.
+
+| | `db2ec91` (before, `useEffect`) | `22892cc` (after, `useLayoutEffect`) |
+|---|---|---|
+| Stale `dark` write to undo | 14 to 44 ms after React's write | in the same task (both mutation records at the same millisecond) |
+| Runs with a dark frame painted | 2 of 6 (one frame, 48 and 57 ms after release) | 0 of 6 |
+| End state | Light everywhere | Light everywhere (radios, `data-theme`, body colour, cookie) |
+
+No visible flash on the after build; X-2 is closed. Screenshot: `after/followups-theme-stale-refresh-1440` (end state).
+
+### 19.4 axe (`22892cc`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice: **0 violations on 116 scans**. Scans: inbox, demo ticket and failed ticket at 375, 768, 1280 and 1440 light and dark and at 375 and 1440 forced colours; budget failure, processing, test email and its error summary at the eight width-theme pairs; sign-in "expired" and "signed out" (1440 light, 375 dark); test-email submission landing on its ticket (1440 light, 375 dark); the edit bar's empty-edit error and the money dialog from edit mode (375, 768, 1280, 1440 light; 375, 1440 dark; plus `test_form` and `n8n` at 1440 light); the save toast and the edited-reply helper for each saved ticket; the quick-approve toast; sign-in with the API stopped (2); budget mode inbox, test email and blocked ticket (15); demo mode empty-edit error and edited helper (2). No page errors on either build.
+
+### 19.5 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| — | — | — | No new findings. | — |
+
+Y-1 (18.4), T-6 (15.7) and X-2 (17.5) are closed by D-78, and the edit wording on never-emailed tickets now agrees with the rest of the never-emailed copy. X-1 and T-7 remain optional, with no change requested.
+
+### 19.6 Not tested, and limits
+
+- `eval`, `demo`, failed, budget-failed and processing states were made by changing rows in the throwaway database; the failed ticket's `error` text ("the model provider timed out") was written by me.
+- The stale-refresh race was produced by holding the response in Playwright and choosing Light from script, as in 17.7; frame timing is headless Chromium's.
+- Demo mode was checked once, at 1440 light, on one `n8n` ticket per build.
+- Chromium only, emulated themes and forced colours, no real screen reader or phone. I did not run the engineer's vitest or Playwright suites.
+
+### 19.7 Screenshots
+
+All named `followups-<screen>-<width>-<theme>.png` (`forced` for forced colours).
+- **Before (`db2ec91`, 124 images):** `inbox`, `demo-ticket` and `failed` at 375, 768, 1280 and 1440 light and dark plus 375 and 1440 forced; `budget-failed`, `processing`, `order-cancelled`, `test-email`, `test-email-error` and `report-missing` at the eight width-theme pairs; `sign-in-expired` and `sign-in-signed-out` (1440 light, 375 dark); `sign-in-api-down` (same pair); `budget-inbox`, `budget-test-email` and `budget-failed-blocked` (1440 light and dark, 768 light, 375 light and dark); `edit-bar-demo`, `edit-empty-error-demo`, `edit-bar-money` and `dialog-money-edit` (375 light, 1440 light, 1440 dark); `toast-edit-demo` and `edited-helper-demo` (1440 light, 375 light); `toast-edit-test-form` and `edited-helper-test-form` (1440 dark); `toast-approve-test-form` and `test-email-sent` (1440 light); `theme-stale-refresh-1440`; `demo-mode-n8n-edit-bar`, `-empty-error`, `-toast`, `-edited-helper` (1440 light).
+- **After (`22892cc`, 149 images):** the same notice, budget and sign-in sets; `edit-bar-demo`, `edit-empty-error-demo`, `edit-bar-money` and `dialog-money-edit` at 375, 768, 1280 and 1440 light and 375 and 1440 dark; `edit-bar` and `edit-empty-error` for `test-form` and `n8n` (1440 light); `toast-edit` and `edited-helper` for demo (1440 light, 375 light, 1440 dark), `test-form` (768 light, 375 dark), `eval` (1280 light) and `n8n` (1440 light); `toast-approve-test-form` (1440 light); `test-email-sent` (1440 light, 375 dark); `theme-stale-refresh-1440`; the four `demo-mode-n8n-*` images.
+- The demo-mode sign-in page was captured but not kept: it prints the run's (throwaway) password.
+
+### 19.8 Verdict
+
+D-78 is in the running app as specified. Never-emailed tickets, and `n8n` tickets in demo mode, say "save" and "approval" everywhere in the edit flow, while email tickets keep "send" and, with `22892cc`, say "before sending" only once a reply has gone to the outbox. Notices of every tone have a full 1 px tone border and no side rule in light, dark and forced colours, and the approval slip keeps its rule. The theme switch no longer paints a stale theme. No layout regression at 375, 768, 1280 or 1440, keyboard focus behaves as before, and axe is clean on 116 scans. No critical or major issues remain.
+
+Reviewed commit: 22892ccc4970400743d76c78884298aa04726096
 
 Verdict: APPROVED

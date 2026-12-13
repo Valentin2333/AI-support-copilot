@@ -8,7 +8,7 @@ An AI support assistant for a small online store. A customer email comes in, a L
 |---|---|
 | ![Inbox in the light theme: the approval queue with Money and Security badges, a refund request open beside it, and the theme switch](docs/screenshots/readme/inbox-light-1440.png) | ![A refund request held for approval: the reasons, the order facts, the customer email and the decision bar](docs/screenshots/readme/ticket-dark-1440.png) |
 
-This is a portfolio project, built by a team of AI agents with Claude as the orchestrator. After the initial commit, every change reached `main` through a pull request with CI; code changes were reviewed by a code review agent (recorded in each pull request or in [`docs/LEARNING.md`](docs/LEARNING.md)) and dashboard changes by an independent design reviewer.
+This is a portfolio project, built by a team of AI agents with Claude as the orchestrator. After the initial commit, every change reached `main` through a pull request with CI; code changes were reviewed by a code review agent (recorded in each pull request, or in earlier versions of `docs/LEARNING.md` in the git history) and dashboard changes by an independent design reviewer.
 
 ## Tech stack
 
@@ -100,5 +100,4 @@ CI runs lint, types, unit and integration tests, the full eval suite and the des
 
 - [docs/architecture.md](docs/architecture.md): services, one email end to end, state machines
 - [docs/adr/](docs/adr/): decisions and the alternatives considered
-- [docs/LEARNING.md](docs/LEARNING.md): what each milestone built and what broke
 - [docs/runbooks/](docs/runbooks/): intake and outbox, the public demo, deployment

@@ -8,10 +8,12 @@ import {
   decisionBarCopy,
   demoFacts,
   demoPasswordToShow,
+  emptyEditError,
   moneyConfirmLabel,
   moneyEmailLine,
   notFoundResetSentence,
   quickApproveCopy,
+  replyWasEmailed,
   sendMode,
   utcClock,
 } from "@/lib/demo-copy";
@@ -138,11 +140,11 @@ describe("ticket not found (20.3)", () => {
 });
 
 describe("approve copy (14.7, 15.6, 20.4)", () => {
-  it("send mode: test sources, demo email tickets and real email tickets", () => {
-    expect(sendMode("test_form", false)).toEqual({ kind: "test", source: "test_form" });
-    expect(sendMode("demo", true)).toEqual({ kind: "test", source: "demo" });
-    expect(sendMode("eval", false)).toEqual({ kind: "test", source: "eval" });
-    expect(sendMode("n8n", true)).toEqual({ kind: "demo" });
+  it("send mode: never-emailed sources, public-demo email tickets and real email tickets", () => {
+    expect(sendMode("test_form", false)).toEqual({ kind: "never_emailed", source: "test_form" });
+    expect(sendMode("demo", true)).toEqual({ kind: "never_emailed", source: "demo" });
+    expect(sendMode("eval", false)).toEqual({ kind: "never_emailed", source: "eval" });
+    expect(sendMode("n8n", true)).toEqual({ kind: "public_demo" });
     expect(sendMode("n8n", false)).toEqual({ kind: "email" });
   });
 
@@ -209,11 +211,31 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
       });
       expect(moneyEmailLine(mode)).toBe(`${noun}: nothing is emailed.`);
       expect(moneyConfirmLabel(mode, false)).toBe("Approve");
-      expect(moneyConfirmLabel(mode, true)).toBe("Send edited reply");
+      expect(moneyConfirmLabel(mode, true)).toBe("Save edited reply");
+      // D-78: nothing is sent, so edit mode says "save", like demo mode.
+      expect(decisionBarCopy(mode, { editing: true, money: false })).toEqual({
+        primary: "Save edited reply",
+        helper: null,
+      });
+      expect(decisionBarCopy(mode, { editing: true, money: true })).toEqual({
+        primary: "Review and save…",
+        helper: null,
+      });
+      expect(emptyEditError(mode)).toBe("Write a reply before saving, or cancel the edit.");
       expect(approvedToast({ source, replyStatus: "none", demoMode })).toBe(
-        `Approved. ${noun}, nothing was emailed.`,
+        `Approved. ${noun}: nothing was emailed.`,
       );
     }
+  });
+
+  // D-78: only an email ticket outside demo mode says "sending".
+  it("the empty-edit error says sending only where the reply is emailed", () => {
+    expect(emptyEditError(sendMode("n8n", false))).toBe(
+      "Write a reply before sending, or cancel the edit.",
+    );
+    expect(emptyEditError(sendMode("n8n", true))).toBe(
+      "Write a reply before saving, or cancel the edit.",
+    );
   });
 
   it("the approve toast follows the returned reply_status", () => {
@@ -231,7 +253,7 @@ describe("approve copy (14.7, 15.6, 20.4)", () => {
       "Approved. The reply was not queued for sending; see the Delivery section.",
     );
     expect(approvedToast({ source: "test_form", replyStatus: "none", demoMode: true })).toBe(
-      "Approved. Test ticket, nothing was emailed.",
+      "Approved. Test ticket: nothing was emailed.",
     );
   });
 });
@@ -264,5 +286,15 @@ describe("dashboard config schema", () => {
       },
     });
     expect(parsed.llm_budget?.reached).toBeNull();
+  });
+});
+
+describe("replyWasEmailed (D-78)", () => {
+  it("only an email ticket whose reply was queued or sent counts as emailed", () => {
+    expect(replyWasEmailed(sendMode("n8n", false), "sent")).toBe(true);
+    expect(replyWasEmailed(sendMode("n8n", false), "pending")).toBe(true);
+    expect(replyWasEmailed(sendMode("n8n", false), "none")).toBe(false);
+    expect(replyWasEmailed(sendMode("n8n", true), "none")).toBe(false);
+    expect(replyWasEmailed(sendMode("test_form", false), "none")).toBe(false);
   });
 });

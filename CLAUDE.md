@@ -32,7 +32,7 @@ Do not add frameworks or dependencies beyond these without a recorded reason (an
 - `web/`: Next.js dashboard
 - `evals/`: eval dataset, scorers, runner and reports
 - `n8n/`: exported n8n workflow
-- `docs/`: ADRs, runbooks, design documents, `LEARNING.md`, screenshots
+- `docs/`: ADRs, runbooks, design documents, screenshots (`docs/LEARNING.md` is the owner's local, untracked learning notes)
 - `.claude/`: project agents, hooks and settings
 
 ## Commands
@@ -86,7 +86,7 @@ Eval suite (from the repository root; runs in the API's environment; needs the d
 - Merge with `gh pr merge --squash --delete-branch` and a Conventional Commits message (`feat(rag): ...`) with a 3–8 line body.
 - Never bypass failing checks or merge gates. The GitHub ruleset "Protect main" enforces this: changes reach `main` only through a squash-merged PR, with the checks `API`, `Evals`, `Web`, `Gate self-tests` and `Design review evidence` passing (each must come from GitHub Actions). The ruleset has no bypass list.
 - The local merge hook inspects every Bash command for merge commands. Don't put merge command text inside other commands (for example a PR body); use `--body-file` instead.
-- After each merge, append the learning summary to `docs/LEARNING.md` (in the PR, before merging) and wait for the owner to say "continue" before starting the next milestone.
+- After each merge, add any new idea worth learning, in one or two sentences, to the local, untracked `docs/LEARNING.md` (never commit it) and wait for the owner to say "continue" before starting the next milestone.
 
 ## Design workflow (mandatory for all frontend work)
 

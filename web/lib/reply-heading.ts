@@ -13,17 +13,22 @@ export type ReplyPresentation = {
 };
 
 /**
- * How the reply section reads for a ticket (DESIGN 16.5, D-32). It follows `status` and
+ * How the reply section reads for a ticket (DESIGN 16.5, D-32). `emailed` is false wherever
+ * nothing is emailed (test, demo and eval sources, and n8n tickets in demo mode): an edited
+ * reply there was edited "before approval", not "before sending" (D-78). It follows `status` and
  * `decision_action` only, never a comparison of `final_reply` with `draft_reply`, so a
  * rejected draft is never called a final reply and "(edited)" means a person edited it.
  */
-export function replyPresentation(ticket: {
-  status: TicketStatus;
-  decision_action?: DecisionAction | null;
-  decided_by?: string | null;
-  draft_reply: string | null;
-  final_reply: string | null;
-}): ReplyPresentation {
+export function replyPresentation(
+  ticket: {
+    status: TicketStatus;
+    decision_action?: DecisionAction | null;
+    decided_by?: string | null;
+    draft_reply: string | null;
+    final_reply: string | null;
+  },
+  { emailed }: { emailed: boolean },
+): ReplyPresentation {
   const draft = ticket.draft_reply;
   const final = ticket.final_reply;
   const none = { helper: null, disclosure: null };
@@ -50,9 +55,8 @@ export function replyPresentation(ticket: {
     };
   }
   if (ticket.status === "approved" && ticket.decision_action === "edit") {
-    const who = ticket.decided_by
-      ? `Edited by ${ticket.decided_by} before sending.`
-      : "Edited before sending.";
+    const when = emailed ? "before sending" : "before approval";
+    const who = ticket.decided_by ? `Edited by ${ticket.decided_by} ${when}.` : `Edited ${when}.`;
     return {
       title: "Final reply (edited)",
       aiGenerated: false,
