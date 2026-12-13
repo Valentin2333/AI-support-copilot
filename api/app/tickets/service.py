@@ -26,6 +26,8 @@ from app.tickets.models import (
     TicketSource,
     TicketStatus,
 )
+from app.trace import recording
+from app.trace.context import RunTrace, run_scope
 
 logger = logging.getLogger(__name__)
 
@@ -147,10 +149,26 @@ async def process_ticket(
 async def _run_agent(
     pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket, *, demo_mode: bool
 ) -> Ticket:
+    run = await recording.start_processing_run(pool, claimed.id)
+    try:
+        return await _run_traced_agent(pool, agent, claimed, run, demo_mode=demo_mode)
+    finally:
+        await asyncio.shield(recording.save_run(pool, run))
+
+
+async def _run_traced_agent(
+    pool: AsyncConnectionPool,
+    agent: TicketAgent,
+    claimed: Ticket,
+    run: RunTrace,
+    *,
+    demo_mode: bool,
+) -> Ticket:
     ticket_id = claimed.id
     try:
-        with ticket_scope(str(ticket_id)):
+        with ticket_scope(str(ticket_id)), run_scope(run):
             outcome = await agent.start(ticket_input(claimed))
+            run.finish(outcome.status)
     except AgentNodeError as error:
         return await asyncio.shield(
             _fail(pool, ticket_id, error.safe_message, error.failure_reason)
@@ -186,6 +204,27 @@ async def decide_ticket(
     decided_by: str,
     demo_mode: bool,
 ) -> Ticket:
+    runs: list[RunTrace] = []
+    try:
+        return await _decide(
+            pool, agent, ticket_id, decision, runs, decided_by=decided_by, demo_mode=demo_mode
+        )
+    finally:
+        for run in runs:
+            if run.steps:
+                await asyncio.shield(recording.save_run(pool, run))
+
+
+async def _decide(
+    pool: AsyncConnectionPool,
+    agent: TicketAgent,
+    ticket_id: UUID,
+    decision: HumanDecision,
+    runs: list[RunTrace],
+    *,
+    decided_by: str,
+    demo_mode: bool,
+) -> Ticket:
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         locked = await repository.lock_status(conn, ticket_id)
         if locked is None:
@@ -194,9 +233,13 @@ async def decide_ticket(
         if status != "awaiting_approval":
             raise TicketNotAwaitingApproval(status)
         try:
-            outcome = await agent.resume(str(ticket_id), decision, decided_by)
+            with run_scope(_new_run(runs, ticket_id)) as run:
+                outcome = await agent.resume(str(ticket_id), decision, decided_by)
+                run.finish(outcome.status)
         except NotAwaitingApproval:
-            outcome = await _finished_outcome(agent, ticket_id)
+            with run_scope(_new_run(runs, ticket_id)) as run:
+                outcome = await _finished_outcome(agent, ticket_id)
+                run.finish(outcome.status)
             await repository.update_ticket(
                 conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
             )
@@ -209,6 +252,12 @@ async def decide_ticket(
     raise TicketNotAwaitingApproval(
         outcome.status, f"ticket was already decided ({outcome.status})"
     )
+
+
+def _new_run(runs: list[RunTrace], ticket_id: UUID) -> RunTrace:
+    run = RunTrace(ticket_id=ticket_id, kind="resume")
+    runs.append(run)
+    return run
 
 
 async def mark_for_reprocessing(

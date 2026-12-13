@@ -18,6 +18,7 @@ from app.llm.call_log import (
     record_call,
 )
 from app.llm.daily_budget import check_daily_budget
+from app.trace.context import current_run_id, current_step
 
 MOCK_EMBEDDING_MODEL = "mock/lexical-hash-v1"
 MOCK_EMBEDDING_DIMENSIONS = 2048
@@ -113,6 +114,8 @@ def mock_embedding_record(texts: Sequence[str], started: float) -> LLMCallRecord
         status="ok",
         latency_ms=elapsed_ms(started, time.perf_counter()),
         ticket_id=current_ticket_id(),
+        run_id=current_run_id(),
+        step=current_step(),
         prompt_tokens=tokens,
         completion_tokens=0,
         total_tokens=tokens,

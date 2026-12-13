@@ -36,6 +36,7 @@ DELETE_STATEMENTS: tuple[LiteralString, ...] = (
     "DELETE FROM llm_calls WHERE ticket_id IS NOT NULL AND (is_mock OR created_at < "
     "date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')",
     "DELETE FROM test_form_runs WHERE started_at <= now() - interval '24 hours'",
+    "DELETE FROM agent_runs",
     "DELETE FROM tickets",
     "DELETE FROM weekly_reports",
 )

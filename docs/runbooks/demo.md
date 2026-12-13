@@ -36,7 +36,7 @@ Test-form and demo tickets are never emailed on any deployment.
 Every day at `DEMO_RESET_HOUR_UTC`, the API:
 
 1. takes a Postgres advisory lock (another API instance that is already resetting makes this one skip);
-2. in one transaction, deletes every ticket, LangGraph's checkpoints, the call-log rows of those tickets (except today's real calls, which the budget still counts), test-form runs older than 24 hours (newer ones keep counting for the test form's caps) and every weekly report;
+2. in one transaction, deletes every ticket with its agent trace (runs and steps), LangGraph's checkpoints, the call-log rows of those tickets (except today's real calls, which the budget still counts), test-form runs older than 24 hours (newer ones keep counting for the test form's caps) and every weekly report;
 3. re-seeds the ten demo tickets (mock mode, or with `DEMO_RESET_ALLOW_REAL_LLM=true`);
 4. regenerates the weekly reports that are due, if `REPORTS_ENABLED`.
 

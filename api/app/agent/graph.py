@@ -19,6 +19,7 @@ from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
 from app.llm.daily_budget import DailyBudgetError, DailyBudgetReached
 from app.llm.embeddings import EmbeddingError
+from app.trace.context import StepName, step_scope
 
 logger = logging.getLogger(__name__)
 
@@ -76,21 +77,26 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
     return builder.compile(checkpointer=checkpointer)
 
 
-def guarded(name: str, node: Node) -> Node:
+def guarded(name: StepName, node: Node) -> Node:
 
     async def run(state: AgentState) -> AgentState:
-        try:
-            return await node(state)
-        except GraphBubbleUp:
-            raise
-        except Exception as error:
-            logger.warning(
-                "Agent node %s failed for ticket %s: %s",
-                name,
-                state["ticket"]["ticket_id"],
-                type(error).__name__,
-            )
-            raise AgentNodeError(name, safe_error_message(error), failure_reason(error)) from error
+        with step_scope(name) as step:
+            try:
+                return await node(state)
+            except GraphBubbleUp:
+                step.interrupt()
+                raise
+            except Exception as error:
+                step.fail(error)
+                logger.warning(
+                    "Agent node %s failed for ticket %s: %s",
+                    name,
+                    state["ticket"]["ticket_id"],
+                    type(error).__name__,
+                )
+                raise AgentNodeError(
+                    name, safe_error_message(error), failure_reason(error)
+                ) from error
 
     return run
 

@@ -29,7 +29,7 @@ flowchart LR
         sched["Schedulers: nightly weekly report,<br/>daily demo reset (DEMO_MODE only)"]
     end
 
-    db[("PostgreSQL 17 + pgvector<br/>tickets, policy_chunks,<br/>llm_calls, weekly_reports,<br/>LangGraph checkpoints")]
+    db[("PostgreSQL 17 + pgvector<br/>tickets, policy_chunks,<br/>llm_calls, agent_runs, agent_steps,<br/>weekly_reports, LangGraph checkpoints")]
     llm[["OpenRouter via LiteLLM<br/>or deterministic mock"]]
 
     customer -->|email| intakeWf
@@ -211,6 +211,8 @@ stateDiagram-v2
 - Transient errors are retried with full-jitter exponential backoff, then an optional fallback model gets one attempt, all inside a 90-second deadline per call ([ADR 0004](adr/0004-observability-and-resilience.md)).
 - Every attempt, including retries, fallbacks and mock calls, is one row in `llm_calls`: purpose, models requested and used, tokens, cost and its source, latency, status and error class. An unknown cost is stored as null, never as zero. Prompt and completion text, customer details and provider error messages are not logged.
 - A daily budget (`LLM_DAILY_BUDGET_USD`, `app/llm/daily_budget.py`) is checked before every real attempt, including retries, the fallback model and embedding batches. Once today's logged spend reaches it, no real call is made and the ticket fails with `failure_reason = 'llm_budget'`, ready to reprocess after midnight UTC. Calls with an unknown price count at a small estimate, and a spend that cannot be read refuses the call ([ADR 0009](adr/0009-public-demo-safeguards.md)).
+- Each agent run is traced in our own tables, not in a hosted tracer (those store prompts, and ours contain customer email). `agent_runs` holds one row per run of a ticket: `process`, `reprocess` (a later run on the same ticket) or `resume` (the run after a human decision), with its start, duration and the status it ended in. `agent_steps` holds one row per graph node that ran: start, duration, `ok`, `error` (class name only) or `interrupted` (paused for approval), and the tool calls the node made (tool name, start, duration, status; never their input or result). The wrapper around every node (`guarded` in `app/agent/graph.py`) records the step and sets context variables (`app/trace/context.py`) that `llm_calls.run_id` and `llm_calls.step` are filled from, so each LLM attempt links to its run and step without guessing by time. The run is inserted when processing starts and its steps when it ends; tracing errors are logged and never fail a ticket. Deleting a ticket deletes its runs and steps (cascade); its `llm_calls` rows lose `ticket_id` and `run_id` but keep counting for the budget.
+- `GET /tickets/{id}/trace` returns runs, their steps, and under each step its LLM attempts and tool calls, plus totals (agent wall time, tokens, cost; cost is null if any attempt has an unknown price). It holds no prompt, reply or customer text. Tickets processed before step timings existed answer with `timings_available: false` and their calls grouped by purpose.
 - `/stats` aggregates these live; the weekly report (`app/analytics/`, Pandas) stores a Monday-to-Monday snapshot in `weekly_reports`, regenerated nightly at `REPORT_HOUR_UTC` ([ADR 0006](adr/0006-analytics-and-baseline.md)).
 
 ## 8. Where the code lives
@@ -225,6 +227,7 @@ stateDiagram-v2
 | Dashboard token and actor header | `api/app/auth/` |
 | Retrieval | `api/app/rag/` |
 | LLM client, retries, call log, daily budget | `api/app/llm/` (`daily_budget.py` for the budget) |
+| Agent run trace (step timing, trace endpoint) | `api/app/trace/` |
 | Public demo reset and scheduler | `api/app/demo/` |
 | Orders interface and seed provider | `api/app/orders/provider.py`, `api/seed/orders.json` |
 | Weekly report and scheduler | `api/app/analytics/` |

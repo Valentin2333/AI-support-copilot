@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from psycopg_pool import AsyncConnectionPool
 
 from app.config import Settings
+from app.trace.context import StepName, current_run_id, current_step
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,8 @@ class LLMCallRecord:
     attempt: int = 1
     fallback_used: bool = False
     is_mock: bool = False
+    run_id: UUID | None = None
+    step: StepName | None = None
 
 
 class CallSink(Protocol):
@@ -61,13 +64,14 @@ INSERT_SQL = """
 INSERT INTO llm_calls (
     id, ticket_id, purpose, model_requested, model_used, provider,
     prompt_tokens, completion_tokens, total_tokens, tokens_estimated,
-    cost_usd, cost_source, latency_ms, status, error_type, attempt, fallback_used, is_mock)
+    cost_usd, cost_source, latency_ms, status, error_type, attempt, fallback_used, is_mock,
+    run_id, step)
 VALUES (
     %(id)s, (SELECT id FROM tickets WHERE id = %(ticket_uuid)s), %(purpose)s,
     %(model_requested)s, %(model_used)s, %(provider)s,
     %(prompt_tokens)s, %(completion_tokens)s, %(total_tokens)s, %(tokens_estimated)s,
     %(cost_usd)s, %(cost_source)s, %(latency_ms)s, %(status)s, %(error_type)s, %(attempt)s,
-    %(fallback_used)s, %(is_mock)s)
+    %(fallback_used)s, %(is_mock)s, (SELECT id FROM agent_runs WHERE id = %(run_id)s), %(step)s)
 """
 
 MARK_INVALID_SQL = """
@@ -175,11 +179,14 @@ def litellm_metadata(
     attempt: int = 1,
     fallback_used: bool = False,
 ) -> dict[str, object]:
+    run_id = current_run_id()
     return {
         **_logger_metadata,
         METADATA_KEY: {
             "id": str(call_id),
             "ticket_id": current_ticket_id(),
+            "run_id": str(run_id) if run_id else None,
+            "step": current_step(),
             "purpose": purpose,
             "model_requested": model_requested,
             "attempt": attempt,
