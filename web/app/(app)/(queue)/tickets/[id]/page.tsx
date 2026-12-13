@@ -1,11 +1,18 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { LoadError } from "@/components/states/load-error";
 import { ticketPageClasses } from "@/components/ticket/ticket-column";
 import { TicketWorkspace } from "@/components/ticket/ticket-workspace";
+import { AgentTrace, AgentTraceError, AgentTraceSkeleton } from "@/components/ticket/trace";
 import { narrowPaddedPanelClasses } from "@/components/ui/panel";
-import { orderSnapshot } from "@/lib/schemas";
-import { autoApproveThreshold, getTicket, readDashboardConfig } from "@/lib/server/data";
+import { orderSnapshot, type TicketStatus, type ToolCall } from "@/lib/schemas";
+import {
+  autoApproveThreshold,
+  getTicket,
+  getTicketTrace,
+  readDashboardConfig,
+} from "@/lib/server/data";
 import { requireSession } from "@/lib/server/session";
 import TicketNotFound from "./not-found";
 
@@ -50,6 +57,25 @@ export default async function TicketPage({ params }: Props) {
       threshold={autoApproveThreshold(config)}
       demoMode={config?.demo_mode ?? false}
       budget={config?.llm_budget ?? null}
+      trace={
+        <Suspense fallback={<AgentTraceSkeleton />}>
+          <TraceSlot id={ticket.id} status={ticket.status} toolCalls={ticket.tool_calls} />
+        </Suspense>
+      }
     />
   );
+}
+
+async function TraceSlot({
+  id,
+  status,
+  toolCalls,
+}: {
+  id: string;
+  status: TicketStatus;
+  toolCalls: ToolCall[];
+}) {
+  const result = await getTicketTrace(id);
+  if (!result.ok) return <AgentTraceError kind={result.error.kind} />;
+  return <AgentTrace trace={result.data} ticketStatus={status} toolCalls={toolCalls} />;
 }

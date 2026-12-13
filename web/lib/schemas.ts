@@ -115,23 +115,6 @@ export const toolCall = z.object({
 });
 export type ToolCall = z.infer<typeof toolCall>;
 
-export const llmUsage = z.object({
-  calls: z.number().int(),
-  prompt_tokens: z.number().int(),
-  completion_tokens: z.number().int(),
-  total_tokens: z.number().int(),
-  tokens_estimated: z.boolean(),
-  cost_usd: z.number(),
-  calls_without_cost: z.number().int(),
-  total_latency_ms: z.number(),
-  errors: z.number().int(),
-  timeouts: z.number().int(),
-  fallback_used: z.boolean(),
-  is_mock: z.boolean(),
-  models: z.array(z.string()),
-});
-export type LLMUsage = z.infer<typeof llmUsage>;
-
 export const ticket = ticketSummary.extend({
   body: z.string(),
   intent: z.string().nullable(),
@@ -154,10 +137,119 @@ export const ticket = ticketSummary.extend({
   reply_error: z.string().nullable(),
   reply_retried_by: z.string().nullable().optional(),
   reply_retried_at: isoDateTime.nullable().optional(),
-  llm_usage: llmUsage.nullable().optional(),
   order_lookup: z.enum(ORDER_LOOKUPS).nullable().optional(),
 });
 export type Ticket = z.infer<typeof ticket>;
+
+export const TRACE_STEPS = [
+  "classify",
+  "lookup_order",
+  "search_policies",
+  "draft_reply",
+  "compose_reply",
+  "policy_gate",
+  "human_approval",
+  "finalize",
+] as const;
+export const RUN_KINDS = ["process", "reprocess", "resume"] as const;
+export const RUN_STATUSES = [
+  "running",
+  "awaiting_approval",
+  "auto_approved",
+  "approved",
+  "rejected",
+  "failed",
+  "cancelled",
+] as const;
+export const LLM_PURPOSES = ["classify", "draft", "judge", "embed", "other"] as const;
+
+const openEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values).or(z.string());
+
+export const traceLLMCall = z.object({
+  id: z.string(),
+  purpose: openEnum(LLM_PURPOSES),
+  model_requested: z.string(),
+  model_used: z.string().nullable(),
+  provider: z.string().nullable(),
+  attempt: z.number().int(),
+  fallback_used: z.boolean(),
+  status: openEnum(["ok", "error", "timeout"]),
+  error_type: z.string().nullable(),
+  latency_ms: z.number(),
+  prompt_tokens: z.number().int().nullable(),
+  completion_tokens: z.number().int().nullable(),
+  total_tokens: z.number().int().nullable(),
+  tokens_estimated: z.boolean(),
+  cost_usd: z.number().nullable(),
+  cost_source: z.string().nullable(),
+  is_mock: z.boolean(),
+  recorded_at: isoDateTime,
+});
+export type TraceLLMCall = z.infer<typeof traceLLMCall>;
+
+export const traceToolCall = z.object({
+  tool: z.string(),
+  started_at: isoDateTime.nullable(),
+  duration_ms: z.number().nullable(),
+  status: openEnum(["ok", "error"]).nullable(),
+  error_type: z.string().nullable(),
+});
+export type TraceToolCall = z.infer<typeof traceToolCall>;
+
+export const traceStep = z.object({
+  step: openEnum(TRACE_STEPS),
+  started_at: isoDateTime,
+  duration_ms: z.number(),
+  status: openEnum(["ok", "error", "interrupted"]),
+  error_type: z.string().nullable(),
+  llm_calls: z.array(traceLLMCall),
+  tool_calls: z.array(traceToolCall),
+});
+export type TraceStep = z.infer<typeof traceStep>;
+
+export const traceRun = z.object({
+  id: z.string(),
+  kind: openEnum(RUN_KINDS),
+  status: openEnum(RUN_STATUSES),
+  error_type: z.string().nullable(),
+  started_at: isoDateTime,
+  duration_ms: z.number().nullable(),
+  steps: z.array(traceStep),
+});
+export type TraceRun = z.infer<typeof traceRun>;
+
+export const traceTotals = z.object({
+  runs: z.number().int(),
+  wall_time_ms: z.number().nullable(),
+  llm_calls: z.number().int(),
+  llm_errors: z.number().int(),
+  llm_latency_ms: z.number(),
+  prompt_tokens: z.number().int(),
+  completion_tokens: z.number().int(),
+  total_tokens: z.number().int(),
+  tokens_estimated: z.boolean(),
+  cost_usd: z.number().nullable(),
+  known_cost_usd: z.number().nullable().optional(),
+  calls_without_cost: z.number().int(),
+});
+export type TraceTotals = z.infer<typeof traceTotals>;
+
+export const ticketTrace = z.object({
+  ticket_id: z.string(),
+  timings_available: z.boolean(),
+  runs: z.array(traceRun),
+  untraced_llm_calls: z.array(
+    z.object({
+      purpose: openEnum(LLM_PURPOSES),
+      step: openEnum(TRACE_STEPS).nullable(),
+      llm_calls: z.array(traceLLMCall),
+    }),
+  ),
+  untraced_tool_calls: z.array(z.object({ tool: z.string(), step: openEnum(TRACE_STEPS) })),
+  totals: traceTotals,
+});
+export type TicketTrace = z.infer<typeof ticketTrace>;
 
 export const ticketCounts = z.object({
   total: z.number().int(),

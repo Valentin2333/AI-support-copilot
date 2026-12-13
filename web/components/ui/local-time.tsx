@@ -5,7 +5,15 @@ import { formatDateTime } from "@/lib/format";
 
 const noop = () => () => {};
 
-export function LocalTime({ iso, className }: { iso: string; className?: string }) {
+export function LocalTime({
+  iso,
+  className,
+  seconds = false,
+}: {
+  iso: string;
+  className?: string;
+  seconds?: boolean;
+}) {
   const onClient = useSyncExternalStore(
     noop,
     () => true,
@@ -13,7 +21,7 @@ export function LocalTime({ iso, className }: { iso: string; className?: string 
   );
   return (
     <time dateTime={iso} className={className}>
-      {formatDateTime(iso, onClient ? undefined : "UTC")}
+      {formatDateTime(iso, onClient ? undefined : "UTC", seconds)}
     </time>
   );
 }

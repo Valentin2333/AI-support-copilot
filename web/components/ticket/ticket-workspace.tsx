@@ -49,7 +49,6 @@ import { OrderSection } from "./order-section";
 import { ReplyEditor, ReplyView } from "./reply-section";
 import { TicketColumn, ticketPageClasses } from "./ticket-column";
 import { TicketHeader } from "./ticket-header";
-import { AgentSteps, CostAndUsage } from "./usage";
 
 type DialogName = "quick" | "money" | "reject" | "retry-stuck" | "discard" | null;
 
@@ -62,6 +61,7 @@ export function TicketWorkspace({
   threshold,
   demoMode = false,
   budget = null,
+  trace = null,
 }: {
   ticket: Ticket;
   order: OrderSnapshot | null;
@@ -69,6 +69,7 @@ export function TicketWorkspace({
   threshold: number;
   demoMode?: boolean;
   budget?: LLMBudget | null;
+  trace?: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -466,8 +467,6 @@ export function TicketWorkspace({
       error={deliveryError}
     />
   );
-  const usage = <CostAndUsage usage={ticket.llm_usage} />;
-  const steps = <AgentSteps calls={ticket.tool_calls} />;
 
   const barNotice = barError ? (
     <Notice
@@ -512,6 +511,7 @@ export function TicketWorkspace({
               {email}
               {reply}
               {delivery}
+              {trace}
             </div>
             <aside
               aria-label="Evidence"
@@ -520,8 +520,6 @@ export function TicketWorkspace({
               {analysis}
               {orderSection}
               {citations}
-              {usage}
-              {steps}
             </aside>
           </div>
         ) : (
@@ -535,8 +533,7 @@ export function TicketWorkspace({
             {reply}
             {citations}
             {delivery}
-            {usage}
-            {steps}
+            {trace}
             {barNotice}
           </TicketColumn>
         )}

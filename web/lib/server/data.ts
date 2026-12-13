@@ -7,6 +7,7 @@ import {
   ticket,
   ticketCounts,
   ticketPage,
+  ticketTrace,
   weeklyReport,
   weeklyReportList,
 } from "@/lib/schemas";
@@ -36,6 +37,10 @@ export function listTickets(params: {
 
 export function getTicket(id: string) {
   return apiRequest(`/tickets/${encodeURIComponent(id)}`, ticket);
+}
+
+export function getTicketTrace(id: string) {
+  return apiRequest(`/tickets/${encodeURIComponent(id)}/trace`, ticketTrace, { timeoutMs: 5_000 });
 }
 
 export function getTicketCounts() {

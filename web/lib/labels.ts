@@ -357,3 +357,35 @@ export function humanize(value: string): string {
   const spaced = value.replaceAll("_", " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
+
+export const TRACE_STEP_LABEL: Record<string, string> = {
+  classify: "Classify",
+  lookup_order: "Look up order",
+  search_policies: "Search policies",
+  draft_reply: "Draft reply",
+  compose_reply: "Compose reply",
+  policy_gate: "Policy gate",
+  human_approval: "Human approval",
+  finalize: "Finalize",
+};
+
+export const RUN_KIND_LABEL: Record<string, string> = {
+  process: "Processing",
+  reprocess: "Reprocessing",
+  resume: "After the decision",
+};
+
+export const LLM_PURPOSE_LABEL: Record<string, string> = {
+  classify: "Classify",
+  draft: "Draft",
+  embed: "Embedding",
+  judge: "Eval judge",
+  other: "Other",
+};
+
+export type KnownLabel = { text: string; known: boolean };
+
+export function knownLabel(labels: Record<string, string>, value: string): KnownLabel {
+  const text = Object.hasOwn(labels, value) ? labels[value] : undefined;
+  return text ? { text, known: true } : { text: value, known: false };
+}
