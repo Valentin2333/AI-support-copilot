@@ -14,8 +14,11 @@ export function formatMoney(amount: string | number, currency: string): string {
   }
 }
 
+const TINY_USD = 0.00005;
+
 export function formatUsd(value: number): string {
   if (value === 0) return "$0.00";
+  if (value > 0 && value < TINY_USD) return "<$0.0001";
   const abs = Math.abs(value);
   const digits = abs < 0.01 ? 4 : 2;
   return new Intl.NumberFormat("en-US", {
@@ -24,6 +27,15 @@ export function formatUsd(value: number): string {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(value);
+}
+
+export function formatUsdLowerBound(value: number): string {
+  if (value > 0 && value < TINY_USD) return "more than $0";
+  return `at least ${formatUsd(value)}`;
+}
+
+export function formatUsdMaybeLowerBound(value: number, lowerBound: boolean): string {
+  return lowerBound ? formatUsdLowerBound(value) : formatUsd(value);
 }
 
 export function formatPercent(rate: number, precise = false): string {
@@ -50,7 +62,19 @@ export function formatLatency(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
 }
 
-export function formatDateTime(iso: string, timeZone?: string): string {
+export function formatTraceDuration(ms: number, offset = false): string {
+  const prefix = offset ? "+" : "";
+  const value = Math.max(0, Math.round(ms));
+  if (value === 0) return `${prefix}<1 ms`;
+  if (value < 1000) return `${prefix}${value} ms`;
+  const tenths = Math.round(value / 100);
+  if (tenths < 600) return `${prefix}${(tenths / 10).toFixed(1)} s`;
+  const seconds = Math.round(value / 1000);
+  const rest = String(seconds % 60).padStart(2, "0");
+  return `${prefix}${Math.floor(seconds / 60)} min ${rest} s`;
+}
+
+export function formatDateTime(iso: string, timeZone?: string, withSeconds = false): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const parts = new Intl.DateTimeFormat(LOCALE, {
@@ -59,13 +83,14 @@ export function formatDateTime(iso: string, timeZone?: string): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    second: withSeconds ? "2-digit" : undefined,
     hourCycle: "h23",
     timeZone,
     timeZoneName: "short",
   }).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")} ${get("timeZoneName")}`;
+  return `${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")}${withSeconds ? `:${get("second")}` : ""} ${get("timeZoneName")}`;
 }
 
 export function formatDay(day: string, withYear = true): string {

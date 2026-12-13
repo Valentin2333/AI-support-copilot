@@ -1,12 +1,26 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { LoadError } from "@/components/states/load-error";
 import { ticketPageClasses } from "@/components/ticket/ticket-column";
 import { TicketWorkspace } from "@/components/ticket/ticket-workspace";
+import {
+  AgentTrace,
+  AgentTraceError,
+  AgentTraceSkeleton,
+  TraceErrorBoundary,
+} from "@/components/ticket/trace";
 import { narrowPaddedPanelClasses } from "@/components/ui/panel";
-import { orderSnapshot } from "@/lib/schemas";
-import { autoApproveThreshold, getTicket, readDashboardConfig } from "@/lib/server/data";
+import { orderSnapshot, type TicketStatus, type ToolCall } from "@/lib/schemas";
+import type { ApiFailure } from "@/lib/server/api";
+import {
+  autoApproveThreshold,
+  getTicket,
+  getTicketTrace,
+  readDashboardConfig,
+} from "@/lib/server/data";
 import { requireSession } from "@/lib/server/session";
+import { settleTrace, type TraceRead } from "@/lib/trace-load";
 import TicketNotFound from "./not-found";
 
 type Props = { params: Promise<{ id: string }> };
@@ -27,6 +41,7 @@ export default async function TicketPage({ params }: Props) {
   await requireSession();
   const { id } = await params;
   if (!UUID_SHAPE.test(id)) notFound();
+  const tracePromise = loadTrace(id);
   const [result, config] = await Promise.all([getTicket(id), readDashboardConfig()]);
   if (!result.ok) {
     if (result.error.kind === "not_found") return <TicketNotFound />;
@@ -50,6 +65,48 @@ export default async function TicketPage({ params }: Props) {
       threshold={autoApproveThreshold(config)}
       demoMode={config?.demo_mode ?? false}
       budget={config?.llm_budget ?? null}
+      trace={
+        <Suspense fallback={<AgentTraceSkeleton />}>
+          <TraceSlot
+            id={ticket.id}
+            loaded={tracePromise}
+            status={ticket.status}
+            toolCalls={ticket.tool_calls}
+          />
+        </Suspense>
+      }
     />
+  );
+}
+
+type LoadedTrace = TraceRead<ApiFailure>;
+
+async function loadTrace(id: string): Promise<LoadedTrace> {
+  const result = await getTicketTrace(id);
+  return { result, renderedAt: Date.now() };
+}
+
+async function TraceSlot({
+  id,
+  loaded,
+  status,
+  toolCalls,
+}: {
+  id: string;
+  loaded: Promise<LoadedTrace>;
+  status: TicketStatus;
+  toolCalls: ToolCall[];
+}) {
+  const { result, renderedAt } = await settleTrace(loaded, status, () => loadTrace(id));
+  if (!result.ok) return <AgentTraceError ticketId={id} kind={result.error.kind} />;
+  return (
+    <TraceErrorBoundary ticketId={id} resetKey={renderedAt}>
+      <AgentTrace
+        trace={result.data}
+        ticketStatus={status}
+        toolCalls={toolCalls}
+        renderedAt={renderedAt}
+      />
+    </TraceErrorBoundary>
   );
 }

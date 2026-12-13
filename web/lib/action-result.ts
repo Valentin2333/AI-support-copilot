@@ -18,6 +18,7 @@ export type ActionResult =
         | "money_confirmation_required"
         | "rate_limited"
         | "unreachable"
+        | "timeout"
         | "not_configured"
         | "unavailable"
         | "not_found"
@@ -37,6 +38,7 @@ export function decisionErrorCopy(failure: ActionFailure): string {
       return "This ticket was already decided by someone else. Reload to see their decision.";
     case "unavailable":
     case "unreachable":
+    case "timeout":
     case "unknown":
     case "invalid_response":
       return "The decision could not be saved. Nothing was sent to the customer. Try again.";

@@ -111,7 +111,7 @@ It refuses to use a real model unless given `--allow-real-llm` (processing costs
 
 When the model provider is down (or the key is wrong, or the account is out of credit), every run fails after its retries and fallback (ADR 0004), and the ticket becomes `failed` with a short error such as `draft_reply failed: ...`. Nothing retries failed tickets automatically.
 
-1. Confirm the cause: the ticket's `error` in `GET /tickets/{id}`, and the error rate and error types in `GET /stats` or the `llm_calls` table.
+1. Confirm the cause: the ticket's `error` in `GET /tickets/{id}`, the failed step and each LLM attempt's error class in `GET /tickets/{id}/trace`, and the error rate and error types in `GET /stats` or the `llm_calls` table.
 2. Fix it, or wait until the provider is back.
 3. Retry every failed webhook ticket once:
 

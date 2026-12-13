@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
@@ -26,6 +27,8 @@ from app.tickets.models import (
     TicketSource,
     TicketStatus,
 )
+from app.trace import recording
+from app.trace.context import RunTrace, run_scope
 
 logger = logging.getLogger(__name__)
 
@@ -147,23 +150,83 @@ async def process_ticket(
 async def _run_agent(
     pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket, *, demo_mode: bool
 ) -> Ticket:
+    run = await recording.start_processing_run(pool, claimed.id)
+    try:
+        return await _run_traced_agent(pool, agent, claimed, run, demo_mode=demo_mode)
+    finally:
+        if not run.persisted:
+            await asyncio.shield(recording.save_run(pool, run))
+
+
+async def _run_traced_agent(
+    pool: AsyncConnectionPool,
+    agent: TicketAgent,
+    claimed: Ticket,
+    run: RunTrace,
+    *,
+    demo_mode: bool,
+) -> Ticket:
     ticket_id = claimed.id
     try:
-        with ticket_scope(str(ticket_id)):
+        with ticket_scope(str(ticket_id)), run_scope(run):
             outcome = await agent.start(ticket_input(claimed))
+            run.stop_clock()
     except AgentNodeError as error:
-        return await asyncio.shield(
-            _fail(pool, ticket_id, error.safe_message, error.failure_reason)
+        return await _commit_with_run(
+            pool, ticket_id, run, _marks_failed(ticket_id, error.safe_message, error.failure_reason)
         )
     except Exception as error:
         logger.error(
             "Agent run for ticket %s failed outside a node: %s", ticket_id, type(error).__name__
         )
         message = f"agent run failed ({type(error).__name__})"
-        return await asyncio.shield(_fail(pool, ticket_id, message))
+        return await _commit_with_run(pool, ticket_id, run, _marks_failed(ticket_id, message))
 
     columns = outcome_columns(outcome, claimed.source, demo_mode=demo_mode)
-    return await asyncio.shield(_save(pool, ticket_id, columns))
+    run.finish(outcome.status)
+    return await _commit_with_run(pool, ticket_id, run, _updates(ticket_id, columns))
+
+
+TicketChange = Callable[[AsyncConnection], Awaitable[None]]
+
+
+def _updates(ticket_id: UUID, columns: dict[str, Any]) -> TicketChange:
+    async def change(conn: AsyncConnection) -> None:
+        await repository.update_ticket(conn, ticket_id, columns)
+
+    return change
+
+
+def _marks_failed(
+    ticket_id: UUID, message: str, failure_reason: FailureReason | None = None
+) -> TicketChange:
+    async def change(conn: AsyncConnection) -> None:
+        await repository.mark_failed(conn, ticket_id, message, failure_reason)
+
+    return change
+
+
+async def _commit_with_run(
+    pool: AsyncConnectionPool, ticket_id: UUID, run: RunTrace, change: TicketChange
+) -> Ticket:
+    try:
+        return await asyncio.shield(_commit(pool, ticket_id, run, change))
+    except asyncio.CancelledError:
+        raise
+    except BaseException as error:
+        run.persisted = False
+        if run.status != "failed":
+            run.fail(error)
+        raise
+
+
+async def _commit(
+    pool: AsyncConnectionPool, ticket_id: UUID, run: RunTrace, change: TicketChange
+) -> Ticket:
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+        await change(conn)
+        await recording.save_run_within(conn, run)
+        return await _require_ticket(conn, ticket_id)
 
 
 async def unprocessed_webhook_tickets(
@@ -186,6 +249,35 @@ async def decide_ticket(
     decided_by: str,
     demo_mode: bool,
 ) -> Ticket:
+    runs: list[RunTrace] = []
+    try:
+        return await _decide(
+            pool, agent, ticket_id, decision, runs, decided_by=decided_by, demo_mode=demo_mode
+        )
+    except TicketNotAwaitingApproval:
+        raise
+    except BaseException as error:
+        for run in runs:
+            run.persisted = False
+            if run.status not in ("failed", "cancelled"):
+                run.fail(error)
+        raise
+    finally:
+        for run in runs:
+            if run.steps and not run.persisted:
+                await asyncio.shield(recording.save_run(pool, run))
+
+
+async def _decide(
+    pool: AsyncConnectionPool,
+    agent: TicketAgent,
+    ticket_id: UUID,
+    decision: HumanDecision,
+    runs: list[RunTrace],
+    *,
+    decided_by: str,
+    demo_mode: bool,
+) -> Ticket:
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         locked = await repository.lock_status(conn, ticket_id)
         if locked is None:
@@ -194,21 +286,35 @@ async def decide_ticket(
         if status != "awaiting_approval":
             raise TicketNotAwaitingApproval(status)
         try:
-            outcome = await agent.resume(str(ticket_id), decision, decided_by)
+            with run_scope(_new_run(runs, ticket_id)) as run:
+                outcome = await agent.resume(str(ticket_id), decision, decided_by)
+                run.stop_clock()
+            repaired = False
         except NotAwaitingApproval:
-            outcome = await _finished_outcome(agent, ticket_id)
-            await repository.update_ticket(
-                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
-            )
+            with run_scope(_new_run(runs, ticket_id)) as run:
+                outcome = await _finished_outcome(agent, ticket_id)
+                run.stop_clock()
+            repaired = True
+        await repository.update_ticket(
+            conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
+        )
+        if repaired:
             logger.warning("Ticket %s: row repaired from its finished agent run", ticket_id)
-        else:
-            await repository.update_ticket(
-                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
-            )
-            return await _require_ticket(conn, ticket_id)
-    raise TicketNotAwaitingApproval(
-        outcome.status, f"ticket was already decided ({outcome.status})"
-    )
+        run.finish(outcome.status)
+        if run.steps:
+            await recording.save_run_within(conn, run)
+        ticket = await _require_ticket(conn, ticket_id)
+    if repaired:
+        raise TicketNotAwaitingApproval(
+            outcome.status, f"ticket was already decided ({outcome.status})"
+        )
+    return ticket
+
+
+def _new_run(runs: list[RunTrace], ticket_id: UUID) -> RunTrace:
+    run = RunTrace(ticket_id=ticket_id, kind="resume")
+    runs.append(run)
+    return run
 
 
 async def mark_for_reprocessing(
@@ -381,26 +487,9 @@ async def _require_ticket(conn: AsyncConnection, ticket_id: UUID) -> Ticket:
     return ticket
 
 
-async def _save(pool: AsyncConnectionPool, ticket_id: UUID, columns: dict[str, Any]) -> Ticket:
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.update_ticket(conn, ticket_id, columns)
-        return await _require_ticket(conn, ticket_id)
-
-
 async def _release(pool: AsyncConnectionPool, ticket_id: UUID) -> None:
     try:
         async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
             await repository.release_claim(conn, ticket_id)
     except Exception as error:
         logger.error("Could not release interrupted ticket %s: %s", ticket_id, type(error).__name__)
-
-
-async def _fail(
-    pool: AsyncConnectionPool,
-    ticket_id: UUID,
-    message: str,
-    failure_reason: FailureReason | None = None,
-) -> Ticket:
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
-        await repository.mark_failed(conn, ticket_id, message, failure_reason)
-        return await _require_ticket(conn, ticket_id)

@@ -18,6 +18,7 @@ ORDER_CATEGORIES: frozenset[Category] = frozenset({"order_status", "refund", "re
 
 LOOKUP_ORDER_TOOL = "lookup_order"
 FIND_ORDERS_TOOL = "find_orders_by_email"
+SEARCH_POLICIES_TOOL = "search_policies"
 ORDER_NOT_FOUND_RESULT = "not found"
 NO_ORDERS_RESULT = "no orders"
 

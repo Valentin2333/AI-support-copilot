@@ -24,6 +24,8 @@ from app.tickets.models import (
     TicketStatus,
 )
 from app.tickets.repository import InvalidCursor
+from app.trace import service as trace
+from app.trace.models import TicketTrace
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +121,26 @@ async def get_ticket(request: Request, ticket_id: UUID) -> Ticket:
             pool_of(request), ticket_id, active_embedding_model(settings)
         )
     except service.TicketNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
+    except (PoolTimeout, psycopg.Error) as error:
+        raise database_unavailable(error) from error
+
+
+@router.get(
+    "/{ticket_id}/trace",
+    description=(
+        "How the agent worked on one ticket: its runs (processing, reprocessing and the run\n"
+        "after a human decision), each run's steps with start time, duration and outcome, and\n"
+        "under each step its LLM attempts and tool calls, plus totals. Holds no prompt, reply\n"
+        "or customer text. Tickets processed before step timings existed have\n"
+        "`timings_available` false and only their untraced calls, grouped by purpose."
+    ),
+    responses=_NOT_FOUND | _UNAVAILABLE,
+)
+async def get_trace(request: Request, ticket_id: UUID) -> TicketTrace:
+    try:
+        return await trace.get_trace(pool_of(request), ticket_id)
+    except trace.TraceTicketNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
     except (PoolTimeout, psycopg.Error) as error:
         raise database_unavailable(error) from error

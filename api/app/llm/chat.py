@@ -25,6 +25,7 @@ from app.llm.call_log import (
 )
 from app.llm.daily_budget import check_daily_budget
 from app.llm.retry import backoff_delay, is_retryable
+from app.trace.context import current_run_id, current_step
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +288,8 @@ def mock_record(
         error_type=None if error is None else type(error).__name__,
         latency_ms=elapsed_ms(started, time.perf_counter()),
         ticket_id=current_ticket_id(),
+        run_id=current_run_id(),
+        step=current_step(),
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=prompt_tokens + completion_tokens,
@@ -322,6 +325,8 @@ class CutOffAttempt:
             error_type=error_type,
             latency_ms=elapsed_ms(self.started, time.perf_counter()),
             ticket_id=current_ticket_id(),
+            run_id=current_run_id(),
+            step=current_step(),
             attempt=self.attempt,
             fallback_used=self.plan.is_fallback,
         )

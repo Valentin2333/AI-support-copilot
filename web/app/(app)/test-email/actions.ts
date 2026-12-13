@@ -104,6 +104,7 @@ export async function createTestEmail(values: TestEmailValues): Promise<TestEmai
         "Check that TEST_FORM_SECRET is the same on the dashboard and the API. No ticket was created.",
       );
     case "unreachable":
+    case "timeout":
       return refusal(
         "danger",
         "Can't reach the Support Copilot API",

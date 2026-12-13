@@ -23,6 +23,7 @@ from app.agent.schemas import (
     NO_ORDERS_RESULT,
     ORDER_CATEGORIES,
     ORDER_NOT_FOUND_RESULT,
+    SEARCH_POLICIES_TOOL,
     DraftReply,
     HumanDecisionRecord,
     PolicyHitRecord,
@@ -36,6 +37,7 @@ from app.llm.chat import StructuredChat
 from app.orders.models import Order
 from app.orders.provider import OrdersProvider, normalize_order_number
 from app.rag.search import MAX_QUERY_CHARS, PolicyHit
+from app.trace.context import tool_scope
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +79,8 @@ class AgentNodes:
         ticket = state["ticket"]
         number = state.get("order_number")
         if number:
-            order = await self.deps.orders.get_order(number)
+            with tool_scope(LOOKUP_ORDER_TOOL):
+                order = await self.deps.orders.get_order(number)
             if order is None:
                 arguments = {"order_number": number}
                 call = tool_call(LOOKUP_ORDER_TOOL, arguments, ORDER_NOT_FOUND_RESULT)
@@ -101,7 +104,8 @@ class AgentNodes:
             )
 
         email = ticket["customer_email"]
-        orders = await self.deps.orders.find_orders_by_email(email)
+        with tool_scope(FIND_ORDERS_TOOL):
+            orders = await self.deps.orders.find_orders_by_email(email)
         if not orders:
             call = tool_call(FIND_ORDERS_TOOL, {"email": email}, NO_ORDERS_RESULT)
             return AgentState(
@@ -121,11 +125,12 @@ class AgentNodes:
 
     async def search_policies(self, state: AgentState) -> AgentState:
         query = search_query(state)
-        hits = await self.deps.search_policies(query, POLICY_SEARCH_K)
+        with tool_scope(SEARCH_POLICIES_TOOL):
+            hits = await self.deps.search_policies(query, POLICY_SEARCH_K)
         records = [hit_record(hit) for hit in hits]
         found = ", ".join(hit.chunk_id for hit in hits) or "nothing"
         call = tool_call(
-            "search_policies",
+            SEARCH_POLICIES_TOOL,
             {"query": query, "k": POLICY_SEARCH_K},
             f"{len(hits)} chunk(s): {found}",
         )

@@ -1,5 +1,6 @@
 export type LoadErrorKind =
   | "unreachable"
+  | "timeout"
   | "not_configured"
   | "unavailable"
   | "not_found"
@@ -17,6 +18,7 @@ export function loadErrorCopy(kind: LoadErrorKind): { title: string; body: strin
         body: "Your work is not lost. Try again in a moment.",
       };
     case "unreachable":
+    case "timeout":
       return {
         title: "Can't reach the Support Copilot API",
         body: "Check that the API is running, then try again.",

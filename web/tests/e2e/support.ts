@@ -84,7 +84,19 @@ export async function getSummary(): Promise<{ by_status: Record<string, number> 
   return response.json();
 }
 
+const SCRATCH_DATABASE = /^e2e_[a-z0-9_]+$/;
+
+export function scratchDatabase(): string {
+  const name = process.env.E2E_DB_NAME ?? "";
+  if (!SCRATCH_DATABASE.test(name))
+    throw new Error(
+      `E2E_DB_NAME must name a throwaway database whose name starts with e2e_ (got "${name}"); the tests refuse to change any other database (see web/README.md)`,
+    );
+  return name;
+}
+
 export function runSql(statement: string) {
+  const database = scratchDatabase();
   const container = process.env.E2E_DB_CONTAINER ?? "support-copilot-db-1";
   execFileSync("docker", [
     "exec",
@@ -93,7 +105,7 @@ export function runSql(statement: string) {
     "-U",
     "copilot",
     "-d",
-    process.env.E2E_DB_NAME ?? "copilot",
+    database,
     "-v",
     "ON_ERROR_STOP=1",
     "-c",

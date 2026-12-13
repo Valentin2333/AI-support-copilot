@@ -1,0 +1,128 @@
+{
+  "ticket_id": "00000000-0000-0000-0000-00000000a001",
+  "timings_available": true,
+  "runs": [
+    {
+      "id": "525a34c7-b27b-45d4-a1cc-c44e99603c2b",
+      "kind": "process",
+      "status": "failed",
+      "error_type": "Abandoned",
+      "started_at": "2026-12-11T10:00:00Z",
+      "duration_ms": 120,
+      "steps": []
+    },
+    {
+      "id": "a7ffed15-401b-433c-aa4a-1436a62cf2d9",
+      "kind": "reprocess",
+      "status": "running",
+      "error_type": null,
+      "started_at": "2026-12-11T10:00:00Z",
+      "duration_ms": null,
+      "steps": [
+        {
+          "step": "classify",
+          "started_at": "2026-12-11T10:00:00Z",
+          "duration_ms": 10,
+          "status": "ok",
+          "error_type": null,
+          "llm_calls": [
+            {
+              "id": "62f93100-05b5-46ca-a89d-3d7cab184d5b",
+              "purpose": "classify",
+              "model_requested": "openrouter/test/model",
+              "model_used": "test/model",
+              "provider": "openrouter",
+              "attempt": 1,
+              "fallback_used": false,
+              "status": "ok",
+              "error_type": null,
+              "latency_ms": 100,
+              "prompt_tokens": 50,
+              "completion_tokens": 10,
+              "total_tokens": 60,
+              "tokens_estimated": false,
+              "cost_usd": 0.0001,
+              "cost_source": "provider",
+              "is_mock": false,
+              "recorded_at": "2026-12-11T10:00:00Z"
+            }
+          ],
+          "tool_calls": []
+        },
+        {
+          "step": "draft_reply",
+          "started_at": "2026-12-11T10:00:00Z",
+          "duration_ms": null,
+          "status": "running",
+          "error_type": null,
+          "llm_calls": [
+            {
+              "id": "2fdf99bd-ab4e-42f1-be2d-13088f65691f",
+              "purpose": "draft",
+              "model_requested": "openrouter/test/model",
+              "model_used": "test/model",
+              "provider": "openrouter",
+              "attempt": 1,
+              "fallback_used": false,
+              "status": "ok",
+              "error_type": null,
+              "latency_ms": 100,
+              "prompt_tokens": 50,
+              "completion_tokens": 10,
+              "total_tokens": 60,
+              "tokens_estimated": false,
+              "cost_usd": 0.0001,
+              "cost_source": "provider",
+              "is_mock": false,
+              "recorded_at": "2026-12-11T10:00:00Z"
+            }
+          ],
+          "tool_calls": []
+        }
+      ]
+    }
+  ],
+  "untraced_llm_calls": [
+    {
+      "purpose": "draft",
+      "step": "draft_reply",
+      "llm_calls": [
+        {
+          "id": "33438c6f-5072-4908-99e8-57ebb6255945",
+          "purpose": "draft",
+          "model_requested": "openrouter/test/model",
+          "model_used": "test/model",
+          "provider": "openrouter",
+          "attempt": 1,
+          "fallback_used": false,
+          "status": "ok",
+          "error_type": null,
+          "latency_ms": 100,
+          "prompt_tokens": 50,
+          "completion_tokens": 10,
+          "total_tokens": 60,
+          "tokens_estimated": false,
+          "cost_usd": 0.0001,
+          "cost_source": "provider",
+          "is_mock": false,
+          "recorded_at": "2026-12-11T10:00:00Z"
+        }
+      ]
+    }
+  ],
+  "untraced_tool_calls": [],
+  "totals": {
+    "runs": 2,
+    "wall_time_ms": 120,
+    "llm_calls": 3,
+    "llm_errors": 0,
+    "llm_latency_ms": 300,
+    "prompt_tokens": 150,
+    "completion_tokens": 30,
+    "total_tokens": 180,
+    "tokens_estimated": false,
+    "cost_usd": 0.0003,
+    "known_cost_usd": 0.0003,
+    "calls_without_cost": 0
+  }
+}

@@ -18,11 +18,13 @@ from app.llm.call_log import (
     CostSource,
     LLMCallRecord,
     Purpose,
+    as_uuid,
     record_call,
     set_logger_metadata,
     take_invalid_output,
 )
 from app.llm.retry import is_timeout
+from app.trace.context import STEP_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +135,8 @@ def _common_fields(
             kwargs.get("custom_llm_provider") or logging_payload(kwargs).get("custom_llm_provider")
         ),
         "ticket_id": _str_or_none(meta.get("ticket_id")),
+        "run_id": as_uuid(_str_or_none(meta.get("run_id"))),
+        "step": meta.get("step") if meta.get("step") in STEP_NAMES else None,
         "attempt": int(meta.get("attempt", 1)),
         "fallback_used": bool(meta.get("fallback_used", False)),
         "latency_ms": max(0, round((end_time - start_time).total_seconds() * 1000)),

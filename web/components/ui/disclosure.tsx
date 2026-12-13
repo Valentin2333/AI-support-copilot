@@ -11,6 +11,7 @@ export function Disclosure({
   headingLevel,
   className,
   buttonClassName,
+  headingClassName = "font-semibold text-heading",
   meta,
 }: {
   summary: ReactNode;
@@ -19,6 +20,7 @@ export function Disclosure({
   headingLevel?: 2 | 3;
   className?: string;
   buttonClassName?: string;
+  headingClassName?: string;
   meta?: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -46,8 +48,8 @@ export function Disclosure({
   return (
     <div className={className}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {headingLevel ? <Heading className="font-semibold text-heading">{button}</Heading> : button}
-        {meta ? <span className="text-small text-fg-tertiary">{meta}</span> : null}
+        {headingLevel ? <Heading className={headingClassName}>{button}</Heading> : button}
+        {meta ? <span className="min-w-0 text-small text-fg-tertiary">{meta}</span> : null}
       </div>
       <div id={panelId} hidden={!open} className="pt-3">
         {children}

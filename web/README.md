@@ -40,9 +40,9 @@ CI runs everything except the browser tests (job "Web" in `.github/workflows/ci.
 
 ## End-to-end tests
 
-The Playwright suite runs against a real API and database, so it covers the BFF, the session, the signed test form and the outbox for real. It changes tickets, so use a development database.
+The Playwright suite runs against a real API and database, so it covers the BFF, the session, the signed test form and the outbox for real. It creates tickets and changes some of them directly in SQL, so run it only against a throwaway database whose name starts with `e2e_`; the SQL helper refuses any other name, including the default `copilot`.
 
-1. Start the database: `docker compose up -d db` (from the repository root).
+1. Start the database and create a throwaway one: `docker compose up -d db`, then `docker exec support-copilot-db-1 createdb -U copilot e2e_run` (from the repository root; any name that starts with `e2e_`). Drop it when you are done: `docker exec support-copilot-db-1 dropdb -U copilot e2e_run`.
 2. In one shell, export the same throwaway values for the API and the dashboard (never commit them):
 
    ```bash
@@ -52,13 +52,21 @@ The Playwright suite runs against a real API and database, so it covers the BFF,
    export SESSION_SECRET=$(openssl rand -hex 24) DASHBOARD_PASSWORD=e2e-$(openssl rand -hex 8)
    export TEST_FORM_MAX_PER_HOUR=500 TEST_FORM_MAX_PER_DAY=2000
    export DASHBOARD_API_URL=http://127.0.0.1:8100
+   export DATABASE_URL=postgresql://copilot:copilot@127.0.0.1:5433/e2e_run E2E_DB_NAME=e2e_run
    ```
 
-3. Start the API from `api/`: `uv run python -m app.migrate`, `uv run python -m app.tickets.seed_demo --extra 60`, then `uv run uvicorn app.main:app --host 127.0.0.1 --port 8100 --loop asyncio:SelectorEventLoop`.
+3. Start the API from `api/`: `uv run python -m app.migrate`, `uv run python -m app.rag.ingest`, `uv run python -m app.tickets.seed_demo --extra 60`, then `uv run uvicorn app.main:app --host 127.0.0.1 --port 8100 --loop asyncio:SelectorEventLoop`.
 4. Start the dashboard from `web/` in a shell with the same variables: `pnpm dev`.
 5. Install the browser once (`pnpm exec playwright install chromium`) and run `pnpm e2e`.
 
-The tests need `WEBHOOK_SECRET` and `OUTBOX_SECRET` only to play n8n's part: they create an email-workflow ticket, approve it in the browser, claim it from the outbox and report a failed send, then retry it in the browser. One test marks a ticket's draft as promising money directly in the database container (`docker exec support-copilot-db-1 psql …`; set `E2E_DB_CONTAINER` and `E2E_DB_NAME` if yours differ), because mock-mode drafts never do and the required checkbox would otherwise go untested.
+The tests need `WEBHOOK_SECRET` and `OUTBOX_SECRET` only to play n8n's part: they create an email-workflow ticket, approve it in the browser, claim it from the outbox and report a failed send, then retry it in the browser.
+
+Some tests change tickets directly in SQL through `docker exec <container> psql` (`tests/e2e/support.ts`), to make states the mock model never produces: a draft that promises money (so the required checkbox is tested), a stuck or processing ticket, and the agent trace's failed, broken, running, retried and older-run cases. Each test changes only tickets it created, and the trace tests put back what they changed when they finish. Two variables control where that SQL goes:
+
+| Variable | Required | What it is |
+|---|---|---|
+| `E2E_DB_NAME` | yes, for the tests that use SQL | The throwaway database the API under test uses. Must start with `e2e_` (lowercase letters, digits and `_`); any other value, or none, makes those tests fail before they touch a database. |
+| `E2E_DB_CONTAINER` | no (default `support-copilot-db-1`) | The Postgres container that holds it. |
 
 Only failed sign-ins count toward the sign-in limit, so repeated full runs do not trip it.
 
