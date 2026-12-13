@@ -2,7 +2,16 @@
 
 import { CaretRight } from "@phosphor-icons/react/ssr";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useId, useState, useTransition } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { Badge, Tag } from "@/components/ui/badge";
 import { linkClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -25,19 +34,26 @@ import type {
 } from "@/lib/schemas";
 import {
   allTraceCalls,
+  type BarKind,
   barGeometry,
-  callDetail,
+  barKind,
+  callDetailItems,
+  callsSummary,
   distinctModels,
   hasTraceContent,
+  type MetaItem,
   purposeGroupLabel,
   purposeLabel,
   runDuration,
+  runErrorText,
   runStatusView,
   runSummary,
+  type StepState,
   stepFacts,
   stepLabel,
   stepMeta,
   stepOffsetMs,
+  stepState,
   totalCost,
   traceMeta,
 } from "@/lib/trace";
@@ -45,36 +61,94 @@ import {
 const VISIBLE_RUNS = 3;
 const TITLE = "Agent trace";
 
+const focusRequest: { ticketId: string | null } = { ticketId: null };
+
+function requestTraceFocus(ticketId: string) {
+  focusRequest.ticketId = ticketId;
+}
+
+function takeTraceFocus(ticketId: string): boolean {
+  if (focusRequest.ticketId !== ticketId) return false;
+  focusRequest.ticketId = null;
+  return true;
+}
+
+type TraceContext = { ticketStatus: TicketStatus; renderedAt: number | null };
+
 export function AgentTrace({
   trace,
   ticketStatus,
   toolCalls,
+  renderedAt = null,
 }: {
   trace: TicketTrace;
   ticketStatus: TicketStatus;
   toolCalls: ToolCall[];
+  renderedAt?: number | null;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!takeTraceFocus(trace.ticket_id)) return;
+    sectionRef.current?.querySelector<HTMLButtonElement>("h2 button")?.focus();
+  }, [trace.ticket_id]);
   return (
-    <section aria-label={TITLE} data-testid="agent-trace" className="@container min-w-0">
+    <section
+      ref={sectionRef}
+      aria-label={TITLE}
+      data-testid="agent-trace"
+      className="@container min-w-0"
+    >
       <Disclosure
         summary={TITLE}
         headingLevel={2}
-        meta={traceMeta(trace, ticketStatus)}
+        meta={<MetaItems items={traceMeta(trace, ticketStatus).map((text) => ({ text }))} />}
         defaultOpen={ticketStatus === "failed"}
       >
-        <TraceBody trace={trace} ticketStatus={ticketStatus} toolCalls={toolCalls} />
+        <TraceBody trace={trace} context={{ ticketStatus, renderedAt }} toolCalls={toolCalls} />
       </Disclosure>
     </section>
   );
 }
 
+function MetaItems({ items, className }: { items: MetaItem[]; className?: string }) {
+  return (
+    <span data-testid="meta-items" className={className}>
+      {items.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list built in this order on every render
+        <span key={index}>
+          {index > 0 ? " " : null}
+          <span
+            className={cn(
+              "whitespace-nowrap",
+              item.warning && "inline-flex items-center gap-1 text-attention-fg",
+            )}
+          >
+            {item.warning ? (
+              <StateIcon name="Warning" size={16} className="self-center text-attention-icon" />
+            ) : null}
+            {item.text}
+            {index < items.length - 1 ? (
+              <>
+                <span aria-hidden="true" className="text-fg-tertiary">
+                  {" ·"}
+                </span>
+                <span className="sr-only">,</span>
+              </>
+            ) : null}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function TraceBody({
   trace,
-  ticketStatus,
+  context,
   toolCalls,
 }: {
   trace: TicketTrace;
-  ticketStatus: TicketStatus;
+  context: TraceContext;
   toolCalls: ToolCall[];
 }) {
   const lookedUp = <LookedUp calls={toolCalls} />;
@@ -96,7 +170,7 @@ function TraceBody({
         </p>
         <Totals trace={trace} />
       </div>
-      {trace.timings_available ? <Runs runs={trace.runs} ticketStatus={ticketStatus} /> : null}
+      {trace.timings_available ? <Runs runs={trace.runs} context={context} /> : null}
       <Untraced trace={trace} />
       {lookedUp}
     </div>
@@ -108,6 +182,7 @@ function Totals({ trace }: { trace: TicketTrace }) {
   const calls = allTraceCalls(trace);
   const cost = totalCost(totals, calls);
   const models = distinctModels(calls);
+  const counts = callsSummary(trace);
   return (
     <div className="space-y-3">
       <dl
@@ -122,8 +197,23 @@ function Totals({ trace }: { trace: TicketTrace }) {
             formatTraceDuration(totals.wall_time_ms)
           )}
         </Total>
-        <Total label="LLM calls">{formatNumber(totals.llm_calls)}</Total>
-        <Total label="LLM time">{formatTraceDuration(totals.llm_latency_ms)}</Total>
+        <Total
+          label="LLM calls"
+          caption={
+            counts.attempts > counts.calls
+              ? `${plural(counts.attempts, "attempt")}, retries included`
+              : null
+          }
+        >
+          {formatNumber(counts.calls)}
+        </Total>
+        <Total label="LLM time">
+          {totals.llm_calls === 0 ? (
+            <span className="text-fg-tertiary">None</span>
+          ) : (
+            formatTraceDuration(totals.llm_latency_ms)
+          )}
+        </Total>
         <Total
           label="Tokens"
           caption={`${formatNumber(totals.prompt_tokens)} prompt, ${formatNumber(totals.completion_tokens)} completion`}
@@ -176,7 +266,7 @@ function Total({
   );
 }
 
-function Runs({ runs, ticketStatus }: { runs: TraceRun[]; ticketStatus: TicketStatus }) {
+function Runs({ runs, context }: { runs: TraceRun[]; context: TraceContext }) {
   const [showAll, setShowAll] = useState(false);
   const listId = useId();
   const hidden = Math.max(0, runs.length - VISIBLE_RUNS);
@@ -200,13 +290,13 @@ function Runs({ runs, ticketStatus }: { runs: TraceRun[]; ticketStatus: TicketSt
           </button>
           <div id={listId} hidden={!showAll} className="space-y-6">
             {earlier.map(({ run, number }) => (
-              <RunSection key={run.id} run={run} number={number} ticketStatus={ticketStatus} />
+              <RunSection key={run.id} run={run} number={number} context={context} />
             ))}
           </div>
         </div>
       ) : null}
       {latest.map(({ run, number }) => (
-        <RunSection key={run.id} run={run} number={number} ticketStatus={ticketStatus} />
+        <RunSection key={run.id} run={run} number={number} context={context} />
       ))}
     </div>
   );
@@ -215,35 +305,49 @@ function Runs({ runs, ticketStatus }: { runs: TraceRun[]; ticketStatus: TicketSt
 function RunSection({
   run,
   number,
-  ticketStatus,
+  context,
 }: {
   run: TraceRun;
   number: number;
-  ticketStatus: TicketStatus;
+  context: TraceContext;
 }) {
   const headingId = useId();
   const summaryId = useId();
   const kind = knownLabel(RUN_KIND_LABEL, run.kind);
-  const duration = runDuration(run, ticketStatus);
+  const duration = runDuration(run, context.ticketStatus);
+  const errorText = runErrorText(run, context.ticketStatus);
   return (
     <section aria-labelledby={headingId} data-testid="trace-run" className="space-y-2">
       <h3 id={headingId} className="font-semibold text-body text-fg">
         Run {number} · {kind.known ? kind.text : <span className="font-mono">{kind.text}</span>}
       </h3>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-fg-secondary">
-        <RunStatus run={run} ticketStatus={ticketStatus} />
-        {run.status === "failed" && run.error_type ? (
-          <span className="min-w-0 font-mono wrap-anywhere">{run.error_type}</span>
+      <p data-testid="run-line" className="text-small text-fg-secondary">
+        <span className="whitespace-nowrap">
+          <RunStatus run={run} ticketStatus={context.ticketStatus} />
+          <Separator />
+        </span>{" "}
+        {errorText ? (
+          <>
+            <span className="font-mono wrap-anywhere">
+              {errorText}
+              <Separator />
+            </span>{" "}
+          </>
         ) : null}
-        {duration ? <span aria-hidden="true">·</span> : null}
-        {duration ? <span className="tabular">{duration}</span> : null}
-        <span aria-hidden="true">·</span>
-        <span>
+        {duration ? (
+          <>
+            <span className="whitespace-nowrap tabular">
+              {duration}
+              <Separator />
+            </span>{" "}
+          </>
+        ) : null}
+        <span className="whitespace-nowrap">
           started <LocalTime iso={run.started_at} seconds />
         </span>
-      </div>
+      </p>
       <p id={summaryId} data-testid="run-summary" className="text-small text-fg-secondary">
-        {runSummary(run)}
+        {runSummary(run, context.ticketStatus)}
       </p>
       {run.steps.length > 0 ? (
         <ol
@@ -257,11 +361,23 @@ function RunSection({
               key={`${step.step}-${index}`}
               run={run}
               step={step}
+              context={context}
             />
           ))}
         </ol>
       ) : null}
     </section>
+  );
+}
+
+function Separator() {
+  return (
+    <>
+      <span aria-hidden="true" className="text-fg-tertiary">
+        {"\u00a0·"}
+      </span>
+      <span className="sr-only">,</span>
+    </>
   );
 }
 
@@ -275,22 +391,37 @@ function RunStatus({ run, ticketStatus }: { run: TraceRun; ticketStatus: TicketS
   );
 }
 
-function StepRow({ run, step }: { run: TraceRun; step: TraceStep }) {
+const BAR_CLASSES: Record<BarKind, string> = {
+  ok: "bg-trace-bar",
+  error: "bg-trace-bar-error",
+  paused: "bg-trace-bar-paused",
+  running: "trace-bar-running",
+};
+
+function StepRow({
+  run,
+  step,
+  context,
+}: {
+  run: TraceRun;
+  step: TraceStep;
+  context: TraceContext;
+}) {
   const [open, setOpen] = useState(step.status === "error");
   const panelId = useId();
   const label = stepLabel(step.step);
-  const facts = stepFacts(step);
+  const state = stepState(run, step, context.ticketStatus);
+  const meta = stepMeta(stepFacts(step), state);
   const expandable = step.llm_calls.length > 0 || step.tool_calls.length > 0;
-  const geometry = barGeometry(run, step);
+  const geometry = barGeometry(run, step, context.ticketStatus, context.renderedAt);
   const offset = formatTraceDuration(stepOffsetMs(run, step), true);
   const name = <span className={cn("font-medium", !label.known && "font-mono")}>{label.text}</span>;
-  const meta = stepMeta(facts);
-  const recovered = facts.failedAttempts > 0 && step.status !== "error";
 
   return (
     <li
       data-testid="trace-step"
       data-status={step.status}
+      data-state={state}
       className="grid min-h-row grid-cols-trace-narrow gap-x-3 @trace:grid-cols-trace"
     >
       <div className="col-start-1 row-start-1 min-w-0">
@@ -318,10 +449,7 @@ function StepRow({ run, step }: { run: TraceRun; step: TraceStep }) {
       </div>
 
       <div className="col-start-2 row-start-1 flex min-h-6 items-center justify-end @trace:col-start-3">
-        <span className="tabular text-right text-small text-fg">
-          {formatTraceDuration(step.duration_ms)}
-          <span className="sr-only">, started {offset} after the run began</span>
-        </span>
+        <StepDuration step={step} state={state} offset={offset} />
       </div>
 
       <div className="col-span-2 row-start-2 py-1 @trace:col-span-1 @trace:col-start-2 @trace:row-start-1 @trace:py-2">
@@ -332,13 +460,10 @@ function StepRow({ run, step }: { run: TraceRun; step: TraceStep }) {
         >
           <span
             data-testid="trace-bar"
+            data-kind={barKind(state)}
             className={cn(
               "trace-bar absolute -inset-y-px min-w-0.5 rounded-xs",
-              step.status === "error"
-                ? "bg-trace-bar-error"
-                : step.status === "interrupted"
-                  ? "bg-trace-bar-paused"
-                  : "bg-trace-bar",
+              BAR_CLASSES[barKind(state)],
             )}
             style={{
               insetInlineStart: `${geometry.start * 100}%`,
@@ -348,13 +473,13 @@ function StepRow({ run, step }: { run: TraceRun; step: TraceStep }) {
         </div>
       </div>
 
-      <div className="col-span-2 row-start-3 min-w-0 space-y-0.5 pl-5.5 @trace:col-span-1 @trace:row-start-2">
-        <StepMeta
-          meta={meta}
-          failed={recovered ? facts.failedAttempts : 0}
-          fallback={facts.fallback}
-        />
-        <StepStatus step={step} />
+      <div className="col-span-2 row-start-3 min-w-0 space-y-0.5 pl-5.5 @trace:col-span-2 @trace:col-start-1 @trace:row-start-2">
+        {meta.length > 0 ? (
+          <p className="text-caption text-fg-tertiary">
+            <MetaItems items={meta} />
+          </p>
+        ) : null}
+        <StepStatus step={step} state={state} />
       </div>
 
       {expandable ? (
@@ -372,40 +497,38 @@ function StepRow({ run, step }: { run: TraceRun; step: TraceStep }) {
   );
 }
 
-function StepMeta({
-  meta,
-  failed,
-  fallback,
+function StepDuration({
+  step,
+  state,
+  offset,
 }: {
-  meta: string[];
-  failed: number;
-  fallback: boolean;
+  step: TraceStep;
+  state: StepState;
+  offset: string;
 }) {
-  const items: ReactNode[] = meta.map((text) => text);
-  if (failed > 0)
-    items.push(
-      <span className="inline-flex items-center gap-1 text-attention-fg">
-        <StateIcon name="Warning" size={16} className="text-attention-icon" />
-        {formatNumber(failed)} failed
-      </span>,
+  const hidden = <span className="sr-only">, started {offset} after the run began</span>;
+  if (state === "running")
+    return (
+      <span className="inline-flex items-center gap-1 text-small text-fg-secondary">
+        <StateIcon name="CircleNotch" size={16} className="text-icon" />
+        Running
+        {hidden}
+      </span>
     );
-  if (fallback) items.push("fallback model");
-  if (items.length === 0) return null;
+  const text =
+    state === "unfinished" || step.duration_ms === null
+      ? "No end recorded"
+      : formatTraceDuration(step.duration_ms);
   return (
-    <p className="flex flex-wrap items-center gap-x-1.5 text-caption text-fg-tertiary">
-      {items.map((item, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list built in this order on every render
-        <span key={index} className="inline-flex items-center gap-x-1.5">
-          {index > 0 ? <span aria-hidden="true">·</span> : null}
-          {item}
-        </span>
-      ))}
-    </p>
+    <span className="tabular text-right text-small text-fg">
+      {text}
+      {hidden}
+    </span>
   );
 }
 
-function StepStatus({ step }: { step: TraceStep }) {
-  if (step.status === "error")
+function StepStatus({ step, state }: { step: TraceStep; state: StepState }) {
+  if (state === "error")
     return (
       <p className="flex items-start gap-1 text-small text-danger-fg">
         <span className="flex h-(--text-small--line-height) shrink-0 items-center">
@@ -416,14 +539,21 @@ function StepStatus({ step }: { step: TraceStep }) {
         </span>
       </p>
     );
-  if (step.status === "interrupted")
+  if (state === "unfinished")
+    return (
+      <p className="flex items-center gap-1 text-small text-attention-fg">
+        <StateIcon name="Warning" size={16} className="text-attention-icon" />
+        Did not finish
+      </p>
+    );
+  if (state === "interrupted")
     return (
       <p className="flex items-center gap-1 text-small text-fg-secondary">
         <StateIcon name="HandPalm" size={16} className="text-icon" />
         Waiting for a person
       </p>
     );
-  if (step.status !== "ok")
+  if (state === "other")
     return <p className="font-mono text-small text-fg-secondary wrap-anywhere">{step.status}</p>;
   return null;
 }
@@ -449,7 +579,7 @@ function CallLists({
       {sortedCalls.length > 0 ? (
         <div className="space-y-1.5">
           <p id={llmId} className="text-caption text-fg-secondary">
-            LLM calls
+            LLM attempts
           </p>
           <ul aria-labelledby={llmId} className="space-y-2">
             {sortedCalls.map((call) => (
@@ -477,7 +607,6 @@ function CallLists({
 
 function LLMAttempt({ call, showAttempt }: { call: TraceLLMCall; showAttempt: boolean }) {
   const purpose = purposeLabel(call.purpose);
-  const detail = callDetail(call);
   return (
     <li data-testid="trace-llm-call" className="min-w-0 space-y-0.5">
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-small text-fg">
@@ -498,9 +627,7 @@ function LLMAttempt({ call, showAttempt }: { call: TraceLLMCall; showAttempt: bo
         {call.is_mock ? <Tag>Mock</Tag> : null}
       </p>
       <p className="text-caption text-fg-tertiary wrap-anywhere">
-        {detail.before}
-        {detail.cost ?? "unknown price"}
-        {detail.after}
+        <MetaItems items={callDetailItems(call).map((text) => ({ text }))} />
       </p>
     </li>
   );
@@ -523,7 +650,6 @@ function AttemptStatus({ call }: { call: TraceLLMCall }) {
 }
 
 function ToolLine({ tool }: { tool: TraceToolCall }) {
-  const timed = tool.started_at !== null && tool.duration_ms !== null;
   return (
     <li className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-small text-fg-secondary">
       <span className="min-w-0 font-mono text-fg wrap-anywhere">{tool.tool}</span>
@@ -531,7 +657,7 @@ function ToolLine({ tool }: { tool: TraceToolCall }) {
         ·
       </span>
       <span className="tabular">
-        {timed && tool.duration_ms !== null
+        {tool.started_at !== null && tool.duration_ms !== null
           ? formatTraceDuration(tool.duration_ms)
           : "No timing recorded"}
       </span>
@@ -604,7 +730,9 @@ function LookedUp({ calls }: { calls: ToolCall[] }) {
       summary="What the agent looked up"
       headingLevel={3}
       headingClassName="font-semibold text-body"
-      meta={`${plural(calls.length, "tool call")} · latest run`}
+      meta={
+        <MetaItems items={[{ text: plural(calls.length, "tool call") }, { text: "latest run" }]} />
+      }
       className="min-w-0"
     >
       <ol className="space-y-3">
@@ -659,34 +787,92 @@ export function AgentTraceSkeleton() {
 const ERROR_CAUSE: Partial<Record<LoadErrorKind, string>> = {
   unavailable: "The database is unavailable.",
   unreachable: "The API can't be reached.",
+  timeout: "The API took too long to answer.",
   not_configured: "The dashboard is not allowed to call the API.",
   not_found: "The API has no trace for this ticket.",
 };
 
+export const RENDER_ERROR_CAUSE = "Part of the trace could not be shown.";
+
 export function traceErrorText(kind: LoadErrorKind): string {
-  const cause = ERROR_CAUSE[kind];
+  return traceErrorTextFor(ERROR_CAUSE[kind] ?? null);
+}
+
+function traceErrorTextFor(cause: string | null): string {
   return cause
     ? `The agent trace could not be loaded. ${cause}`
     : "The agent trace could not be loaded.";
 }
 
-export function AgentTraceError({ kind }: { kind: LoadErrorKind }) {
+function TraceErrorNotice({
+  ticketId,
+  text,
+  onRetry,
+}: {
+  ticketId: string;
+  text: string;
+  onRetry?: () => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!pending && takeTraceFocus(ticketId)) buttonRef.current?.focus();
+  }, [pending, ticketId]);
   return (
     <section aria-label={TITLE} data-testid="agent-trace" className="min-w-0 space-y-2">
       <StaticHeading />
       <Notice tone="danger" compact>
-        {traceErrorText(kind)}{" "}
+        <span data-testid="trace-error">{text}</span>{" "}
         <button
+          ref={buttonRef}
           type="button"
-          disabled={pending}
-          onClick={() => startTransition(() => router.refresh())}
-          className={cn(linkClasses, "disabled:cursor-not-allowed")}
+          aria-disabled={pending || undefined}
+          onClick={() => {
+            if (pending) return;
+            requestTraceFocus(ticketId);
+            onRetry?.();
+            startTransition(() => router.refresh());
+          }}
+          className={cn(linkClasses, "aria-disabled:cursor-not-allowed")}
         >
           Try again
         </button>
       </Notice>
     </section>
   );
+}
+
+export function AgentTraceError({ ticketId, kind }: { ticketId: string; kind: LoadErrorKind }) {
+  return <TraceErrorNotice ticketId={ticketId} text={traceErrorText(kind)} />;
+}
+
+type BoundaryProps = { ticketId: string; resetKey: number | null; children: ReactNode };
+
+export class TraceErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("The agent trace could not be rendered", error, info.componentStack);
+  }
+
+  override componentDidUpdate(previous: BoundaryProps) {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey)
+      this.setState({ failed: false });
+  }
+
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <TraceErrorNotice
+        ticketId={this.props.ticketId}
+        text={traceErrorTextFor(RENDER_ERROR_CAUSE)}
+        onRetry={() => this.setState({ failed: false })}
+      />
+    );
+  }
 }

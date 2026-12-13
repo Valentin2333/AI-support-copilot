@@ -1,4 +1,10 @@
-import { formatNumber, formatTraceDuration, formatUsd, plural } from "./format";
+import {
+  formatNumber,
+  formatTraceDuration,
+  formatUsd,
+  formatUsdLowerBound,
+  plural,
+} from "./format";
 import {
   knownLabel,
   LLM_PURPOSE_LABEL,
@@ -16,10 +22,43 @@ import type {
   TraceTotals,
 } from "./schemas";
 
+export const ABANDONED = "Abandoned";
+
 export type BarGeometry = { start: number; width: number };
+
+export type StepState = "ok" | "error" | "interrupted" | "running" | "unfinished" | "other";
+
+export type BarKind = "ok" | "error" | "paused" | "running";
 
 export function isWorking(status: TicketStatus): boolean {
   return status === "received" || status === "processing";
+}
+
+export function isLiveRun(run: TraceRun, ticketStatus: TicketStatus): boolean {
+  return run.status === "running" && isWorking(ticketStatus);
+}
+
+export function runDidNotFinish(run: TraceRun, ticketStatus: TicketStatus): boolean {
+  if (run.status === "running") return !isWorking(ticketStatus);
+  return run.status === "failed" && run.error_type === ABANDONED;
+}
+
+export function stepState(run: TraceRun, step: TraceStep, ticketStatus: TicketStatus): StepState {
+  if (step.status === "running") return isLiveRun(run, ticketStatus) ? "running" : "unfinished";
+  if (step.status === "error") return step.error_type === ABANDONED ? "unfinished" : "error";
+  if (step.status === "ok" || step.status === "interrupted") return step.status;
+  return "other";
+}
+
+export function barKind(state: StepState): BarKind {
+  if (state === "running") return "running";
+  if (state === "error") return "error";
+  if (state === "interrupted" || state === "unfinished") return "paused";
+  return "ok";
+}
+
+function isFinished(state: StepState): boolean {
+  return state !== "running" && state !== "unfinished";
 }
 
 function msBetween(from: string, to: string): number {
@@ -31,17 +70,41 @@ export function stepOffsetMs(run: TraceRun, step: TraceStep): number {
   return Math.max(0, msBetween(run.started_at, step.started_at));
 }
 
-export function runScale(run: TraceRun): number {
+function finishedEnd(run: TraceRun, step: TraceStep): number {
+  return stepOffsetMs(run, step) + Math.max(0, step.duration_ms ?? 0);
+}
+
+export function runScale(
+  run: TraceRun,
+  ticketStatus: TicketStatus,
+  renderedAt: number | null = null,
+): number {
+  const ends = run.steps.map((step) => finishedEnd(run, step));
+  if (isLiveRun(run, ticketStatus)) {
+    const elapsed = renderedAt === null ? 0 : renderedAt - Date.parse(run.started_at);
+    const running = run.steps
+      .filter((step) => step.status === "running")
+      .map((step) => stepOffsetMs(run, step) + 1);
+    const largest = Math.max(0, Number.isFinite(elapsed) ? elapsed : 0, ...ends, ...running);
+    return largest > 0 ? largest : 1;
+  }
   if (run.duration_ms !== null && run.duration_ms > 0) return run.duration_ms;
-  const ends = run.steps.map((step) => stepOffsetMs(run, step) + Math.max(0, step.duration_ms));
   const largest = Math.max(0, ...ends);
   return largest > 0 ? largest : 1;
 }
 
-export function barGeometry(run: TraceRun, step: TraceStep): BarGeometry {
-  const scale = runScale(run);
+export function barGeometry(
+  run: TraceRun,
+  step: TraceStep,
+  ticketStatus: TicketStatus = "approved",
+  renderedAt: number | null = null,
+): BarGeometry {
+  const scale = runScale(run, ticketStatus, renderedAt);
   const start = Math.min(stepOffsetMs(run, step) / scale, 0.99);
-  const width = Math.min(Math.max(0, step.duration_ms) / scale, 1 - start);
+  const state = stepState(run, step, ticketStatus);
+  if (state === "running") return { start, width: 1 - start };
+  if (state === "unfinished") return { start, width: 0 };
+  const width = Math.min(Math.max(0, step.duration_ms ?? 0) / scale, 1 - start);
   return { start, width };
 }
 
@@ -53,8 +116,22 @@ export function purposeLabel(purpose: string) {
   return knownLabel(LLM_PURPOSE_LABEL, purpose);
 }
 
+export function hasUnknownPrice(call: TraceLLMCall): boolean {
+  if (call.cost_usd !== null) return false;
+  return call.prompt_tokens !== null || call.completion_tokens !== null || call.status === "ok";
+}
+
+export function attemptCost(call: TraceLLMCall): string {
+  if (call.cost_usd !== null) return formatUsd(call.cost_usd);
+  return hasUnknownPrice(call) ? "unknown price" : "no charge recorded";
+}
+
 export function knownCost(calls: TraceLLMCall[]): number {
   return calls.reduce((sum, call) => sum + (call.cost_usd ?? 0), 0);
+}
+
+export function countCalls(calls: TraceLLMCall[]): number {
+  return calls.filter((call) => call.attempt <= 1).length;
 }
 
 export function allTraceCalls(trace: TicketTrace): TraceLLMCall[] {
@@ -77,29 +154,43 @@ export function totalCost(totals: TraceTotals, calls: TraceLLMCall[]): CostText 
     totals.calls_without_cost > 0
       ? `${plural(totals.calls_without_cost, "call")} had no known price`
       : null;
-  if (!calls.some((call) => call.cost_usd !== null))
-    return { text: "Unknown", caption, unknown: true };
-  const sum = totals.known_cost_usd ?? knownCost(calls);
-  return { text: `at least ${formatUsd(sum)}`, caption, unknown: false };
+  const known = totals.known_cost_usd ?? knownCost(calls);
+  if (known <= 0) return { text: "Unknown", caption, unknown: true };
+  return { text: formatUsdLowerBound(known), caption, unknown: false };
 }
 
-function metaCost(cost: CostText): string {
-  return cost.unknown ? "cost unknown" : cost.text;
+export function callsSummary(trace: TicketTrace): { calls: number; attempts: number } {
+  return { calls: countCalls(allTraceCalls(trace)), attempts: trace.totals.llm_calls };
 }
 
-export function traceMeta(trace: TicketTrace, ticketStatus: TicketStatus): string {
+export function hasTraceContent(trace: TicketTrace): boolean {
+  return (
+    trace.runs.length > 0 ||
+    trace.totals.llm_calls > 0 ||
+    trace.untraced_llm_calls.length > 0 ||
+    trace.untraced_tool_calls.length > 0
+  );
+}
+
+export function traceMeta(trace: TicketTrace, ticketStatus: TicketStatus): string[] {
   const { totals } = trace;
-  const calls = plural(totals.llm_calls, "LLM call");
-  if (trace.runs.length === 0 && totals.llm_calls === 0) return "No runs yet";
-  if (isWorking(ticketStatus) && trace.runs.some((run) => run.status === "running"))
-    return `Running · ${calls} so far`;
-  const cost = metaCost(totalCost(totals, allTraceCalls(trace)));
-  if (!trace.timings_available) return `${calls} · ${cost} · no timeline`;
-  const parts = [plural(totals.runs, "run"), calls, cost];
+  if (!hasTraceContent(trace)) return ["No runs yet"];
+  const { calls } = callsSummary(trace);
+  const callText = plural(calls, "LLM call");
+  if (trace.runs.some((run) => isLiveRun(run, ticketStatus)))
+    return ["Running", `${callText} so far`];
+  const cost = totalCost(totals, allTraceCalls(trace));
+  const costText = cost.unknown ? "cost unknown" : cost.text;
+  if (!trace.timings_available) {
+    if (totals.llm_calls === 0 && trace.untraced_tool_calls.length > 0)
+      return [plural(trace.untraced_tool_calls.length, "lookup"), "no timeline"];
+    return [callText, costText, "no timeline"];
+  }
+  const parts = [plural(totals.runs, "run"), callText, costText];
   if (totals.wall_time_ms !== null)
     parts.push(`${formatTraceDuration(totals.wall_time_ms)} agent time`);
   if (totals.llm_errors > 0) parts.push(plural(totals.llm_errors, "failed attempt"));
-  return parts.join(" · ");
+  return parts;
 }
 
 function firstMax<T>(items: T[], value: (item: T) => number): T | null {
@@ -115,67 +206,126 @@ function firstMax<T>(items: T[], value: (item: T) => number): T | null {
   return best;
 }
 
-export function runSummary(run: TraceRun): string {
-  const { steps } = run;
-  if (steps.length === 0)
-    return run.duration_ms === null ? "No steps recorded yet." : "No steps were recorded.";
-  const count = plural(steps.length, "step");
-  const parts = [
-    run.duration_ms === null
-      ? `${count} so far.`
-      : `${count} in ${formatTraceDuration(run.duration_ms)}.`,
-  ];
-  const slowest = firstMax(steps, (step) => step.duration_ms);
+function stepHasUnknownPrice(step: TraceStep): boolean {
+  return step.llm_calls.some(hasUnknownPrice);
+}
+
+function costSentences(steps: TraceStep[]): string[] {
+  const costliest = firstMax(steps, (step) => knownCost(step.llm_calls));
+  const highest = costliest && knownCost(costliest.llm_calls) > 0 ? costliest : null;
+  const unknown = steps.filter(stepHasUnknownPrice);
+  const sentences: string[] = [];
+  if (highest) {
+    const amount = knownCost(highest.llm_calls);
+    const label = stepLabel(highest.step).text;
+    if (unknown.length === 0) sentences.push(`Highest cost: ${label}, ${formatUsd(amount)}.`);
+    else {
+      const text = stepHasUnknownPrice(highest) ? formatUsdLowerBound(amount) : formatUsd(amount);
+      sentences.push(`Highest known cost: ${label}, ${text}.`);
+    }
+  }
+  if (unknown.length > 0)
+    sentences.push(
+      `Price unknown for: ${unknown.map((step) => stepLabel(step.step).text).join(", ")}.`,
+    );
+  return sentences;
+}
+
+function headSentence(
+  run: TraceRun,
+  ticketStatus: TicketStatus,
+  finished: TraceStep[],
+  running: TraceStep | undefined,
+): string {
+  const total = run.steps.length;
+  if (isLiveRun(run, ticketStatus)) {
+    if (total === 0) return "No steps recorded yet.";
+    const head = `${plural(finished.length, "step")} finished so far.`;
+    return running ? `${head} ${stepLabel(running.step).text} is running.` : head;
+  }
+  if (runDidNotFinish(run, ticketStatus)) {
+    if (total === 0) return "No steps were recorded before it stopped.";
+    return `${plural(total, "step")} recorded before it stopped.`;
+  }
+  if (total === 0) return "No steps were recorded.";
+  if (run.duration_ms === null) return `${plural(total, "step")}.`;
+  return `${plural(total, "step")} in ${formatTraceDuration(run.duration_ms)}.`;
+}
+
+export function runSummary(run: TraceRun, ticketStatus: TicketStatus = "approved"): string {
+  const states = run.steps.map((step) => ({ step, state: stepState(run, step, ticketStatus) }));
+  const finished = states.filter(({ state }) => isFinished(state)).map(({ step }) => step);
+  const running = states.find(({ state }) => state === "running")?.step;
+  const parts = [headSentence(run, ticketStatus, finished, running)];
+  const slowest = firstMax(finished, (step) => step.duration_ms ?? 0);
   if (slowest)
     parts.push(
-      `Slowest step: ${stepLabel(slowest.step).text}, ${formatTraceDuration(slowest.duration_ms)}.`,
+      `Slowest step: ${stepLabel(slowest.step).text}, ${formatTraceDuration(slowest.duration_ms ?? 0)}.`,
     );
-  const costliest = firstMax(steps, (step) => knownCost(step.llm_calls));
-  if (costliest && knownCost(costliest.llm_calls) > 0)
-    parts.push(
-      `Highest cost: ${stepLabel(costliest.step).text}, ${formatUsd(knownCost(costliest.llm_calls))}.`,
-    );
-  const failed = steps.find((step) => step.status === "error");
+  const priced = states.filter(({ state }) => state !== "running").map(({ step }) => step);
+  parts.push(...costSentences(priced));
+  const failed = states.find(({ state }) => state === "error")?.step;
   if (failed)
     parts.push(
       `Failed at ${stepLabel(failed.step).text}: ${failed.error_type ?? "unknown error"}.`,
     );
-  const paused = steps.find((step) => step.status === "interrupted");
+  const paused = states.find(({ state }) => state === "interrupted")?.step;
   if (paused) parts.push(`Paused at ${stepLabel(paused.step).text} for a person's decision.`);
   return parts.join(" ");
 }
 
 export type StepFacts = {
-  logicalCalls: number;
+  calls: number;
   attempts: number;
-  retried: boolean;
   failedAttempts: number;
   fallback: boolean;
-  cost: number;
   tools: number;
+  failedTools: number;
+  knownCost: number;
+  unknownPrice: boolean;
 };
 
 export function stepFacts(step: TraceStep): StepFacts {
-  const calls = step.llm_calls;
-  const firsts = calls.filter((call) => call.attempt <= 1).length;
+  const llm = step.llm_calls;
   return {
-    logicalCalls: calls.length > 0 ? Math.max(1, firsts) : 0,
-    attempts: calls.length,
-    retried: calls.some((call) => call.attempt > 1),
-    failedAttempts: calls.filter((call) => call.status !== "ok").length,
-    fallback: calls.some((call) => call.fallback_used),
-    cost: knownCost(calls),
+    calls: countCalls(llm),
+    attempts: llm.length,
+    failedAttempts: llm.filter((call) => call.status !== "ok").length,
+    fallback: llm.some((call) => call.fallback_used),
     tools: step.tool_calls.length,
+    failedTools: step.tool_calls.filter((tool) => tool.status === "error").length,
+    knownCost: knownCost(llm),
+    unknownPrice: stepHasUnknownPrice(step),
   };
 }
 
-export function stepMeta(facts: StepFacts): string[] {
-  const parts: string[] = [];
-  if (facts.logicalCalls > 0) parts.push(plural(facts.logicalCalls, "LLM call"));
-  if (facts.tools > 0) parts.push(plural(facts.tools, "tool call"));
-  if (facts.cost > 0) parts.push(formatUsd(facts.cost));
-  if (facts.retried) parts.push(plural(facts.attempts, "attempt"));
-  return parts;
+export function stepCost(facts: StepFacts): string | null {
+  if (facts.unknownPrice)
+    return facts.knownCost > 0 ? formatUsdLowerBound(facts.knownCost) : "cost unknown";
+  return facts.knownCost > 0 ? formatUsd(facts.knownCost) : null;
+}
+
+export type MetaItem = { text: string; warning?: boolean };
+
+export function stepMeta(facts: StepFacts, state: StepState): MetaItem[] {
+  const showFailures = state !== "error";
+  const counts: MetaItem[] = [];
+  if (facts.calls > 0) counts.push({ text: plural(facts.calls, "LLM call") });
+  if (facts.attempts > facts.calls) counts.push({ text: plural(facts.attempts, "attempt") });
+  if (showFailures && facts.failedAttempts > 0)
+    counts.push({ text: plural(facts.failedAttempts, "failed attempt"), warning: true });
+  const items = [...counts];
+  if (facts.fallback) items.push({ text: "fallback model" });
+  if (facts.tools > 0) items.push({ text: plural(facts.tools, "tool call") });
+  if (showFailures && facts.failedTools > 0)
+    items.push({ text: plural(facts.failedTools, "failed tool call"), warning: true });
+  const cost = stepCost(facts);
+  if (cost) items.push({ text: cost });
+  if (state === "running" && counts.length > 0) {
+    const first = items[0];
+    if (first) items[0] = { ...first, text: `${first.text} so far` };
+  }
+  return items;
 }
 
 export type RunStatusView =
@@ -190,15 +340,21 @@ const DECIDED_RUN_STATUSES = new Set([
   "failed",
 ]);
 
+const DID_NOT_FINISH: RunStatusView = {
+  kind: "badge",
+  tone: "attention",
+  icon: "Warning",
+  label: "Did not finish",
+};
+
 export function runStatusView(run: TraceRun, ticketStatus: TicketStatus): RunStatusView {
+  if (runDidNotFinish(run, ticketStatus)) return DID_NOT_FINISH;
   if (DECIDED_RUN_STATUSES.has(run.status)) {
     const meta = TICKET_STATUS[run.status as TicketStatus];
     return { kind: "badge", tone: meta.tone, icon: meta.icon, label: meta.label };
   }
   if (run.status === "running")
-    return isWorking(ticketStatus)
-      ? { kind: "badge", tone: "info", icon: "CircleNotch", label: "Running" }
-      : { kind: "badge", tone: "attention", icon: "Warning", label: "Did not finish" };
+    return { kind: "badge", tone: "info", icon: "CircleNotch", label: "Running" };
   if (run.status === "cancelled")
     return {
       kind: "badge",
@@ -209,9 +365,14 @@ export function runStatusView(run: TraceRun, ticketStatus: TicketStatus): RunSta
   return { kind: "raw", value: run.status };
 }
 
+export function runErrorText(run: TraceRun, ticketStatus: TicketStatus): string | null {
+  if (run.status !== "failed" || runDidNotFinish(run, ticketStatus)) return null;
+  return run.error_type;
+}
+
 export function runDuration(run: TraceRun, ticketStatus: TicketStatus): string | null {
+  if (runDidNotFinish(run, ticketStatus)) return "No end recorded";
   if (run.duration_ms !== null) return formatTraceDuration(run.duration_ms);
-  if (run.status === "running" && !isWorking(ticketStatus)) return "No end recorded";
   return null;
 }
 
@@ -223,29 +384,14 @@ export function callTokens(call: TraceLLMCall): string {
   return call.tokens_estimated ? `${text} (estimated)` : text;
 }
 
-export function callDetail(call: TraceLLMCall): {
-  before: string;
-  cost: string | null;
-  after: string;
-} {
-  const before = `${formatTraceDuration(call.latency_ms)} · ${callTokens(call)} · `;
-  const cost = call.cost_usd === null ? null : formatUsd(call.cost_usd);
-  const extras: string[] = [];
-  if (call.model_used !== call.model_requested) extras.push(`asked for ${call.model_requested}`);
-  if (call.provider) extras.push(`via ${call.provider}`);
-  return { before, cost, after: extras.map((extra) => ` · ${extra}`).join("") };
+export function callDetailItems(call: TraceLLMCall): string[] {
+  const items = [formatTraceDuration(call.latency_ms), callTokens(call), attemptCost(call)];
+  if (call.model_used !== call.model_requested) items.push(`asked for ${call.model_requested}`);
+  if (call.provider) items.push(`via ${call.provider}`);
+  return items;
 }
 
 export function purposeGroupLabel(purpose: string, step: string | null): string {
-  const head = purposeLabel(purpose).text;
-  return step === null ? `${head} · outside the agent` : `${head} · ${stepLabel(step).text}`;
-}
-
-export function hasTraceContent(trace: TicketTrace): boolean {
-  return (
-    trace.runs.length > 0 ||
-    trace.totals.llm_calls > 0 ||
-    trace.untraced_llm_calls.length > 0 ||
-    trace.untraced_tool_calls.length > 0
-  );
+  if (step !== null) return `${stepLabel(step).text} step`;
+  return `${purposeLabel(purpose).text} · outside the agent`;
 }

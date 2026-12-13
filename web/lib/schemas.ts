@@ -200,8 +200,8 @@ export type TraceToolCall = z.infer<typeof traceToolCall>;
 export const traceStep = z.object({
   step: openEnum(TRACE_STEPS),
   started_at: isoDateTime,
-  duration_ms: z.number(),
-  status: openEnum(["ok", "error", "interrupted"]),
+  duration_ms: z.number().nullable(),
+  status: openEnum(["running", "ok", "error", "interrupted"]),
   error_type: z.string().nullable(),
   llm_calls: z.array(traceLLMCall),
   tool_calls: z.array(traceToolCall),

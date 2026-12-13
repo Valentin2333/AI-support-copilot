@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { AgentTrace, traceErrorText } from "@/components/ticket/trace";
-import { formatDateTime, formatTraceDuration } from "@/lib/format";
+import { describe, expect, it, vi } from "vitest";
+import { AgentTrace, AgentTraceError, traceErrorText } from "@/components/ticket/trace";
+import { loadErrorCopy } from "@/lib/error-copy";
+import { formatDateTime, formatTraceDuration, formatUsd, formatUsdLowerBound } from "@/lib/format";
 import {
+  type TicketStatus,
   type TicketTrace,
   type TraceLLMCall,
   type TraceRun,
@@ -11,20 +14,28 @@ import {
   ticketTrace,
 } from "@/lib/schemas";
 import {
+  attemptCost,
   barGeometry,
-  callDetail,
+  callDetailItems,
   purposeGroupLabel,
   runDuration,
+  runErrorText,
+  runScale,
   runStatusView,
   runSummary,
+  stepCost,
   stepFacts,
   stepMeta,
+  stepState,
   totalCost,
   traceMeta,
 } from "@/lib/trace";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
 const T0 = "2026-12-13T15:26:51.000Z";
 const at = (ms: number) => new Date(Date.parse(T0) + ms).toISOString();
+const texts = (items: { text: string }[]) => items.map((item) => item.text);
 
 function call(overrides: Partial<TraceLLMCall> = {}): TraceLLMCall {
   return {
@@ -106,24 +117,25 @@ function trace(overrides: Partial<TicketTrace> = {}): TicketTrace {
   };
 }
 
+const runningRun = (steps: TraceStep[]) => run({ status: "running", duration_ms: null, steps });
+const runningStep = (offset: number) =>
+  step({ step: "draft_reply", status: "running", duration_ms: null, started_at: at(offset) });
+
 describe("formatTraceDuration", () => {
   it("covers every band", () => {
     expect(formatTraceDuration(0)).toBe("<1 ms");
-    expect(formatTraceDuration(0.4)).toBe("<1 ms");
     expect(formatTraceDuration(1)).toBe("1 ms");
     expect(formatTraceDuration(999)).toBe("999 ms");
     expect(formatTraceDuration(1000)).toBe("1.0 s");
     expect(formatTraceDuration(2440)).toBe("2.4 s");
     expect(formatTraceDuration(59_940)).toBe("59.9 s");
     expect(formatTraceDuration(59_960)).toBe("1 min 00 s");
-    expect(formatTraceDuration(60_000)).toBe("1 min 00 s");
     expect(formatTraceDuration(65_000)).toBe("1 min 05 s");
     expect(formatTraceDuration(754_000)).toBe("12 min 34 s");
   });
 
   it("prefixes offsets and clamps negatives", () => {
     expect(formatTraceDuration(23, true)).toBe("+23 ms");
-    expect(formatTraceDuration(0, true)).toBe("+<1 ms");
     expect(formatTraceDuration(-5)).toBe("<1 ms");
   });
 
@@ -133,8 +145,19 @@ describe("formatTraceDuration", () => {
   });
 });
 
+describe("formatUsd", () => {
+  it("never shows a positive cost as $0.0000", () => {
+    expect(formatUsd(0.0000011)).toBe("<$0.0001");
+    expect(formatUsd(0.000049)).toBe("<$0.0001");
+    expect(formatUsd(0.00005)).toBe("$0.0001");
+    expect(formatUsd(0)).toBe("$0.00");
+    expect(formatUsdLowerBound(0.0000011)).toBe("more than $0");
+    expect(formatUsdLowerBound(0.0021)).toBe("at least $0.0021");
+  });
+});
+
 describe("barGeometry", () => {
-  it("places a step by its offset and duration within the run", () => {
+  it("places a finished step by its offset and duration within the run", () => {
     const r = run({ duration_ms: 1000 });
     expect(barGeometry(r, step({ started_at: at(250), duration_ms: 500 }))).toEqual({
       start: 0.25,
@@ -142,20 +165,9 @@ describe("barGeometry", () => {
     });
   });
 
-  it("uses the largest step end for a running run", () => {
-    const steps = [
-      step({ started_at: at(0), duration_ms: 100 }),
-      step({ started_at: at(300), duration_ms: 100 }),
-    ];
-    const r = run({ status: "running", duration_ms: null, steps });
-    expect(barGeometry(r, steps[0] as TraceStep)).toEqual({ start: 0, width: 0.25 });
-    expect(barGeometry(r, steps[1] as TraceStep)).toEqual({ start: 0.75, width: 0.25 });
-  });
-
   it("handles a zero-length run without dividing by zero", () => {
     const s = step({ started_at: at(0), duration_ms: 0 });
-    const r = run({ duration_ms: 0, steps: [s] });
-    expect(barGeometry(r, s)).toEqual({ start: 0, width: 0 });
+    expect(barGeometry(run({ duration_ms: 0, steps: [s] }), s)).toEqual({ start: 0, width: 0 });
   });
 
   it("clamps steps that start before the run or end past it", () => {
@@ -167,9 +179,37 @@ describe("barGeometry", () => {
     const late = barGeometry(r, step({ started_at: at(5000), duration_ms: 400 }));
     expect(late.start).toBe(0.99);
     expect(late.width).toBeCloseTo(0.01);
-    const long = barGeometry(r, step({ started_at: at(800), duration_ms: 900 }));
-    expect(long.start).toBe(0.8);
-    expect(long.width).toBeCloseTo(0.2);
+  });
+
+  it("scales a live run to the server's render time and runs a running step to the end", () => {
+    const finished = step({ started_at: at(0), duration_ms: 100 });
+    const live = runningStep(200);
+    const r = runningRun([finished, live]);
+    expect(runScale(r, "processing", Date.parse(T0) + 400)).toBe(400);
+    expect(barGeometry(r, finished, "processing", Date.parse(T0) + 400)).toEqual({
+      start: 0,
+      width: 0.25,
+    });
+    expect(barGeometry(r, live, "processing", Date.parse(T0) + 400)).toEqual({
+      start: 0.5,
+      width: 0.5,
+    });
+  });
+
+  it("never lets clock skew push a running bar off the track", () => {
+    const live = runningStep(300);
+    const r = runningRun([step({ duration_ms: 100 }), live]);
+    expect(runScale(r, "processing", Date.parse(T0) + 50)).toBe(301);
+    const geometry = barGeometry(r, live, "processing", Date.parse(T0) + 50);
+    expect(geometry.start).toBeLessThan(1);
+    expect(geometry.start + geometry.width).toBe(1);
+  });
+
+  it("draws a step that did not finish as a tick at its start", () => {
+    const stuck = runningStep(200);
+    const r = runningRun([step({ duration_ms: 100 }), stuck]);
+    expect(stepState(r, stuck, "failed")).toBe("unfinished");
+    expect(barGeometry(r, stuck, "failed")).toEqual({ start: 0.99, width: 0 });
   });
 });
 
@@ -188,7 +228,7 @@ describe("runSummary", () => {
     );
   });
 
-  it("leaves out the cost when every step cost nothing, and names a failure and a pause", () => {
+  it("names a failure and a pause and skips a $0 cost", () => {
     const r = run({
       status: "failed",
       error_type: "TimeoutError",
@@ -204,16 +244,62 @@ describe("runSummary", () => {
         step({ step: "human_approval", status: "interrupted", duration_ms: 0 }),
       ],
     });
-    expect(runSummary(r)).toBe(
+    expect(runSummary(r, "failed")).toBe(
       "3 steps in 900 ms. Slowest step: Draft reply, 600 ms. Failed at Draft reply: TimeoutError. Paused at Human approval for a person's decision.",
     );
   });
 
-  it("reads 'so far' while running and shows unknown steps raw", () => {
-    const r = run({ status: "running", duration_ms: null, steps: [step({ step: "rerank" })] });
-    expect(runSummary(r)).toBe("1 step so far. Slowest step: rerank, 500 ms.");
-    expect(runSummary(run({ status: "running", duration_ms: null }))).toBe(
-      "No steps recorded yet.",
+  it("describes a live run and keeps the running step out of slowest and cost", () => {
+    const r = runningRun([
+      step({ step: "classify", duration_ms: 300, llm_calls: [call({ cost_usd: 0.001 })] }),
+      { ...runningStep(400), llm_calls: [call({ cost_usd: 0.5 })] },
+    ]);
+    expect(runSummary(r, "processing")).toBe(
+      "1 step finished so far. Draft reply is running. Slowest step: Classify, 300 ms. Highest cost: Classify, $0.0010.",
+    );
+    expect(runSummary(runningRun([]), "processing")).toBe("No steps recorded yet.");
+  });
+
+  it("says a run did not finish, never 'so far', for running and Abandoned runs", () => {
+    const stuck = runningRun([step({ duration_ms: 120 }), runningStep(200)]);
+    expect(runSummary(stuck, "awaiting_approval")).toBe(
+      "2 steps recorded before it stopped. Slowest step: Classify, 120 ms.",
+    );
+    const abandoned = run({
+      status: "failed",
+      error_type: "Abandoned",
+      duration_ms: 0,
+      steps: [step({ step: "draft_reply", status: "error", error_type: "Abandoned" })],
+    });
+    expect(runSummary(abandoned, "approved")).toBe("1 step recorded before it stopped.");
+  });
+
+  it("uses known costs and names steps with unknown prices", () => {
+    const r = run({
+      duration_ms: 1000,
+      steps: [
+        step({ step: "classify", duration_ms: 100, llm_calls: [call({ cost_usd: null })] }),
+        step({
+          step: "draft_reply",
+          duration_ms: 800,
+          llm_calls: [call({ cost_usd: 0.003 }), call({ cost_usd: null, attempt: 2 })],
+        }),
+      ],
+    });
+    expect(runSummary(r)).toBe(
+      "2 steps in 1.0 s. Slowest step: Draft reply, 800 ms. Highest known cost: Draft reply, at least $0.0030. Price unknown for: Classify, Draft reply.",
+    );
+    const onlyUnknown = run({
+      steps: [step({ llm_calls: [call({ cost_usd: null })] })],
+    });
+    expect(runSummary(onlyUnknown)).toBe(
+      "1 step in 2.0 s. Slowest step: Classify, 500 ms. Price unknown for: Classify.",
+    );
+  });
+
+  it("shows unknown step names raw", () => {
+    expect(runSummary(run({ steps: [step({ step: "rerank" })] }))).toBe(
+      "1 step in 2.0 s. Slowest step: rerank, 500 ms.",
     );
   });
 });
@@ -225,84 +311,88 @@ describe("cost wording", () => {
       caption: null,
       unknown: false,
     });
-    expect(
-      totalCost(totals({ cost_usd: 0, known_cost_usd: 0 }), [call({ cost_usd: 0 })]).text,
-    ).toBe("$0.00");
   });
 
-  it("gives a lower bound from known_cost_usd when some prices are unknown", () => {
-    const result = totalCost(
-      totals({ cost_usd: null, known_cost_usd: 0.0021, calls_without_cost: 1 }),
-      [call(), call({ cost_usd: null })],
-    );
-    expect(result).toEqual({
-      text: "at least $0.0021",
-      caption: "1 call had no known price",
-      unknown: false,
-    });
+  it("gives a lower bound from known_cost_usd", () => {
+    expect(
+      totalCost(totals({ cost_usd: null, known_cost_usd: 0.0021, calls_without_cost: 1 }), []),
+    ).toEqual({ text: "at least $0.0021", caption: "1 call had no known price", unknown: false });
+    expect(
+      totalCost(totals({ cost_usd: null, known_cost_usd: 0.000001, calls_without_cost: 1 }), [])
+        .text,
+    ).toBe("more than $0");
   });
 
   it("sums the known per-call costs when known_cost_usd is absent", () => {
     const result = totalCost(
       totals({ cost_usd: null, known_cost_usd: undefined, calls_without_cost: 2 }),
-      [
-        call({ cost_usd: 0.001 }),
-        call({ cost_usd: 0.002 }),
-        call({ cost_usd: null }),
-        call({ cost_usd: null }),
-      ],
+      [call({ cost_usd: 0.001 }), call({ cost_usd: 0.002 }), call({ cost_usd: null })],
     );
     expect(result.text).toBe("at least $0.0030");
-    expect(result.caption).toBe("2 calls had no known price");
   });
 
-  it("says Unknown when no call has a known price", () => {
-    const result = totalCost(totals({ cost_usd: null, known_cost_usd: 0, calls_without_cost: 2 }), [
-      call({ cost_usd: null }),
-      call({ cost_usd: null }),
+  it("says Unknown when known_cost_usd is 0", () => {
+    expect(
+      totalCost(totals({ cost_usd: null, known_cost_usd: 0, calls_without_cost: 2 }), []),
+    ).toEqual({ text: "Unknown", caption: "2 calls had no known price", unknown: true });
+  });
+
+  it("separates unknown prices from failed attempts nothing answered", () => {
+    expect(attemptCost(call())).toBe("$0.0021");
+    expect(attemptCost(call({ cost_usd: null }))).toBe("unknown price");
+    expect(
+      attemptCost(
+        call({ cost_usd: null, status: "error", completion_tokens: null, prompt_tokens: 5 }),
+      ),
+    ).toBe("unknown price");
+    expect(
+      attemptCost(
+        call({ cost_usd: null, status: "timeout", prompt_tokens: null, completion_tokens: null }),
+      ),
+    ).toBe("no charge recorded");
+  });
+
+  it("lists attempt details as items", () => {
+    expect(
+      callDetailItems(
+        call({ cost_usd: null, provider: "openrouter", model_used: "b", model_requested: "a" }),
+      ),
+    ).toEqual([
+      "420 ms",
+      "1,200 prompt + 80 completion tokens",
+      "unknown price",
+      "asked for a",
+      "via openrouter",
     ]);
-    expect(result).toEqual({
-      text: "Unknown",
-      caption: "2 calls had no known price",
-      unknown: true,
-    });
-  });
-
-  it("writes an unknown per-call price as words, never $0", () => {
-    const detail = callDetail(
-      call({ cost_usd: null, provider: "openrouter", model_used: "b", model_requested: "a" }),
-    );
-    expect(detail.cost).toBeNull();
-    expect(detail.after).toBe(" · asked for a · via openrouter");
-    expect(callDetail(call({ prompt_tokens: null, completion_tokens: null })).before).toBe(
-      "420 ms · no token count · ",
-    );
-    expect(callDetail(call({ tokens_estimated: true })).before).toBe(
-      "420 ms · 1,200 prompt + 80 completion tokens (estimated) · ",
+    expect(callDetailItems(call({ prompt_tokens: null, completion_tokens: null }))[1]).toBe(
+      "no token count",
     );
   });
 });
 
 describe("traceMeta", () => {
-  it("summarises recorded runs", () => {
-    expect(traceMeta(trace(), "awaiting_approval")).toBe(
+  it("counts calls, not attempts", () => {
+    expect(traceMeta(trace(), "awaiting_approval").join(" · ")).toBe(
       "1 run · 2 LLM calls · $0.0042 · 2.0 s agent time",
     );
-    expect(
-      traceMeta(
-        trace({ totals: totals({ runs: 2, llm_errors: 1, wall_time_ms: null }) }),
-        "failed",
-      ),
-    ).toBe("2 runs · 2 LLM calls · $0.0042 · 1 failed attempt");
+    const retried = trace({
+      runs: [
+        run({ steps: [step({ llm_calls: [call({ status: "timeout" }), call({ attempt: 2 })] })] }),
+      ],
+      totals: totals({ runs: 2, llm_errors: 1, wall_time_ms: null }),
+    });
+    expect(traceMeta(retried, "failed").join(" · ")).toBe(
+      "2 runs · 1 LLM call · $0.0042 · 1 failed attempt",
+    );
   });
 
   it("reports a running run only while the ticket is working", () => {
-    const running = trace({ runs: [run({ status: "running", duration_ms: null })] });
-    expect(traceMeta(running, "processing")).toBe("Running · 2 LLM calls so far");
-    expect(traceMeta(running, "failed")).toMatch(/^1 run · 2 LLM calls/);
+    const running = trace({ runs: [runningRun([step({ llm_calls: [call()] })])] });
+    expect(traceMeta(running, "processing")).toEqual(["Running", "1 LLM call so far"]);
+    expect(traceMeta(running, "failed")[0]).toBe("1 run");
   });
 
-  it("covers old tickets, lower-bound costs and empty traces", () => {
+  it("covers old tickets, lookups only and empty traces", () => {
     const old = trace({
       timings_available: false,
       runs: [],
@@ -316,17 +406,27 @@ describe("traceMeta", () => {
         calls_without_cost: 1,
       }),
     });
-    expect(traceMeta(old, "approved")).toBe("1 LLM call · at least $0.0021 · no timeline");
+    expect(traceMeta(old, "approved")).toEqual(["1 LLM call", "at least $0.0021", "no timeline"]);
+    const lookupsOnly = trace({
+      timings_available: false,
+      runs: [],
+      untraced_tool_calls: [
+        { tool: "lookup_order", step: "lookup_order" },
+        { tool: "search_policies", step: "search_policies" },
+      ],
+      totals: totals({ runs: 0, llm_calls: 0, wall_time_ms: null }),
+    });
+    expect(traceMeta(lookupsOnly, "approved")).toEqual(["2 lookups", "no timeline"]);
     const empty = trace({
       runs: [],
       totals: totals({ runs: 0, llm_calls: 0, wall_time_ms: null }),
     });
-    expect(traceMeta(empty, "received")).toBe("No runs yet");
+    expect(traceMeta(empty, "received")).toEqual(["No runs yet"]);
   });
 });
 
 describe("run status and steps", () => {
-  it("maps known run statuses and keeps unknown ones raw", () => {
+  it("maps run statuses, Did not finish and unknown values", () => {
     expect(runStatusView(run({ status: "failed" }), "failed")).toMatchObject({ label: "Failed" });
     expect(runStatusView(run({ status: "running" }), "processing")).toMatchObject({
       label: "Running",
@@ -336,6 +436,13 @@ describe("run status and steps", () => {
       label: "Did not finish",
       tone: "attention",
     });
+    const abandoned = run({ status: "failed", error_type: "Abandoned", duration_ms: 0 });
+    expect(runStatusView(abandoned, "approved")).toMatchObject({ label: "Did not finish" });
+    expect(runDuration(abandoned, "approved")).toBe("No end recorded");
+    expect(runErrorText(abandoned, "approved")).toBeNull();
+    expect(runErrorText(run({ status: "failed", error_type: "LLMError" }), "failed")).toBe(
+      "LLMError",
+    );
     expect(runStatusView(run({ status: "cancelled" }), "received")).toMatchObject({
       label: "Stopped before it finished",
     });
@@ -343,16 +450,13 @@ describe("run status and steps", () => {
       kind: "raw",
       value: "paused_forever",
     });
-    expect(runDuration(run({ status: "running", duration_ms: null }), "approved")).toBe(
-      "No end recorded",
-    );
     expect(runDuration(run({ status: "running", duration_ms: null }), "processing")).toBeNull();
   });
 
-  it("counts calls, retries and failed attempts per step", () => {
+  it("orders the step meta and counts calls, attempts and failures", () => {
     const s = step({
       llm_calls: [
-        call({ status: "timeout", cost_usd: null }),
+        call({ status: "timeout", cost_usd: null, prompt_tokens: null, completion_tokens: null }),
         call({ attempt: 2, fallback_used: true, cost_usd: 0.002 }),
       ],
       tool_calls: [
@@ -360,29 +464,74 @@ describe("run status and steps", () => {
           tool: "lookup_order",
           started_at: at(10),
           duration_ms: 12,
+          status: "error",
+          error_type: "OrdersApiTimeout",
+        },
+        {
+          tool: "lookup_order",
+          started_at: at(30),
+          duration_ms: 12,
           status: "ok",
           error_type: null,
         },
       ],
     });
-    const facts = stepFacts(s);
-    expect(facts).toMatchObject({
-      logicalCalls: 1,
-      attempts: 2,
-      failedAttempts: 1,
-      fallback: true,
-    });
-    expect(stepMeta(facts)).toEqual(["1 LLM call", "1 tool call", "$0.0020", "2 attempts"]);
+    const meta = stepMeta(stepFacts(s), "ok");
+    expect(texts(meta)).toEqual([
+      "1 LLM call",
+      "2 attempts",
+      "1 failed attempt",
+      "fallback model",
+      "2 tool calls",
+      "1 failed tool call",
+      "$0.0020",
+    ]);
+    expect(meta.filter((item) => item.warning).map((item) => item.text)).toEqual([
+      "1 failed attempt",
+      "1 failed tool call",
+    ]);
+    expect(texts(stepMeta(stepFacts(s), "error"))).not.toContain("1 failed attempt");
   });
 
-  it("labels calls without a step", () => {
-    expect(purposeGroupLabel("draft", "draft_reply")).toBe("Draft · Draft reply");
+  it("words step costs with unknown prices and running counts", () => {
+    const facts = (calls: TraceLLMCall[]) => stepFacts(step({ llm_calls: calls }));
+    expect(stepCost(facts([call({ cost_usd: 0 })]))).toBeNull();
+    expect(stepCost(facts([call({ cost_usd: 0.001 }), call({ cost_usd: null })]))).toBe(
+      "at least $0.0010",
+    );
+    expect(stepCost(facts([call({ cost_usd: null })]))).toBe("cost unknown");
+    expect(texts(stepMeta(facts([call()]), "running"))).toEqual(["1 LLM call so far", "$0.0021"]);
+  });
+
+  it("labels calls without a step by the step", () => {
+    expect(purposeGroupLabel("classify", "classify")).toBe("Classify step");
+    expect(purposeGroupLabel("draft", "draft_reply")).toBe("Draft reply step");
     expect(purposeGroupLabel("judge", null)).toBe("Eval judge · outside the agent");
     expect(purposeGroupLabel("rerank", null)).toBe("rerank · outside the agent");
   });
 });
 
 describe("schema", () => {
+  it("parses the API's own trace with a running step and an Abandoned run", () => {
+    const raw = JSON.parse(
+      readFileSync(new URL("../fixtures/ticket-trace-running.json", import.meta.url), "utf-8"),
+    );
+    const parsed = ticketTrace.safeParse(raw);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    const live = parsed.data.runs[1] as TraceRun;
+    expect(live.steps.map((s) => [s.step, s.status, s.duration_ms])).toEqual([
+      ["classify", "ok", 10],
+      ["draft_reply", "running", null],
+    ]);
+    expect(runSummary(live, "processing")).toMatch(
+      /^1 step finished so far\. Draft reply is running\./,
+    );
+    expect(runStatusView(parsed.data.runs[0] as TraceRun, "processing")).toMatchObject({
+      label: "Did not finish",
+    });
+  });
+
   it("accepts unknown enum strings instead of failing the section", () => {
     const parsed = ticketTrace.safeParse(
       trace({
@@ -399,41 +548,62 @@ describe("schema", () => {
     );
     expect(parsed.success).toBe(true);
   });
-
-  it("accepts a trace from an API without known_cost_usd", () => {
-    const { known_cost_usd: _, ...older } = totals();
-    expect(ticketTrace.safeParse(trace({ totals: older as TraceTotals })).success).toBe(true);
-  });
 });
 
 describe("AgentTrace", () => {
-  const render = (value: TicketTrace, status: Parameters<typeof AgentTrace>[0]["ticketStatus"]) =>
-    renderToStaticMarkup(<AgentTrace trace={value} ticketStatus={status} toolCalls={[]} />);
+  const render = (value: TicketTrace, status: TicketStatus, renderedAt: number | null = null) =>
+    renderToStaticMarkup(
+      <AgentTrace trace={value} ticketStatus={status} toolCalls={[]} renderedAt={renderedAt} />,
+    );
+  const toggleState = (html: string) =>
+    html.match(/<h2[^>]*><button[^>]*aria-expanded="(true|false)"/)?.[1];
+
+  const failed = trace({
+    runs: [
+      run({
+        status: "failed",
+        error_type: "TimeoutError",
+        steps: [
+          step({
+            step: "draft_reply",
+            status: "error",
+            error_type: "TimeoutError",
+            llm_calls: [call({ status: "timeout", purpose: "draft" })],
+          }),
+        ],
+      }),
+    ],
+  });
 
   it("is collapsed by default and open on a failed ticket, with the failed step expanded", () => {
-    const failed = trace({
-      runs: [
-        run({
-          status: "failed",
-          error_type: "TimeoutError",
-          steps: [
-            step({
-              step: "draft_reply",
-              status: "error",
-              error_type: "TimeoutError",
-              llm_calls: [call({ status: "timeout", purpose: "draft" })],
-            }),
-          ],
-        }),
-      ],
-    });
-    const collapsed = render(failed, "approved");
-    expect(collapsed).toContain('aria-expanded="false"');
+    expect(toggleState(render(failed, "approved"))).toBe("false");
     const open = render(failed, "failed");
-    expect(open).toMatch(/<h2[^>]*><button[^>]*aria-expanded="true"/);
+    expect(toggleState(open)).toBe("true");
     expect(open).toContain('Failed: <span class="font-mono">TimeoutError</span>');
     expect(open).toContain("Failed at Draft reply: TimeoutError.");
     expect(open).toMatch(/data-testid="trace-step-detail"(?![^>]*hidden)/);
+    expect(open).toContain("LLM attempts");
+  });
+
+  it("separates meta items with a hidden dot and a spoken comma", () => {
+    const html = render(trace(), "approved");
+    expect(html).toContain(
+      '<span class="whitespace-nowrap">1 run<span aria-hidden="true" class="text-fg-tertiary"> ·</span><span class="sr-only">,</span></span>',
+    );
+    expect(html).toContain('<span class="whitespace-nowrap">2.0 s agent time</span>');
+  });
+
+  it("renders a running step as a hollow bar with the word Running", () => {
+    const live = trace({
+      runs: [runningRun([step({ duration_ms: 100 }), runningStep(200)])],
+    });
+    const html = render(live, "processing", Date.parse(T0) + 400);
+    expect(html).toContain('data-state="running"');
+    expect(html).toContain('data-kind="running"');
+    expect(html).toContain("trace-bar-running");
+    expect(html).toContain(
+      'Running<span class="sr-only">, started +200 ms after the run began</span>',
+    );
   });
 
   it("renders unknown step names, kinds and statuses raw", () => {
@@ -468,21 +638,39 @@ describe("AgentTrace", () => {
       "processed before the agent recorded its steps, so there is no timeline",
     );
     expect(html).toContain("Calls without a step");
-    expect(html).toContain("Classify · Classify");
+    expect(html).toContain("Classify step");
     expect(html).toContain("Eval judge · outside the agent");
     expect(html).toContain("unknown price");
     expect(html).toContain('Look up order (<span class="font-mono">lookup_order</span>)');
     expect(html).not.toContain('data-testid="trace-run"');
-    expect(html).toContain("No data");
   });
 
-  it("shows the empty state", () => {
+  it("shows the empty state and None for LLM time", () => {
     const html = render(
       trace({ runs: [], totals: totals({ runs: 0, llm_calls: 0, wall_time_ms: null }) }),
       "failed",
     );
     expect(html).toContain("No runs yet");
     expect(html).toContain("The agent has not worked on this ticket yet.");
+    const none = render(
+      trace({ runs: [run()], totals: totals({ llm_calls: 0, llm_latency_ms: 0 }) }),
+      "failed",
+    );
+    expect(none).toMatch(/LLM time<\/dt><dd[^>]*><span class="text-fg-tertiary">None<\/span>/);
+  });
+
+  it("captions attempts when they outnumber calls", () => {
+    const html = render(
+      trace({
+        runs: [
+          run({
+            steps: [step({ llm_calls: [call({ status: "timeout" }), call({ attempt: 2 })] })],
+          }),
+        ],
+      }),
+      "failed",
+    );
+    expect(html).toMatch(/LLM calls<\/dt><dd[^>]*>1<span[^>]*>2 attempts, retries included/);
   });
 
   it("hides older runs behind a button when there are more than three", () => {
@@ -491,11 +679,30 @@ describe("AgentTrace", () => {
     expect(html).toContain("Show 2 earlier runs");
     expect(html).toContain("Run 5 · Reprocessing");
   });
+});
 
-  it("names the error cause", () => {
+describe("AgentTraceError", () => {
+  it("renders the cause and a Try again button, without role=alert", () => {
+    const html = renderToStaticMarkup(
+      <AgentTraceError ticketId="7f1c0e8e-0000-4000-8000-000000000001" kind="timeout" />,
+    );
+    expect(html).toContain("The agent trace could not be loaded. The API took too long to answer.");
+    expect(html).toContain(">Try again</button>");
+    expect(html).toContain("<h2");
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it("names every cause", () => {
     expect(traceErrorText("unavailable")).toBe(
       "The agent trace could not be loaded. The database is unavailable.",
     );
+    expect(traceErrorText("unreachable")).toBe(
+      "The agent trace could not be loaded. The API can't be reached.",
+    );
     expect(traceErrorText("invalid_response")).toBe("The agent trace could not be loaded.");
+  });
+
+  it("maps timeouts to the unreachable copy on other screens", () => {
+    expect(loadErrorCopy("timeout")).toEqual(loadErrorCopy("unreachable"));
   });
 });

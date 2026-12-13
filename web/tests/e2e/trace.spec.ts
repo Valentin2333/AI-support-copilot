@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { createTestFormTicket, EMAILS, openTicket, runSql, waitUntilProcessed } from "./support";
 
@@ -44,7 +45,7 @@ test.describe("agent trace", () => {
       await section.scrollIntoViewIfNeeded();
       await expect(traceToggle(page)).toHaveAttribute("aria-expanded", "false");
       await expect(section).toContainText(
-        /1 run · \d+ LLM calls? · \$\d+\.\d+ · [\d.]+ (ms|s) agent time/,
+        /1 run ·, \d+ LLM calls? ·, \$\d+\.\d+ ·, [\d.]+ (ms|s) agent time/,
       );
 
       await traceToggle(page).click();
@@ -83,7 +84,7 @@ test.describe("agent trace", () => {
       const detail = first.getByTestId("trace-step-detail");
       await expect(detail).toBeVisible();
       await expect(detail).toContainText("Started +");
-      await expect(detail.getByRole("list", { name: "LLM calls" })).toBeVisible();
+      await expect(detail.getByRole("list", { name: "LLM attempts" })).toBeVisible();
 
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     });
@@ -168,7 +169,7 @@ test.describe("agent trace", () => {
     );
     await openTicket(page, id);
     const section = traceSection(page);
-    await expect(section).toContainText(/\d+ LLM calls? · .+ · no timeline/);
+    await expect(section).toContainText(/\d+ LLM calls? ·, .+ ·, no timeline/);
     await traceToggle(page).click();
     await expect(section).toContainText(
       "This ticket was processed before the agent recorded its steps",
@@ -176,10 +177,152 @@ test.describe("agent trace", () => {
     await expect(
       section.getByRole("heading", { level: 3, name: "Calls without a step" }),
     ).toBeVisible();
-    await expect(section).toContainText("Classify · Classify");
+    await expect(section).toContainText("Classify step");
     await expect(section.getByTestId("trace-run")).toHaveCount(0);
     await expect(
       section.getByRole("heading", { level: 3, name: "What the agent looked up" }),
     ).toBeVisible();
   });
+
+  test("shows an error notice when the trace fails while the ticket still renders", async ({
+    page,
+  }) => {
+    const id = await processedTicket("trace-broken");
+    breakTrace(id);
+    await openTicket(page, id);
+    await expect(page.locator("#ticket-subject")).toBeVisible();
+    await expect(page.getByTestId("trace-error")).toHaveText(
+      "The agent trace could not be loaded.",
+    );
+    await expect(traceSection(page).getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 2, name: "Agent trace" })).toBeVisible();
+  });
+
+  test("moves focus to the trace after Try again, or back to Try again if it fails", async ({
+    page,
+  }) => {
+    const id = await processedTicket("trace-retry");
+    breakTrace(id);
+    await openTicket(page, id);
+    const retry = traceSection(page).getByRole("button", { name: "Try again" });
+    await retry.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForLoadState("networkidle");
+    await expect(retry).not.toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("trace-error")).toBeVisible();
+    await expect(retry).toBeFocused();
+
+    repairTrace(id);
+    await page.keyboard.press("Enter");
+    await expect(traceToggle(page)).toBeFocused();
+    await expect(page.getByTestId("trace-error")).toHaveCount(0);
+  });
+
+  test("a processing ticket shows its running step without an error notice", async ({ page }) => {
+    const id = await processedTicket("trace-running");
+    const runId = randomUUID();
+    runSql(
+      `UPDATE tickets SET status = 'processing' WHERE id = '${id}';` +
+        ` INSERT INTO agent_runs (id, ticket_id, kind, status, started_at) VALUES ('${runId}', '${id}', 'reprocess', 'running', now() + interval '1 second');` +
+        ` INSERT INTO agent_steps (run_id, seq, step, started_at, duration_ms, status) VALUES ('${runId}', 0, 'classify', now() + interval '1 second', 300, 'ok'), ('${runId}', 1, 'lookup_order', now() + interval '1500 milliseconds', NULL, 'running');`,
+    );
+    try {
+      await openTicket(page, id);
+      const section = traceSection(page);
+      await expect(section).toContainText("Running ·, ");
+      await expect(page.getByTestId("trace-error")).toHaveCount(0);
+      await traceToggle(page).click();
+      const latest = section.getByTestId("trace-run").last();
+      await expect(latest.getByTestId("run-summary")).toHaveText(
+        "1 step finished so far. Look up order is running. Slowest step: Classify, 300 ms.",
+      );
+      const running = latest.locator('[data-testid="trace-step"][data-state="running"]');
+      await expect(running).toContainText("Running");
+      const bar = running.getByTestId("trace-bar");
+      await expect(bar).toHaveAttribute("data-kind", "running");
+      const box = await bar.boundingBox();
+      const track = await running.getByTestId("trace-track").boundingBox();
+      if (!box || !track) throw new Error("running bar not laid out");
+      expect(box.x + box.width).toBeGreaterThanOrEqual(track.x + track.width - 2);
+      expect(await bar.evaluate((node) => getComputedStyle(node).borderTopStyle)).toBe("solid");
+    } finally {
+      runSql(
+        `UPDATE agent_steps SET status = 'ok', duration_ms = 5 WHERE run_id = '${runId}' AND seq = 1;` +
+          ` UPDATE agent_runs SET status = 'awaiting_approval', duration_ms = 3000 WHERE id = '${runId}';` +
+          ` UPDATE tickets SET status = 'awaiting_approval' WHERE id = '${id}';`,
+      );
+    }
+  });
+
+  test("shows earlier runs on request", async ({ page }) => {
+    const id = await processedTicket("trace-many-runs");
+    runSql(
+      `INSERT INTO agent_runs (id, ticket_id, kind, status, started_at, duration_ms) SELECT gen_random_uuid(), '${id}', 'reprocess', 'rejected', now() - make_interval(mins => 10 + n), 100 FROM generate_series(1, 3) AS n;`,
+    );
+    await openTicket(page, id);
+    await traceToggle(page).click();
+    const section = traceSection(page);
+    const more = section.getByRole("button", { name: "Show 1 earlier run" });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(3);
+    await more.click();
+    const less = section.getByRole("button", { name: "Hide 1 earlier run" });
+    await expect(less).toHaveAttribute("aria-expanded", "true");
+    await expect(section.getByTestId("trace-run").filter({ visible: true })).toHaveCount(4);
+    await expect(
+      section.getByRole("heading", { level: 3, name: "Run 1 · Reprocessing" }),
+    ).toBeVisible();
+    await expect(
+      section.getByRole("heading", { level: 3, name: "Run 4 · Processing" }),
+    ).toBeVisible();
+  });
+
+  test("meta lines wrap between items and span the row at 768 px", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 900 });
+    const id = await processedTicket("trace-768");
+    runSql(
+      `UPDATE agent_steps SET tool_calls = '[{"tool": "lookup_order", "started_at": "2026-12-13T10:00:00Z", "duration_ms": 12, "status": "error", "error_type": "OrdersApiTimeout"}, {"tool": "find_orders_by_email", "started_at": "2026-12-13T10:00:01Z", "duration_ms": 9, "status": "ok", "error_type": null}]'::jsonb WHERE step = 'lookup_order' AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}');`,
+    );
+    await openTicket(page, id);
+    await traceToggle(page).click();
+    const lookup = traceSection(page)
+      .getByTestId("trace-step")
+      .filter({ hasText: "Look up order" })
+      .first();
+    await expect(lookup).toContainText("2 tool calls");
+    await expect(lookup).toContainText("1 failed tool call");
+
+    const layout = await traceSection(page).evaluate((section) => {
+      const items = [...section.querySelectorAll('[data-testid="meta-items"] .whitespace-nowrap')];
+      const wrappedItems = items.filter((item) => {
+        const tops = [...item.getClientRects()].map((rect) => Math.round(rect.top));
+        return new Set(tops).size > 1;
+      }).length;
+      const row = section.querySelector('[data-testid="trace-step"]');
+      const meta = row?.querySelector('[data-testid="meta-items"]')?.closest("div");
+      const label = row?.firstElementChild;
+      return {
+        items: items.length,
+        wrappedItems,
+        metaWidth: meta?.getBoundingClientRect().width ?? 0,
+        labelWidth: label?.getBoundingClientRect().width ?? 0,
+      };
+    });
+    expect(layout.items).toBeGreaterThan(3);
+    expect(layout.wrappedItems).toBe(0);
+    expect(layout.metaWidth).toBeGreaterThan(layout.labelWidth + 100);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
 });
+
+function breakTrace(id: string) {
+  runSql(
+    `UPDATE agent_steps SET tool_calls = '[{"broken": true}]'::jsonb WHERE step = 'classify' AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}');`,
+  );
+}
+
+function repairTrace(id: string) {
+  runSql(
+    `UPDATE agent_steps SET tool_calls = '[]'::jsonb WHERE step = 'classify' AND run_id IN (SELECT id FROM agent_runs WHERE ticket_id = '${id}');`,
+  );
+}

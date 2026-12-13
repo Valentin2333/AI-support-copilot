@@ -539,6 +539,11 @@
     animation: skeleton-appear 1ms linear 200ms both;
   }
 
+  .trace-bar-running {
+    border: 1px solid var(--color-trace-bar);
+    background-color: transparent;
+  }
+
   .skeleton-block {
     background-color: var(--color-skeleton);
     border-radius: var(--radius-sm);
@@ -740,5 +745,9 @@
   }
   .trace-track {
     border: 1px solid CanvasText;
+  }
+  .trace-bar-running {
+    background-color: Canvas;
+    border-color: CanvasText;
   }
 }

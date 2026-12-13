@@ -14,8 +14,11 @@ export function formatMoney(amount: string | number, currency: string): string {
   }
 }
 
+const TINY_USD = 0.00005;
+
 export function formatUsd(value: number): string {
   if (value === 0) return "$0.00";
+  if (value > 0 && value < TINY_USD) return "<$0.0001";
   const abs = Math.abs(value);
   const digits = abs < 0.01 ? 4 : 2;
   return new Intl.NumberFormat("en-US", {
@@ -24,6 +27,11 @@ export function formatUsd(value: number): string {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   }).format(value);
+}
+
+export function formatUsdLowerBound(value: number): string {
+  if (value > 0 && value < TINY_USD) return "more than $0";
+  return `at least ${formatUsd(value)}`;
 }
 
 export function formatPercent(rate: number, precise = false): string {

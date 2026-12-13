@@ -5,6 +5,7 @@ import { apiBaseUrl, apiToken } from "./env";
 
 export type ApiFailureKind =
   | "unreachable"
+  | "timeout"
   | "not_configured"
   | "unavailable"
   | "not_found"
@@ -69,8 +70,9 @@ export async function apiRequest<S extends z.ZodType>(
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
-    return failure("unreachable", null, null);
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    return failure(timedOut ? "timeout" : "unreachable", null, null);
   }
 
   const payload = await readJson(response);
