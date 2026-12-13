@@ -13,6 +13,7 @@ import {
   moneyEmailLine,
   notFoundResetSentence,
   quickApproveCopy,
+  replyWasEmailed,
   sendMode,
   utcClock,
 } from "@/lib/demo-copy";
@@ -285,5 +286,15 @@ describe("dashboard config schema", () => {
       },
     });
     expect(parsed.llm_budget?.reached).toBeNull();
+  });
+});
+
+describe("replyWasEmailed (D-78)", () => {
+  it("only an email ticket whose reply was queued or sent counts as emailed", () => {
+    expect(replyWasEmailed(sendMode("n8n", false), "sent")).toBe(true);
+    expect(replyWasEmailed(sendMode("n8n", false), "pending")).toBe(true);
+    expect(replyWasEmailed(sendMode("n8n", false), "none")).toBe(false);
+    expect(replyWasEmailed(sendMode("n8n", true), "none")).toBe(false);
+    expect(replyWasEmailed(sendMode("test_form", false), "none")).toBe(false);
   });
 });

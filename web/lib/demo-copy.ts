@@ -107,6 +107,10 @@ export function emptyEditError(mode: SendMode): string {
     : "Write a reply before saving, or cancel the edit.";
 }
 
+export function replyWasEmailed(mode: SendMode, replyStatus: ReplyStatus): boolean {
+  return mode.kind === "email" && replyStatus !== "none";
+}
+
 /** The quick-approve dialog (15.6, 14.7). */
 export function quickApproveCopy(mode: SendMode): { title: string; confirm: string; line: string } {
   if (mode.kind === "never_emailed")
