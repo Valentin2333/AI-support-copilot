@@ -45,7 +45,7 @@ Backend (run in `api/`):
 - Tests: `uv run pytest` (integration tests need the database; they skip locally when it is unreachable and fail in CI)
 - Migrations: `uv run python -m app.migrate` (also creates or upgrades LangGraph's checkpoint tables)
 - Ingest the seed policies for retrieval: `uv run python -m app.rag.ingest` (idempotent: only new or changed chunks are embedded; the Docker entrypoint runs it after migrations)
-- Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 10 demo tickets, plus N varied extra ones with `--extra N` for UI review; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
+- Demo tickets: `uv run python -m app.tickets.seed_demo` (creates and processes 13 demo tickets, three with sample documents, plus N varied extra ones with `--extra N` for UI review; idempotent; needs migrations and ingest first; refuses to use a real model unless given `--allow-real-llm`)
 - Process webhook tickets left unprocessed: `uv run python -m app.tickets.process_pending` (`--include-failed` also retries failed ones; refuses a real model unless given `--allow-real-llm`)
 - Reset the public demo: `uv run python -m app.demo.reset` (deletes every ticket and its derived data, then re-seeds the demo tickets; the API also runs it daily at `DEMO_RESET_HOUR_UTC` when `DEMO_MODE=true`; refuses unless `DEMO_MODE=true` or `--force`, and refuses a real model unless given `--allow-real-llm`; see `docs/runbooks/demo.md`)
 - Weekly report: `uv run python -m app.analytics.weekly_report` (`--week YYYY-MM-DD` picks that week, default the last week that has ended; `--out PATH` also writes the markdown; the API also regenerates it nightly at `REPORT_HOUR_UTC`)

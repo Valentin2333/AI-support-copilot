@@ -105,12 +105,14 @@ Only tickets whose `source` is `n8n` are ever queued for email. Test-form, demo 
 
 ## 3. The agent graph
 
-`app/agent/graph.py` builds a LangGraph `StateGraph` with eight nodes, two conditional edges and one `interrupt()`. Node names below are the names registered with `builder.add_node`.
+`app/agent/graph.py` builds a LangGraph `StateGraph` with nine nodes, three conditional edges and one `interrupt()`. Node names below are the names registered with `builder.add_node`.
 
 ```mermaid
 flowchart TD
-    START([START]) --> classify
-    classify -->|"order number stated, or category is<br/>order_status, refund, return or complaint"| lookup_order
+    START([START]) -->|"the ticket has attachments"| read_documents
+    START -->|otherwise| classify
+    read_documents --> classify
+    classify -->|"order number stated, attachments, or category is<br/>order_status, refund, return or complaint"| lookup_order
     classify -->|otherwise| search_policies
     lookup_order --> search_policies
     search_policies --> draft_reply
@@ -124,10 +126,11 @@ flowchart TD
 
 | Node | Kind | What it does |
 |---|---|---|
+| `read_documents` | LLM, structured output | Reads each pending attachment: the PDF text layer first, a vision call for scans and photos (`app/documents/extraction.py`). Saves the fields, deletes the file's bytes, and runs the injection detector on the text. Only visited when the ticket has attachments. |
 | `classify` | LLM, structured output | Category, confidence, stated order number and a one-line intent. Also runs the prompt-injection detector on the raw ticket. |
-| `lookup_order` | tool | `lookup_order` by the stated number, or `find_orders_by_email` for the sender's latest order. Records "not found" and an email mismatch, and withholds a mismatched order from the draft. |
+| `lookup_order` | tool | `lookup_order` by the stated number, or by a document's order number when the email states none and that field is sure or confirmed, else `find_orders_by_email` for the sender's latest order. Records "not found" and an email mismatch, and withholds a mismatched order from the draft. Then checks each document's fields against the order in code (`app/documents/checks.py`) and saves a verdict for each. |
 | `search_policies` | tool | Cosine search over `policy_chunks` with pgvector, `k = 4`. |
-| `draft_reply` | LLM, structured output | Draft reply, cited chunk IDs and a short decision summary. Citations that were not retrieved are dropped and flagged. |
+| `draft_reply` | LLM, structured output | Draft reply, cited chunk IDs and a short decision summary. Gets only sure or confirmed document values, as a structured block, never a document's text. Citations that were not retrieved are dropped and flagged. |
 | `compose_reply` | code | For `order_status` (the customer's own named order) or `product_question` (a verbatim FAQ chunk the draft also cited), builds a reply from verified material. This is the only text that can go out without a person. |
 | `policy_gate` | code | `approval_reasons()` in `app/agent/gate.py`, a pure function. An empty list means auto-approve. |
 | `human_approval` | `interrupt()` | Pauses the run. The state is already checkpointed in Postgres, so the pause survives a restart. |
@@ -146,6 +149,9 @@ Any one of these holds a ticket for a person (`ApprovalReason` in `app/agent/sch
 | Security | `prompt_injection_suspected`, `credential_language`, `mixed_script` |
 | Orders | `order_not_found`, `order_email_mismatch`, `delivery_overdue` |
 | Grounding | `invalid_citations`, `no_citations`, `draft_unverified_content` |
+| Documents | `has_document` (every ticket with an attachment, in this first version), `document_needs_review` (a used field is unsure and not confirmed), `document_unreadable` (failed, unsupported or too large), `document_amount_mismatch` (a document's total or currency differs from the order) |
+
+Whether a document field is sure is decided by code, never by the model: the order number must exist and belong to the sender (and agree with the email), the total and currency must match the order, the date must fall within 120 days of it ([design](design/document-extraction.md)).
 
 The classifier's category and confidence are only two of these inputs. A misclassified money request is still held by the money detectors, the ticket allow-list (`unrecognized_request`) or the absence of a composed reply. The eval suite's scripted-classifier pass tests exactly that ([ADR 0003](adr/0003-why-langgraph.md), [`evals/README.md`](../evals/README.md)).
 
@@ -162,6 +168,7 @@ stateDiagram-v2
     processing --> auto_approved: no reason codes
     processing --> awaiting_approval: one or more reason codes
     processing --> failed: a node failed
+    awaiting_approval --> received: a document correction reprocesses it
     awaiting_approval --> approved: approve or edit
     awaiting_approval --> rejected: reject
     auto_approved --> [*]
@@ -170,7 +177,8 @@ stateDiagram-v2
 ```
 
 - The claim is `UPDATE ... WHERE status IN ('received', 'failed')`; any other status leaves the ticket alone.
-- A decision locks the row (`SELECT ... FOR UPDATE`) from the status check until the result is saved. A second decision gets 409.
+- A decision locks the row (`SELECT ... FOR UPDATE`) from the status check until the result is saved. A second decision gets 409. Approve and edit also get 409 (`document_fields_unconfirmed`) while a used document field is unsure and unconfirmed.
+- Confirming or correcting document fields (`POST /tickets/{id}/documents/{document_id}/confirm`) locks the ticket the same way. When a value changes, or an unsure document order number is confirmed for an email that stated none, the same transaction sets the ticket back to `received` with `reprocessed_by`, and the runner processes it again with the stored fields (the file itself is gone).
 - `decision_action` records how the ticket ended: `auto`, `approve`, `edit` or `reject`. `decided_by` is `policy_gate` for automatic approvals and the operator's display name otherwise.
 - On startup the API schedules webhook tickets left in `received`. A ticket left in `processing` by a hard kill is reset by hand (see the [intake runbook](runbooks/intake.md)).
 
@@ -209,7 +217,7 @@ stateDiagram-v2
 
 - Every chat call goes through `ChatClient.complete()` (`app/llm/chat.py`): LiteLLM to OpenRouter in real mode, a deterministic function in mock mode. The answer is validated against a Pydantic model; an invalid answer gets one more attempt.
 - Transient errors are retried with full-jitter exponential backoff, then an optional fallback model gets one attempt, all inside a 90-second deadline per call ([ADR 0004](adr/0004-observability-and-resilience.md)).
-- Every attempt, including retries, fallbacks and mock calls, is one row in `llm_calls`: purpose, models requested and used, tokens, cost and its source, latency, status and error class. An unknown cost is stored as null, never as zero. Prompt and completion text, customer details and provider error messages are not logged.
+- Every attempt, including retries, fallbacks and mock calls, is one row in `llm_calls`: purpose (`document_extraction` for reading attachments, traced under the `read_documents` step), models requested and used, tokens, cost and its source, latency, status and error class. An unknown cost is stored as null, never as zero. Prompt and completion text, customer details and provider error messages are not logged.
 - A daily budget (`LLM_DAILY_BUDGET_USD`, `app/llm/daily_budget.py`) is checked before every real attempt, including retries, the fallback model and embedding batches. Once today's logged spend reaches it, no real call is made and the ticket fails with `failure_reason = 'llm_budget'`, ready to reprocess after midnight UTC. Calls with an unknown price count at a small estimate, and a spend that cannot be read refuses the call ([ADR 0009](adr/0009-public-demo-safeguards.md)).
 - Each agent run is traced in our own tables, not in a hosted tracer (those store prompts, and ours contain customer email). `agent_runs` holds one row per run of a ticket: `process` (the first recorded run), `reprocess` (a later processing run on the same ticket) or `resume` (the run after a human decision), with its start, duration and how it ended: the ticket status it produced, `failed`, or `cancelled` (stopped on shutdown; the ticket goes back to `received`). `agent_steps` holds one row per graph node that ran: start, duration, `running`, `ok`, `error` (class name only) or `interrupted` (paused for approval), and the tool calls the node made (tool name, start, duration, status; never their input or result). The wrapper around every node (`guarded` in `app/agent/graph.py`) records the step and sets context variables (`app/trace/context.py`) that `llm_calls.run_id` and `llm_calls.step` are filled from, so each LLM attempt links to its run and step without guessing by time. A processing run is inserted when it starts (one retry), after closing any run of the same ticket still marked `running` (and its running steps) as `failed` with `Abandoned`. Each step row is written as the node starts (`running`) and again as it ends, so a run in progress shows the steps finished so far; after a failed step write the run stops writing live and its steps are saved at the end. The run's final status and steps are written in the same transaction as the ticket's new status (in a savepoint, so a tracing error cannot undo the ticket), so the trace is never behind the ticket; if that write fails, the run is saved again on its own afterwards, re-linking calls logged while its row was missing. A resume run is written at the end only, on the decision's own connection inside its transaction: that transaction holds the ticket row `FOR UPDATE`, and a row referencing the ticket written from another connection would wait for that lock (the foreign-key check takes `FOR KEY SHARE`) while the transaction waits for the agent, a deadlock Postgres cannot see. A resume that fails is rolled back with the decision and saved afterwards on a new connection, once the lock is gone. Tracing errors are logged and never fail a ticket. The trace endpoint reads everything in one `REPEATABLE READ READ ONLY` transaction. Deleting a ticket deletes its runs and steps (cascade); its `llm_calls` rows lose `ticket_id` and `run_id` but keep counting for the budget.
 - `GET /tickets/{id}/trace` returns runs, their steps, and under each step its LLM attempts and tool calls, plus totals (agent wall time, tokens, cost; cost is null if any attempt has an unknown price, which here also covers a successful real attempt that reported neither usage nor price). It holds no prompt, reply or customer text. Calls of a running run whose step row is missing appear under that run as a `running` step; every other call not tied to a recorded step is listed in `untraced_llm_calls`, grouped by purpose. Tickets processed before step timings existed answer with `timings_available: false` and only those groups.
@@ -222,6 +230,7 @@ stateDiagram-v2
 | Agent graph, nodes, state | `api/app/agent/graph.py`, `nodes.py`, `state.py`, `schemas.py` |
 | Policy gate, composer, ticket allow-list, injection detector | `api/app/agent/gate.py`, `compose.py`, `ticket_scope.py`, `safety.py` |
 | Signed intake and background runs | `api/app/intake/signing.py`, `routes.py`, `runner.py` |
+| Attachments: intake limits, reading, extraction, checks, confirmation | `api/app/documents/` (samples in `api/seed/documents/`, made by `make_samples.py`; [ADR 0011](adr/0011-document-extraction-dependencies.md)) |
 | Ticket service (create, process, decide) | `api/app/tickets/service.py`, `repository.py` |
 | Outbox | `api/app/outbox/service.py`, `repository.py`, `routes.py` |
 | Dashboard token and actor header | `api/app/auth/` |

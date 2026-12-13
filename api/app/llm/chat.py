@@ -37,7 +37,9 @@ MAX_OUTPUT_TOKENS: dict[str, int] = {
     "classify": 400,
     "draft_reply": 3000,
     "judge_reply": 1200,
+    "extract_document": 1500,
 }
+IMAGE_TOKEN_ESTIMATE = 1600
 DEFAULT_MAX_OUTPUT_TOKENS = 1000
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -55,12 +57,48 @@ class ChatMessage(TypedDict):
     content: str
 
 
+class TextPart(TypedDict):
+    type: Literal["text"]
+    text: str
+
+
+class ImageUrl(TypedDict):
+    url: str
+
+
+class ImagePart(TypedDict):
+    type: Literal["image_url"]
+    image_url: ImageUrl
+
+
+ContentPart = TextPart | ImagePart
+
+
+class MultipartMessage(TypedDict):
+    role: Literal["system", "user"]
+    content: list[ContentPart]
+
+
+AnyMessage = ChatMessage | MultipartMessage
+
+
 class StructuredChat(Protocol):
     async def complete[OutputT: BaseModel](
         self,
         *,
         task: str,
         messages: Sequence[ChatMessage],
+        output_model: type[OutputT],
+        mock: Callable[[], OutputT],
+    ) -> OutputT: ...
+
+
+class MultimodalChat(Protocol):
+    async def complete[OutputT: BaseModel](
+        self,
+        *,
+        task: str,
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT: ...
@@ -114,7 +152,7 @@ class ChatClient:
         self,
         *,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
@@ -132,7 +170,7 @@ class ChatClient:
     async def _complete_real[OutputT: BaseModel](
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         budget: Budget,
     ) -> OutputT:
@@ -161,7 +199,7 @@ class ChatClient:
     async def _send_with_retries(
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[BaseModel],
         plans: Sequence[ModelPlan],
         budget: Budget,
@@ -200,7 +238,7 @@ class ChatClient:
     async def _send_once(
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[BaseModel],
         plan: ModelPlan,
         budget: Budget,
@@ -256,7 +294,7 @@ class ChatClient:
     async def _complete_mock[OutputT: BaseModel](
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
@@ -272,12 +310,12 @@ class ChatClient:
 
 def mock_record(
     task: str,
-    messages: Sequence[ChatMessage],
+    messages: Sequence[AnyMessage],
     answer_json: str,
     started: float,
     error: Exception | None = None,
 ) -> LLMCallRecord:
-    prompt_tokens = estimate_tokens([message["content"] for message in messages])
+    prompt_tokens = sum(message_tokens(message) for message in messages)
     completion_tokens = estimate_tokens([answer_json])
     return LLMCallRecord(
         purpose=purpose_for_task(task),
@@ -298,6 +336,15 @@ def mock_record(
         cost_source="mock",
         is_mock=True,
     )
+
+
+def message_tokens(message: AnyMessage) -> int:
+    content = message["content"]
+    if isinstance(content, str):
+        return estimate_tokens([content])
+    texts = [part["text"] for part in content if part["type"] == "text"]
+    images = sum(1 for part in content if part["type"] == "image_url")
+    return estimate_tokens(texts) + images * IMAGE_TOKEN_ESTIMATE
 
 
 @dataclass(frozen=True)

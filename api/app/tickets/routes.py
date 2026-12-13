@@ -10,8 +10,11 @@ from app.agent.graph import AgentNodeError, TicketAgent
 from app.agent.schemas import Category, HumanDecision
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES, Actor
 from app.config import Settings
+from app.documents import service as documents
+from app.documents.models import ConfirmResult, FieldConfirmation
 from app.intake.routes import spend_cap_refusal
 from app.intake.runner import IntakeRunner
+from app.llm.daily_budget import DailyBudgetError
 from app.llm.embeddings import active_embedding_model
 from app.outbox import service as outbox
 from app.tickets import service
@@ -44,7 +47,40 @@ _UNAVAILABLE: Responses = {
     status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Database unavailable"}
 }
 _NOT_FOUND: Responses = {status.HTTP_404_NOT_FOUND: {"description": "No ticket with this id"}}
-_CONFLICT: Responses = {status.HTTP_409_CONFLICT: {"description": "Not awaiting approval"}}
+_CONFLICT: Responses = {
+    status.HTTP_409_CONFLICT: {
+        "description": "Not awaiting approval (detail is a string), or, for approve and edit, "
+        "a used document field is unsure and unconfirmed: detail is "
+        '`{"code": "document_fields_unconfirmed", "message": ..., "fields": '
+        '[{"document_id": ..., "name": ...}]}`'
+    }
+}
+_CONFIRM_ERRORS: Responses = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "detail.code ticket_not_found, document_not_found or field_not_found"
+    },
+    status.HTTP_409_CONFLICT: {
+        "description": "detail.code ticket_not_awaiting_approval, ticket_processing or "
+        "llm_budget_reached (a reprocess is needed and the daily budget is used up; nothing "
+        "was saved)"
+    },
+    status.HTTP_422_UNPROCESSABLE_CONTENT: {
+        "description": "detail.code invalid_value with detail.field, or a malformed body"
+    },
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "description": "Database unavailable, the API is shutting down, or the daily budget "
+        "could not be checked"
+    },
+}
+_CONFIRM_STATUS: dict[documents.RefusalCode, int] = {
+    "ticket_not_found": status.HTTP_404_NOT_FOUND,
+    "document_not_found": status.HTTP_404_NOT_FOUND,
+    "field_not_found": status.HTTP_404_NOT_FOUND,
+    "invalid_value": status.HTTP_422_UNPROCESSABLE_CONTENT,
+    "ticket_not_awaiting_approval": status.HTTP_409_CONFLICT,
+    "ticket_processing": status.HTTP_409_CONFLICT,
+    "llm_budget_reached": status.HTTP_409_CONFLICT,
+}
 _REPROCESS_ERRORS: Responses = {
     status.HTTP_409_CONFLICT: {"description": "Not failed, or not from the webhook"},
     status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Test form: a spend cap is reached"},
@@ -172,6 +208,18 @@ async def decide(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="ticket not found") from error
     except service.TicketNotAwaitingApproval as error:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except service.DocumentFieldsUnconfirmed as error:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "code": "document_fields_unconfirmed",
+                "message": str(error),
+                "fields": [
+                    {"document_id": str(field.document_id), "name": field.name}
+                    for field in error.fields
+                ],
+            },
+        ) from error
     except (AgentNodeError, service.TicketStateError) as error:
         logger.warning("Decision on ticket %s failed: %s", ticket_id, type(error).__name__)
         raise HTTPException(
@@ -242,6 +290,61 @@ async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
         raise database_unavailable(error) from error
     runner.schedule(ticket.id)
     return ticket
+
+
+@router.post(
+    "/{ticket_id}/documents/{document_id}/confirm",
+    description=(
+        "Confirm or correct fields of one attachment of a ticket that awaits approval.\n"
+        "Sending the value as read confirms it; another value corrects it (checked against\n"
+        "the field's format). The operator in X-Copilot-Actor is recorded with each field\n"
+        "and in the ticket's history.\n"
+        "\n"
+        "A correction, or confirming an unsure order number when the email stated none,\n"
+        "sends the ticket back to the agent once (`reprocessing` true; the ticket is\n"
+        "'received' until the run starts, and `reprocessed_by` is set). That run uses the\n"
+        "API's model (a real one costs money); if the daily LLM budget is used up, the\n"
+        "answer is 409 llm_budget_reached and nothing is saved. Errors carry\n"
+        "`detail.code`."
+    ),
+    responses=_CONFIRM_ERRORS,
+)
+async def confirm_document_fields(
+    request: Request,
+    ticket_id: UUID,
+    document_id: UUID,
+    confirmation: FieldConfirmation,
+    actor: Actor,
+) -> ConfirmResult:
+    runner: IntakeRunner = request.app.state.intake
+    if runner.is_closing:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, detail="the API is shutting down; try again"
+        )
+    settings: Settings = request.app.state.settings
+    try:
+        outcome = await documents.confirm_fields(
+            pool_of(request),
+            settings,
+            ticket_id,
+            document_id,
+            confirmation.fields,
+            actor=actor,
+        )
+    except documents.ConfirmRefused as error:
+        raise HTTPException(
+            _CONFIRM_STATUS[error.code],
+            detail={"code": error.code, "message": error.message, "field": error.field},
+        ) from error
+    except DailyBudgetError as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, detail="the daily LLM budget could not be checked"
+        ) from error
+    except (PoolTimeout, psycopg.Error) as error:
+        raise database_unavailable(error) from error
+    if outcome.reprocessing:
+        runner.schedule(ticket_id)
+    return ConfirmResult(document=outcome.document, reprocessing=outcome.reprocessing)
 
 
 def pool_of(request: Request) -> AsyncConnectionPool:

@@ -12,6 +12,8 @@ from app.agent.safety import (
 )
 from app.agent.schemas import AUTO_APPROVABLE_CATEGORIES, ApprovalReason, Category, OrderLookup
 from app.agent.ticket_scope import unrecognized_sentences
+from app.documents.checks import any_amount_mismatch, any_blocks_approval, any_unreadable
+from app.documents.models import DocumentRecord
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,8 @@ class GateInput:
     composed_reply: str | None = None
     sender_names: Sequence[str] = ()
     delivery_overdue: bool = False
+    has_documents: bool = False
+    documents: Sequence[DocumentRecord] = ()
 
 
 def approval_reasons(gate: GateInput) -> list[ApprovalReason]:
@@ -75,4 +79,17 @@ def approval_reasons(gate: GateInput) -> list[ApprovalReason]:
         reasons.append("no_citations")
     if gate.composed_reply is None:
         reasons.append("model_written_reply")
+    return reasons + document_reasons(gate)
+
+
+def document_reasons(gate: GateInput) -> list[ApprovalReason]:
+    reasons: list[ApprovalReason] = []
+    if gate.has_documents or gate.documents:
+        reasons.append("has_document")
+    if any_blocks_approval(gate.documents):
+        reasons.append("document_needs_review")
+    if any_unreadable(gate.documents):
+        reasons.append("document_unreadable")
+    if any_amount_mismatch(gate.documents):
+        reasons.append("document_amount_mismatch")
     return reasons

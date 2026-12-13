@@ -3,8 +3,17 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
+from app.documents.intake import Attachment, NewDocument, new_documents
+from app.documents.models import MAX_ATTACHMENTS, MAX_TOTAL_ATTACHMENT_BYTES
 from app.tickets.models import (
     EMAIL_SHAPE,
     MAX_BODY_CHARS,
@@ -49,6 +58,13 @@ class IncomingEmail(BaseModel):
     received_at: datetime | None = Field(
         default=None, description="ISO 8601 with a timezone; defaults to now."
     )
+    attachments: list[Attachment] = Field(
+        default_factory=list,
+        max_length=MAX_ATTACHMENTS,
+        description="At most 3 files, 10 MiB decoded in total. PDF, PNG and JPEG are read "
+        "(PDF up to 3 pages, images up to 40 megapixels); anything else is kept as an "
+        "unsupported document and never opened.",
+    )
 
     @field_validator("message_id")
     @classmethod
@@ -77,6 +93,20 @@ class IncomingEmail(BaseModel):
         if value is not None and value.tzinfo is None:
             raise ValueError("received_at needs a timezone")
         return value
+
+    @model_validator(mode="after")
+    def attachments_fit(self) -> "IncomingEmail":
+        total = sum(len(attachment.content) for attachment in self.attachments)
+        if total > MAX_TOTAL_ATTACHMENT_BYTES:
+            raise ValueError("attachments may be at most 10 MiB in total")
+        return self
+
+    @property
+    def uploads_files(self) -> bool:
+        return any(attachment.data_base64 is not None for attachment in self.attachments)
+
+    def new_documents(self) -> list[NewDocument]:
+        return new_documents(self.attachments)
 
     def to_new_ticket(self, source: TicketSource) -> NewTicket:
         return NewTicket(

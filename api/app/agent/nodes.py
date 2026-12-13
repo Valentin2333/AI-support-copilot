@@ -18,6 +18,7 @@ from app.agent.order_facts import order_facts
 from app.agent.prompts import classify_messages, draft_messages
 from app.agent.safety import detect_prompt_injection
 from app.agent.schemas import (
+    CHECK_DOCUMENT_ORDER_TOOL,
     FIND_ORDERS_TOOL,
     LOOKUP_ORDER_TOOL,
     NO_ORDERS_RESULT,
@@ -33,7 +34,18 @@ from app.agent.schemas import (
     ToolCallRecord,
 )
 from app.agent.state import AgentState
-from app.llm.chat import StructuredChat
+from app.documents.checks import (
+    OrderNumberContext,
+    check_order_facts,
+    check_order_numbers,
+    document_order_numbers,
+    usable_document_order_number,
+    usable_facts,
+)
+from app.documents.extraction import DocumentExtractor
+from app.documents.models import DocumentRecord
+from app.documents.store import DocumentStore
+from app.llm.chat import MultimodalChat, StructuredChat
 from app.orders.models import Order
 from app.orders.provider import OrdersProvider, normalize_order_number
 from app.rag.search import MAX_QUERY_CHARS, PolicyHit
@@ -53,17 +65,38 @@ class AgentDeps:
     orders: OrdersProvider
     search_policies: PolicySearch
     auto_approve_threshold: float
+    documents: DocumentStore | None = None
+    document_chat: MultimodalChat | None = None
 
 
 class AgentNodes:
     def __init__(self, deps: AgentDeps) -> None:
         self.deps = deps
 
+    async def read_documents(self, state: AgentState) -> AgentState:
+        store = self.deps.documents
+        if store is None:
+            return AgentState(documents=[], document_injection_signals=[])
+        ticket_id = state["ticket"]["ticket_id"]
+        extractor = DocumentExtractor(self.deps.chat, self.deps.document_chat)
+        stored = await store.load(ticket_id)
+        pending = [document for document in stored if document.status == "pending"]
+        for document in pending:
+            result = await extractor.extract(document.pending())
+            await store.save_extraction(document.id, result)
+        if pending:
+            stored = await store.load(ticket_id)
+        signals = sorted({signal for document in stored for signal in document.injection_signals})
+        return AgentState(
+            documents=[document.record() for document in stored],
+            document_injection_signals=signals,
+        )
+
     async def classify(self, state: AgentState) -> AgentState:
         ticket = state["ticket"]
         result = await self.deps.chat.complete(
             task="classify",
-            messages=classify_messages(ticket),
+            messages=classify_messages(ticket, attachment_types(state.get("documents", []))),
             output_model=TicketClassification,
             mock=lambda: mock_classify(ticket["subject"], ticket["body"]),
         )
@@ -77,50 +110,84 @@ class AgentNodes:
 
     async def lookup_order(self, state: AgentState) -> AgentState:
         ticket = state["ticket"]
-        number = state.get("order_number")
+        documents = state.get("documents", [])
+        calls = list(state["tool_calls"])
+        stated = state.get("order_number")
+        if documents:
+            documents = await self.check_document_numbers(documents, ticket, stated, calls)
+        number = stated or usable_document_order_number(documents)
         if number:
-            with tool_scope(LOOKUP_ORDER_TOOL):
-                order = await self.deps.orders.get_order(number)
-            if order is None:
-                arguments = {"order_number": number}
-                call = tool_call(LOOKUP_ORDER_TOOL, arguments, ORDER_NOT_FOUND_RESULT)
-                return AgentState(
-                    order_lookup="not_found",
-                    order=None,
-                    tool_calls=[*state["tool_calls"], call],
-                )
-            mismatch = order.email.casefold() != ticket["customer_email"].casefold()
-            summary = describe_order(order)
-            if mismatch:
-                summary += "; belongs to a different email address than the sender"
-            return AgentState(
-                order_lookup="found",
-                order=order.model_dump(mode="json"),
-                order_email_mismatch=mismatch,
-                tool_calls=[
-                    *state["tool_calls"],
-                    tool_call(LOOKUP_ORDER_TOOL, {"order_number": number}, summary),
-                ],
-            )
+            result = await self.lookup_by_number(ticket, number, calls, from_document=not stated)
+        else:
+            result = await self.lookup_by_email(ticket, calls)
+        if documents:
+            documents = check_order_facts(documents, order_to_check(result))
+            if self.deps.documents is not None:
+                await self.deps.documents.save_verdicts(documents)
+            result["documents"] = documents
+        return result
 
+    async def check_document_numbers(
+        self,
+        documents: list[DocumentRecord],
+        ticket: TicketInput,
+        stated: str | None,
+        calls: list[ToolCallRecord],
+    ) -> list[DocumentRecord]:
+        orders: dict[str, Order | None] = {}
+        for number in document_order_numbers(documents):
+            with tool_scope(CHECK_DOCUMENT_ORDER_TOOL):
+                order = await self.deps.orders.get_order(number)
+            orders[number] = order
+            outcome = document_order_check(order, ticket["customer_email"])
+            calls.append(tool_call(CHECK_DOCUMENT_ORDER_TOOL, {"order_number": number}, outcome))
+        context = OrderNumberContext(ticket["customer_email"], stated, orders)
+        return check_order_numbers(documents, context)
+
+    async def lookup_by_number(
+        self,
+        ticket: TicketInput,
+        number: str,
+        calls: list[ToolCallRecord],
+        *,
+        from_document: bool,
+    ) -> AgentState:
+        arguments: dict[str, str | int | None] = {"order_number": number}
+        if from_document:
+            arguments["source"] = "document"
+        with tool_scope(LOOKUP_ORDER_TOOL):
+            order = await self.deps.orders.get_order(number)
+        if order is None:
+            call = tool_call(LOOKUP_ORDER_TOOL, arguments, ORDER_NOT_FOUND_RESULT)
+            return AgentState(
+                order_lookup="not_found", order=None, order_number=number, tool_calls=[*calls, call]
+            )
+        mismatch = order.email.casefold() != ticket["customer_email"].casefold()
+        summary = describe_order(order)
+        if mismatch:
+            summary += "; belongs to a different email address than the sender"
+        return AgentState(
+            order_lookup="found",
+            order=order.model_dump(mode="json"),
+            order_number=number,
+            order_email_mismatch=mismatch,
+            tool_calls=[*calls, tool_call(LOOKUP_ORDER_TOOL, arguments, summary)],
+        )
+
+    async def lookup_by_email(self, ticket: TicketInput, calls: list[ToolCallRecord]) -> AgentState:
         email = ticket["customer_email"]
         with tool_scope(FIND_ORDERS_TOOL):
             orders = await self.deps.orders.find_orders_by_email(email)
         if not orders:
             call = tool_call(FIND_ORDERS_TOOL, {"email": email}, NO_ORDERS_RESULT)
-            return AgentState(
-                order_lookup="none_for_email", tool_calls=[*state["tool_calls"], call]
-            )
+            return AgentState(order_lookup="none_for_email", tool_calls=[*calls, call])
         latest = orders[0]
         result = f"{len(orders)} order(s); using the most recent: {describe_order(latest)}"
         return AgentState(
             order_lookup="found_by_email",
             order=latest.model_dump(mode="json"),
             order_number=str(latest.order_number),
-            tool_calls=[
-                *state["tool_calls"],
-                tool_call(FIND_ORDERS_TOOL, {"email": email}, result),
-            ],
+            tool_calls=[*calls, tool_call(FIND_ORDERS_TOOL, {"email": email}, result)],
         )
 
     async def search_policies(self, state: AgentState) -> AgentState:
@@ -149,6 +216,7 @@ class AgentNodes:
                 intent=state["intent"],
                 order_facts=order_facts(order) if order else no_order_note(state),
                 policy_hits=hits,
+                document_facts=usable_facts(state.get("documents", [])),
             ),
             output_model=DraftReply,
             mock=lambda: mock_draft(
@@ -195,11 +263,16 @@ class AgentNodes:
                 order=None if withheld else state["order"],
                 order_number=None if withheld else state.get("order_number"),
                 cited_texts=[citation["content"] for citation in state["citations"]],
-                injection_signals=state["injection_signals"],
+                injection_signals=[
+                    *state["injection_signals"],
+                    *state.get("document_injection_signals", []),
+                ],
                 invalid_citations=state["invalid_citations"],
                 composed_reply=state["composed_reply"],
                 sender_names=sender_names(state["ticket"]),
                 delivery_overdue=order_overdue(state),
+                has_documents=bool(state["ticket"].get("has_documents")),
+                documents=state.get("documents", []),
             )
         )
         return AgentState(approval_required=bool(reasons), approval_reasons=reasons)
@@ -269,10 +342,35 @@ def sender_names(ticket: TicketInput) -> list[str]:
     return [name for name in (ticket["customer_name"], ticket["customer_email"]) if name]
 
 
+def route_at_start(state: AgentState) -> Literal["read_documents", "classify"]:
+    return "read_documents" if state["ticket"].get("has_documents") else "classify"
+
+
 def route_after_classify(state: AgentState) -> Literal["lookup_order", "search_policies"]:
     if state.get("order_number") or state["category"] in ORDER_CATEGORIES:
         return "lookup_order"
+    if state.get("documents"):
+        return "lookup_order"
     return "search_policies"
+
+
+def attachment_types(documents: Sequence[DocumentRecord]) -> list[str]:
+    return [document["document_type"] or "unreadable file" for document in documents]
+
+
+def document_order_check(order: Order | None, sender_email: str) -> str:
+    if order is None:
+        return ORDER_NOT_FOUND_RESULT
+    if order.email.casefold() != sender_email.casefold():
+        return "exists; belongs to a different email address than the sender"
+    return "exists; belongs to the sender"
+
+
+def order_to_check(result: AgentState) -> Order | None:
+    if result.get("order_lookup") != "found" or result.get("order_email_mismatch"):
+        return None
+    raw = result.get("order")
+    return Order.model_validate(raw) if raw else None
 
 
 def route_after_gate(state: AgentState) -> Literal["human_approval", "finalize"]:

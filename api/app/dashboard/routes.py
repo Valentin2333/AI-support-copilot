@@ -9,6 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.analytics.scheduler import next_run_at, utc_now
 from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES
 from app.config import Settings
+from app.documents.models import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENTS,
+    MAX_IMAGE_PIXELS,
+    MAX_PDF_PAGES,
+    MAX_TOTAL_ATTACHMENT_BYTES,
+)
+from app.documents.samples import sample_manifest
 from app.llm.daily_budget import DailySpend, is_budget_reached, next_budget_reset, spent_today
 
 logger = logging.getLogger(__name__)
@@ -50,6 +58,37 @@ class LLMBudget(BaseModel):
     resets_at: datetime = Field(description="The next 00:00 UTC.")
 
 
+class AttachmentLimits(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "What an email's attachments may be. Sizes in bytes."}
+    )
+
+    max_files: int = Field(description="Attachments per email.")
+    max_file_bytes: int = Field(description="Decoded size of one attachment (5 MiB).")
+    max_total_bytes: int = Field(description="Decoded size of all attachments (10 MiB).")
+    max_pdf_pages: int = Field(description="Longer PDFs are stored as too_large, never read.")
+    max_image_pixels: int = Field(description="Larger images are stored as too_large.")
+    accepted_types: list[str] = Field(
+        description="Read by the agent (decided by magic bytes); anything else is stored as "
+        "unsupported."
+    )
+    uploads_allowed: bool = Field(
+        description="False in demo mode: only built-in samples (sample_id) are accepted."
+    )
+
+
+class SampleSummary(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"description": "A built-in sample attachment for the test form."}
+    )
+
+    id: str = Field(description="Send as an attachment's sample_id.")
+    title: str
+    description: str = Field(description="What the sample demonstrates.")
+    filename: str
+    content_type: str
+
+
 class DashboardConfig(BaseModel):
     auto_approve_threshold: float = Field(
         description="Classification confidence below this always goes to a person."
@@ -64,13 +103,16 @@ class DashboardConfig(BaseModel):
         description="The next daily demo reset (UTC). Null unless demo_mode."
     )
     llm_budget: LLMBudget
+    attachments: AttachmentLimits
+    sample_documents: list[SampleSummary]
 
 
 @router.get(
     "/config",
     description=(
         "Settings the dashboard needs: the approval threshold, mock and demo mode, "
-        "the test form's caps and today's LLM budget."
+        "the test form's caps, today's LLM budget, the attachment limits and the built-in "
+        "sample documents."
     ),
 )
 async def dashboard_config(request: Request) -> DashboardConfig:
@@ -85,6 +127,23 @@ async def dashboard_config(request: Request) -> DashboardConfig:
         demo_mode=settings.demo_mode,
         demo_reset_at=reset_at,
         llm_budget=llm_budget(settings, await spend_if_metered(request, settings), now),
+        attachments=attachment_limits(settings),
+        sample_documents=[
+            SampleSummary.model_validate(sample.model_dump(exclude={"file"}))
+            for sample in sample_manifest().values()
+        ],
+    )
+
+
+def attachment_limits(settings: Settings) -> AttachmentLimits:
+    return AttachmentLimits(
+        max_files=MAX_ATTACHMENTS,
+        max_file_bytes=MAX_ATTACHMENT_BYTES,
+        max_total_bytes=MAX_TOTAL_ATTACHMENT_BYTES,
+        max_pdf_pages=MAX_PDF_PAGES,
+        max_image_pixels=MAX_IMAGE_PIXELS,
+        accepted_types=["application/pdf", "image/png", "image/jpeg"],
+        uploads_allowed=not settings.demo_mode,
     )
 
 

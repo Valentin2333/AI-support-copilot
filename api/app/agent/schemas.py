@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -19,6 +19,7 @@ ORDER_CATEGORIES: frozenset[Category] = frozenset({"order_status", "refund", "re
 LOOKUP_ORDER_TOOL = "lookup_order"
 FIND_ORDERS_TOOL = "find_orders_by_email"
 SEARCH_POLICIES_TOOL = "search_policies"
+CHECK_DOCUMENT_ORDER_TOOL = "check_document_order"
 ORDER_NOT_FOUND_RESULT = "not found"
 NO_ORDERS_RESULT = "no orders"
 
@@ -42,6 +43,10 @@ ApprovalReason = Literal[
     "model_written_reply",
     "unrecognized_request",
     "delivery_overdue",
+    "has_document",
+    "document_needs_review",
+    "document_unreadable",
+    "document_amount_mismatch",
 ]
 
 OrderLookup = Literal["not_needed", "found", "not_found", "found_by_email", "none_for_email"]
@@ -131,6 +136,7 @@ class TicketInput(TypedDict):
     subject: str
     body: str
     received_at: str
+    has_documents: NotRequired[bool]
 
 
 class PolicyHitRecord(TypedDict):

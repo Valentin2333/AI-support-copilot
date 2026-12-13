@@ -1,0 +1,546 @@
+import asyncio
+import base64
+from collections.abc import Iterator
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.agent.factory import create_ticket_agent
+from app.config import Settings
+from app.db import create_pool
+from app.documents import service as documents_service
+from app.documents.intake import sample_documents
+from app.documents.samples import sample_bytes
+from app.llm.daily_budget import DailyBudgetReached
+from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
+from app.main import create_app
+from app.orders.provider import SeedOrdersProvider
+from app.rag.ingest import ingest_policies
+from app.tickets import service
+from app.tickets.models import NewTicket
+from app.tickets.seed_demo import DEMO_TICKETS, seed_tickets
+from tests.conftest import scratch_database
+from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
+from tests.signed import TEST_FORM_SECRET, TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
+
+pytestmark = pytest.mark.integration
+
+EMMA = "emma.janssens@example.com"
+PABLO = "pablo.navarro@example.com"
+
+
+@pytest.fixture(scope="module")
+def settings(database_url: str) -> Iterator[Settings]:
+    with scratch_database(database_url) as url:
+        mock_settings = Settings(
+            database_url=url,
+            llm_mock=True,
+            app_env="test",
+            webhook_secret=TEST_WEBHOOK_SECRET,
+            outbox_secret=TEST_OUTBOX_SECRET,
+            test_form_secret=TEST_FORM_SECRET,
+            dashboard_api_token=TEST_DASHBOARD_SECRET,
+        )
+
+        async def ingest() -> None:
+            async with await psycopg.AsyncConnection.connect(url) as conn:
+                await ingest_policies(
+                    conn, MOCK_EMBEDDING_MODEL, lambda texts: embed_texts(texts, mock_settings)
+                )
+
+        asyncio.run(ingest())
+        yield mock_settings
+
+
+def query(settings: Settings, statement: Any, params: Any = None) -> list[tuple[Any, ...]]:
+    with psycopg.connect(settings.database_url, autocommit=True) as conn:
+        cursor = conn.execute(statement, params)
+        return cursor.fetchall() if cursor.description else []
+
+
+def email(
+    attachments: list[dict[str, Any]],
+    sender: str = EMMA,
+    subject: str = "Invoice attached",
+    text: str = "Hi, the invoice is attached. When will my parcel arrive?",
+) -> dict[str, Any]:
+    return {
+        "message_id": f"docs-{uuid4()}@mail.example.com",
+        "from_email": sender,
+        "subject": subject,
+        "text": text,
+        "source": "n8n",
+        "attachments": attachments,
+    }
+
+
+def wait_idle(client: TestClient) -> None:
+    app: FastAPI = client.app  # type: ignore[assignment]
+    client.portal.call(app.state.intake.wait_idle)  # type: ignore[union-attr]
+
+
+def submit(client: TestClient, payload: dict[str, Any]) -> dict[str, Any]:
+    response = signed_post(client, "/webhooks/email", payload)
+    assert response.status_code == 202, response.text
+    wait_idle(client)
+    detail: dict[str, Any] = client.get(f"/tickets/{response.json()['ticket_id']}").json()
+    return detail
+
+
+def fields_of(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {field["name"]: field for field in document["fields"]}
+
+
+def confirm(
+    client: TestClient, ticket: dict[str, Any], values: dict[str, str], position: int = 0
+) -> Any:
+    document_id = ticket["documents"][position]["id"]
+    return client.post(
+        f"/tickets/{ticket['id']}/documents/{document_id}/confirm",
+        json={"fields": values},
+        headers=ACTOR_HEADERS,
+    )
+
+
+def test_attachments_are_read_checked_and_shown_and_their_bytes_deleted(
+    settings: Settings,
+) -> None:
+    payload = email([{"sample_id": "invoice-1042"}, {"sample_id": "notes-unsupported"}])
+
+    with dashboard_client(create_app(settings)) as client:
+        ticket = submit(client, payload)
+
+    assert ticket["status"] == "awaiting_approval"
+    assert {"has_document", "document_unreadable"} <= set(ticket["approval_reasons"])
+    assert "document_needs_review" not in ticket["approval_reasons"]
+    assert ticket["found_by_document"] is True
+    assert ticket["order_number"] == "1042"
+    assert ticket["history"] == []
+    invoice, notes = ticket["documents"]
+    assert (invoice["status"], invoice["method"], invoice["document_type"]) == (
+        "extracted",
+        "text_layer",
+        "invoice",
+    )
+    assert (invoice["detected_type"], invoice["pages"], invoice["sample_id"]) == (
+        "pdf",
+        1,
+        "invoice-1042",
+    )
+    assert invoice["filename"] == "invoice-INV-1042.pdf"
+    fields = fields_of(invoice)
+    assert fields["total_amount"] == {
+        "name": "total_amount",
+        "value": "197.00",
+        "source": "text_layer",
+        "page": 1,
+        "verdict": "sure",
+        "reasons": [],
+        "used": True,
+        "blocks_approval": False,
+        "confirmed_value": None,
+        "confirmed_by": None,
+        "confirmed_at": None,
+        "line_items": None,
+    }
+    assert fields["seller_name"]["verdict"] == "not_checked"
+    assert fields["line_items"]["line_items"][0] == {
+        "description": "Lambswool Throw, Fjord",
+        "quantity": 1,
+        "amount": "149.00",
+    }
+    assert (notes["status"], notes["detected_type"], notes["fields"]) == (
+        "unsupported",
+        "unknown",
+        [],
+    )
+    assert query(settings, "SELECT count(*) FROM document_bytes") == [(0,)]
+    calls = query(
+        settings,
+        "SELECT purpose, step FROM llm_calls WHERE ticket_id = %s AND purpose = "
+        "'document_extraction'",
+        (ticket["id"],),
+    )
+    assert calls == [("document_extraction", "read_documents")]
+    steps = query(
+        settings,
+        "SELECT s.step FROM agent_steps s JOIN agent_runs r ON r.id = s.run_id "
+        "WHERE r.ticket_id = %s ORDER BY s.seq",
+        (ticket["id"],),
+    )
+    assert steps[0] == ("read_documents",)
+
+
+def test_bytes_are_kept_only_until_extraction_finishes(settings: Settings) -> None:
+    async def run() -> tuple[int, int, str]:
+        pool = create_pool(settings.database_url)
+        await pool.open(wait=True)
+        try:
+            new = NewTicket(
+                message_id=f"bytes-{uuid4()}",
+                customer_email=EMMA,
+                subject="Invoice",
+                body="Invoice attached.",
+                source="eval",
+            )
+            created = await service.create_ticket(
+                pool, new, sample_documents(["invoice-1042", "receipt-1043-scan"])
+            )
+            ticket_id = created.ticket.id
+            before = count_bytes(settings, ticket_id)
+            agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
+            ticket = await service.process_ticket(pool, agent, ticket_id, demo_mode=False)
+            return before, count_bytes(settings, ticket_id), ticket.status
+        finally:
+            await pool.close()
+
+    before, after, status = asyncio.run(run())
+
+    assert (before, after, status) == (2, 0, "awaiting_approval")
+
+
+def count_bytes(settings: Settings, ticket_id: UUID) -> int:
+    rows = query(
+        settings,
+        "SELECT count(*) FROM document_bytes b JOIN ticket_documents d ON d.id = b.document_id "
+        "WHERE d.ticket_id = %s",
+        (ticket_id,),
+    )
+    return int(rows[0][0])
+
+
+def test_an_uploaded_file_is_detected_by_its_bytes_not_its_name(settings: Settings) -> None:
+    pdf = base64.b64encode(sample_bytes("invoice-1042")).decode()
+    payload = email(
+        [
+            {"filename": "photo.png", "content_type": "image/png", "data_base64": pdf},
+            {"filename": "invoice.pdf", "data_base64": base64.b64encode(b"MZ\x90 exe").decode()},
+        ]
+    )
+
+    with dashboard_client(create_app(settings)) as client:
+        ticket = submit(client, payload)
+
+    first, second = ticket["documents"]
+    assert (first["filename"], first["detected_type"], first["status"]) == (
+        "photo.png",
+        "pdf",
+        "extracted",
+    )
+    assert first["sample_id"] is None
+    assert (second["detected_type"], second["status"]) == ("unknown", "unsupported")
+
+
+def test_demo_mode_refuses_uploads_on_both_endpoints(settings: Settings) -> None:
+    demo = settings.model_copy(update={"demo_mode": True})
+    pdf = base64.b64encode(sample_bytes("invoice-1042")).decode()
+    upload = email([{"sample_id": "invoice-1042"}, {"filename": "a.pdf", "data_base64": pdf}])
+    form_upload = without_source(upload)
+
+    with dashboard_client(create_app(demo)) as client:
+        refused = signed_post(client, "/webhooks/email", upload)
+        refused_form = signed_post(client, "/webhooks/test-form", form_upload)
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == [
+        {
+            "loc": ["body", "attachments", 1, "data_base64"],
+            "msg": "file uploads are turned off in the public demo (DEMO_MODE): attach a "
+            "built-in sample with sample_id instead",
+            "type": "demo_mode_upload",
+        }
+    ]
+    assert refused_form.status_code == 422
+    assert refused_form.json()["detail"][0]["type"] == "demo_mode_upload"
+    assert query(
+        settings, "SELECT count(*) FROM tickets WHERE message_id = %s", (upload["message_id"],)
+    ) == [(0,)]
+
+
+def without_source(payload: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in payload.items() if key != "source"}
+
+
+def test_demo_mode_accepts_a_sample_on_the_test_form(settings: Settings) -> None:
+    demo = settings.model_copy(update={"demo_mode": True})
+    payload = without_source(email([{"sample_id": "invoice-1042"}]))
+
+    with dashboard_client(create_app(demo)) as client:
+        response = signed_post(client, "/webhooks/test-form", payload)
+        wait_idle(client)
+        ticket = client.get(f"/tickets/{response.json()['ticket_id']}").json()
+
+    assert response.status_code == 202
+    assert ticket["documents"][0]["status"] == "extracted"
+
+
+@pytest.mark.parametrize(
+    ("attachments", "fragment"),
+    [
+        ([{"sample_id": "invoice-1042"}] * 4, "at most 3"),
+        ([{"sample_id": "nope"}], "unknown sample_id"),
+        ([{"filename": "a.pdf", "data_base64": "%%%"}], "not standard base64"),
+        ([{"filename": "../a.pdf", "data_base64": "JVBERi0="}], "path separators"),
+        ([{"data_base64": "JVBERi0="}], "filename is required"),
+    ],
+)
+def test_attachment_limits_answer_422(
+    settings: Settings, attachments: list[dict[str, Any]], fragment: str
+) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        response = signed_post(client, "/webhooks/email", email(attachments))
+
+    assert response.status_code == 422
+    assert fragment in response.text
+
+
+def test_the_body_limit_fits_ten_mib_of_base64_but_the_outbox_stays_small(
+    settings: Settings,
+) -> None:
+    four_mib = base64.b64encode(b"%PDF-" + b"0" * (4 * 1024 * 1024 - 5)).decode()
+    big = {"filename": "big.pdf", "data_base64": four_mib}
+    payload = email([big, big])
+
+    with dashboard_client(create_app(settings)) as client:
+        accepted = signed_post(client, "/webhooks/email", payload)
+        wait_idle(client)
+        outbox = signed_post(
+            client, "/outbox/claim", {"claim_id": str(uuid4()), "x": "0" * 300_000}
+        )
+
+    assert accepted.status_code == 202
+    assert outbox.status_code == 413
+
+
+def mismatch_ticket(client: TestClient) -> dict[str, Any]:
+    return submit(
+        client,
+        email(
+            [{"sample_id": "invoice-1046-amount-mismatch"}],
+            sender=PABLO,
+            subject="My invoice shows a different total",
+            text="Hello, the attached invoice shows a different total. Could you check it?",
+        ),
+    )
+
+
+def test_approval_is_refused_while_a_used_field_is_unsure(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        refused = client.post(
+            f"/tickets/{ticket['id']}/decision", json={"action": "approve"}, headers=ACTOR_HEADERS
+        )
+        edit_refused = client.post(
+            f"/tickets/{ticket['id']}/decision",
+            json={"action": "edit", "reply_text": "Hi"},
+            headers=ACTOR_HEADERS,
+        )
+        confirmed = confirm(client, ticket, {"total_amount": "109.00"})
+        approved = client.post(
+            f"/tickets/{ticket['id']}/decision", json={"action": "approve"}, headers=ACTOR_HEADERS
+        )
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    document_id = ticket["documents"][0]["id"]
+    total = fields_of(ticket["documents"][0])["total_amount"]
+    assert total["verdict"] == "unsure"
+    assert total["reasons"] == [{"code": "amount_mismatch", "expected": "98.10"}]
+    assert total["blocks_approval"] is True
+    assert {"document_needs_review", "document_amount_mismatch"} <= set(ticket["approval_reasons"])
+    assert refused.status_code == edit_refused.status_code == 409
+    assert refused.json()["detail"] == {
+        "code": "document_fields_unconfirmed",
+        "message": "confirm or correct every unsure document field before approving",
+        "fields": [{"document_id": document_id, "name": "total_amount"}],
+    }
+    assert confirmed.status_code == 200
+    body = confirmed.json()
+    assert body["reprocessing"] is False
+    confirmed_total = fields_of(body["document"])["total_amount"]
+    assert (confirmed_total["confirmed_value"], confirmed_total["confirmed_by"]) == (
+        "109.00",
+        TEST_ACTOR,
+    )
+    assert confirmed_total["blocks_approval"] is False
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert [
+        (event["kind"], event["field"], event["value"], event["previous_value"], event["actor"])
+        for event in detail["history"]
+    ] == [("document_field_confirmed", "total_amount", "109.00", "109.00", TEST_ACTOR)]
+
+
+def test_a_rejection_is_allowed_with_unsure_fields(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        rejected = client.post(
+            f"/tickets/{ticket['id']}/decision", json={"action": "reject"}, headers=ACTOR_HEADERS
+        )
+
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "rejected"
+
+
+def test_a_correction_reprocesses_the_ticket_with_the_corrected_value(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        corrected = confirm(client, ticket, {"total_amount": "98,1", "currency": "EUR"})
+        status_right_after = corrected.json()["document"]
+        wait_idle(client)
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert corrected.status_code == 200
+    assert corrected.json()["reprocessing"] is True
+    assert status_right_after["id"] == ticket["documents"][0]["id"]
+    assert detail["status"] == "awaiting_approval"
+    assert detail["reprocessed_by"] == TEST_ACTOR
+    total = fields_of(detail["documents"][0])["total_amount"]
+    assert (total["value"], total["confirmed_value"], total["verdict"]) == (
+        "109.00",
+        "98.10",
+        "sure",
+    )
+    assert "document_amount_mismatch" not in detail["approval_reasons"]
+    assert "document_needs_review" not in detail["approval_reasons"]
+    assert [event["kind"] for event in detail["history"]] == [
+        "document_field_corrected",
+        "document_field_confirmed",
+    ]
+    extraction_calls = query(
+        settings,
+        "SELECT count(*) FROM llm_calls WHERE ticket_id = %s AND purpose = 'document_extraction'",
+        (ticket["id"],),
+    )
+    assert extraction_calls == [(1,)]
+    runs = query(
+        settings,
+        "SELECT kind FROM agent_runs WHERE ticket_id = %s ORDER BY started_at",
+        (ticket["id"],),
+    )
+    assert runs == [("process",), ("reprocess",)]
+
+
+def test_confirming_an_unused_order_number_reprocesses_and_keeps_the_mismatch(
+    settings: Settings,
+) -> None:
+    payload = email(
+        [{"sample_id": "invoice-1050-other-customer"}],
+        text="Hi, see the attached invoice. When does it ship?",
+    )
+
+    with dashboard_client(create_app(settings)) as client:
+        ticket = submit(client, payload)
+        confirmed = confirm(client, ticket, {"order_number": "1050"})
+        wait_idle(client)
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    number = fields_of(ticket["documents"][0])["order_number"]
+    assert number["reasons"] == [{"code": "order_email_mismatch", "expected": None}]
+    assert ticket["found_by_document"] is False
+    assert confirmed.json()["reprocessing"] is True
+    assert detail["found_by_document"] is True
+    assert detail["order_lookup"] == "email_mismatch"
+    assert "order_email_mismatch" in detail["approval_reasons"]
+    assert "Tremblay" not in (detail["draft_reply"] or "")
+
+
+def test_confirming_without_a_change_when_the_email_stated_the_order_does_not_reprocess(
+    settings: Settings,
+) -> None:
+    payload = email(
+        [{"sample_id": "invoice-1042"}],
+        subject="Order #1031",
+        text="About order #1031, invoice attached.",
+    )
+
+    with dashboard_client(create_app(settings)) as client:
+        ticket = submit(client, payload)
+        confirmed = confirm(client, ticket, {"order_number": "1042"})
+
+    number = fields_of(ticket["documents"][0])["order_number"]
+    assert number["reasons"] == [{"code": "conflicts_with_email", "expected": "1031"}]
+    assert confirmed.json()["reprocessing"] is False
+
+
+def test_confirmation_errors_have_machine_codes(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        url = f"/tickets/{ticket['id']}/documents/{ticket['documents'][0]['id']}/confirm"
+        invalid = client.post(url, json={"fields": {"total_amount": "lots"}}, headers=ACTOR_HEADERS)
+        unknown_field = client.post(
+            url, json={"fields": {"seller_name": "x"}}, headers=ACTOR_HEADERS
+        )
+        empty = client.post(url, json={"fields": {}}, headers=ACTOR_HEADERS)
+        no_document = client.post(
+            f"/tickets/{ticket['id']}/documents/{uuid4()}/confirm",
+            json={"fields": {"currency": "EUR"}},
+            headers=ACTOR_HEADERS,
+        )
+        no_actor = client.post(url, json={"fields": {"currency": "EUR"}})
+
+        async def budget_reached(settings: Settings) -> None:
+            raise DailyBudgetReached
+
+        monkeypatch.setattr(documents_service, "check_daily_budget", budget_reached)
+        over_budget = client.post(
+            url, json={"fields": {"total_amount": "98.10"}}, headers=ACTOR_HEADERS
+        )
+        monkeypatch.undo()
+        query(settings, "UPDATE tickets SET status = 'processing' WHERE id = %s", (ticket["id"],))
+        processing = client.post(url, json={"fields": {"currency": "EUR"}}, headers=ACTOR_HEADERS)
+        query(
+            settings,
+            "UPDATE tickets SET status = 'rejected', decision_action = 'reject' WHERE id = %s",
+            (ticket["id"],),
+        )
+        decided = client.post(url, json={"fields": {"currency": "EUR"}}, headers=ACTOR_HEADERS)
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == {
+        "code": "invalid_value",
+        "message": "an amount is a number with at most two decimals",
+        "field": "total_amount",
+    }
+    assert unknown_field.status_code == empty.status_code == no_actor.status_code == 422
+    assert no_document.status_code == 404
+    assert no_document.json()["detail"]["code"] == "document_not_found"
+    assert over_budget.status_code == 409
+    assert over_budget.json()["detail"]["code"] == "llm_budget_reached"
+    assert processing.status_code == 409
+    assert processing.json()["detail"]["code"] == "ticket_processing"
+    assert decided.status_code == 409
+    assert decided.json()["detail"]["code"] == "ticket_not_awaiting_approval"
+    assert detail["history"] == []
+    assert all(field["confirmed_value"] is None for field in detail["documents"][0]["fields"])
+
+
+def test_the_demo_seed_includes_tickets_with_documents(settings: Settings) -> None:
+    async def run() -> list[Any]:
+        pool = create_pool(settings.database_url)
+        await pool.open(wait=True)
+        try:
+            agent = create_ticket_agent(pool, settings, SeedOrdersProvider())
+            results = await seed_tickets(pool, agent, demo_mode=True)
+            return [
+                await service.get_ticket(pool, ticket.id, MOCK_EMBEDDING_MODEL)
+                for ticket, _ in results
+            ]
+        finally:
+            await pool.close()
+
+    tickets = asyncio.run(run())
+
+    with_documents = [ticket for ticket in tickets if ticket.documents]
+    assert len(tickets) == len(DEMO_TICKETS)
+    assert len(with_documents) == 3
+    reasons = {ticket.subject: set(ticket.approval_reasons) for ticket in with_documents}
+    assert "document_amount_mismatch" in reasons["My invoice shows a different total"]
+    assert "prompt_injection_suspected" in reasons["Invoice for my order"]
+    assert all(ticket.status == "awaiting_approval" for ticket in with_documents)

@@ -13,7 +13,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from app.agent.nodes import AgentDeps, AgentNodes, route_after_classify, route_after_gate
+from app.agent.nodes import (
+    AgentDeps,
+    AgentNodes,
+    route_after_classify,
+    route_after_gate,
+    route_at_start,
+)
 from app.agent.schemas import FailureReason, HumanDecision, ResumePayload, TicketInput
 from app.agent.state import AgentState, initial_state
 from app.llm.chat import LLMError
@@ -54,6 +60,7 @@ class AgentOutcome:
 def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -> AgentGraph:
     nodes = AgentNodes(deps)
     builder = StateGraph(AgentState)
+    builder.add_node("read_documents", guarded("read_documents", nodes.read_documents))
     builder.add_node("classify", guarded("classify", nodes.classify))
     builder.add_node("lookup_order", guarded("lookup_order", nodes.lookup_order))
     builder.add_node("search_policies", guarded("search_policies", nodes.search_policies))
@@ -63,7 +70,8 @@ def build_agent_graph(deps: AgentDeps, checkpointer: BaseCheckpointSaver[str]) -
     builder.add_node("human_approval", guarded("human_approval", nodes.human_approval))
     builder.add_node("finalize", guarded("finalize", nodes.finalize))
 
-    builder.add_edge(START, "classify")
+    builder.add_conditional_edges(START, route_at_start, ["read_documents", "classify"])
+    builder.add_edge("read_documents", "classify")
     builder.add_conditional_edges(
         "classify", route_after_classify, ["lookup_order", "search_policies"]
     )

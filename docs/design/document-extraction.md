@@ -33,8 +33,9 @@ This is the shared contract for the backend, the agent, the dashboard, the eval 
 
 ## Storage
 
-- `ticket_documents`: id, ticket_id, position, filename, detected_type, size_bytes, sha256, pages, status (`pending`, `extracted`, `failed`, `unsupported`, `too_large`), method (`text_layer`, `vision`, `mixed`, null), document_type (`invoice`, `receipt`, `return_label`, `photo`, `other`), error_type, created_at, extracted_at.
-- `document_fields`: document_id, name, value, source (`text_layer` or `vision`), page, verdict (`sure`, `unsure`, `not_checked`), reasons (list of codes), confirmed_value, confirmed_by, confirmed_at.
+- `ticket_documents`: id, ticket_id, position, filename, sample_id, detected_type (`pdf`, `png`, `jpeg`, `unknown`), size_bytes, sha256, pages, status (`pending`, `extracted`, `failed`, `unsupported`, `too_large`), method (`text_layer`, `vision`, `mixed`, null), document_type (`invoice`, `receipt`, `return_label`, `photo`, `other`), error_type (`unreadable_file`, `invalid_output`, `model_error`, `no_fields_read`, `vision_unavailable`, `file_missing`), injection_signals, created_at, extracted_at.
+- `document_fields`: document_id, name, value, source (`text_layer` or `vision`), page, verdict (`sure`, `unsure`, `not_checked`), reasons (list of `{code, expected}`), confirmed_value, confirmed_by, confirmed_at.
+- `ticket_events`: the ticket's history (confirmations and corrections): kind, actor, time, document, field, value, previous value.
 - Raw bytes are held in a separate table only until extraction finishes (success or final failure), then deleted. Reprocessing reuses the stored fields; it does not need the file.
 - Extracted text is not stored. Field values are short (order number, date, amount, currency, seller), so the privacy footprint stays small.
 
@@ -53,7 +54,7 @@ A new graph node, `read_documents`, runs first (`START → read_documents → cl
    - `line_items` (description, quantity, amount), at most 20
    Any field may be null. Output that fails validation counts as a failed extraction (`error_type`), not a crash.
 4. **Untrusted input.** Document text and images are wrapped in tagged data blocks; the system prompt says they are data. The extraction prompt has no tools and its output is only the schema. Prompt-injection detectors already used on ticket text also run on the text layer; a hit raises `prompt_injection_suspected` for the ticket.
-5. **Mock mode.** `LLM_MOCK=true` reads real text layers with pypdfium2 and maps them to fields with a deterministic parser; images get their fields from a fixture keyed by the file's sha256 (the samples have fixtures), and unknown images return no fields. CI never calls a model.
+5. **Mock mode.** `LLM_MOCK=true` reads real text layers with pypdfium2 and maps them to fields with a deterministic parser; images get their fields from a fixture keyed by the file's sha256 (the samples have fixtures, generated with the samples by `python -m app.documents.make_samples`), and unknown images return no fields. CI never calls a model.
 
 ## Sure or unsure: decided in code
 
@@ -65,7 +66,7 @@ The model's confidence never makes a field sure. A field the agent uses is **sur
 | `total_amount` + `currency` | the order is known (from the email or a sure document order number); amount equals the order total within 0.01; currency matches |
 | `document_date` | the order is known; the date is between the order date and 120 days after it |
 
-- Any failed check makes the field **unsure** and records a reason code: `order_not_found`, `order_email_mismatch`, `amount_mismatch`, `currency_mismatch`, `date_out_of_range`, `invalid_format`, `read_by_vision_only` (vision-read order number with no second source), and so on.
+- Any failed check makes the field **unsure** and records a reason. The codes are a closed list: `invalid_format`, `order_not_found`, `order_email_mismatch`, `conflicts_with_email`, `read_by_vision_only` (vision-read order number with no second source), `order_unknown` (no order to check an amount, currency or date against), `amount_mismatch`, `currency_mismatch`, `currency_missing`, `date_out_of_range`. A reason may carry `expected`, the value the check expected (the order total, the order's currency, the email's order number, or the allowed date range as `YYYY-MM-DD/YYYY-MM-DD`).
 - `seller_name` and `line_items` are **not checked** and are informational only: they are shown, never used for decisions.
 - If the email itself states an order number and a document states a different one, both stay as they are and the document's order number is unsure (`conflicts_with_email`).
 
@@ -82,15 +83,19 @@ The model's confidence never makes a field sure. A field the agent uses is **sur
 
 ## People confirm unsure fields
 
-- `GET /tickets/{id}` returns `documents`, each with its fields, verdicts, reasons and confirmation.
-- `POST /tickets/{id}/documents/{document_id}/fields/{name}/confirm` with `{"value": "..."}` records who confirmed and the value. Sending the extracted value confirms it; sending another value corrects it (validated by the field's format).
-- A correction to a used field (`order_number`, `total_amount`, `currency`, `document_date`) reprocesses the ticket with the corrected value, through the existing reprocess path, so the draft never rests on a value the person changed.
-- Approving a ticket while a used field is unsure and unconfirmed returns 409 with `document_fields_unconfirmed`. This is enforced in the API, not only in the UI.
-- Every confirmation is in the ticket's history.
+- `GET /tickets/{id}` returns `documents`, each with its fields, verdicts, reasons and confirmation. Each field carries `blocks_approval` (a used field that is unsure and not confirmed), and the ticket carries `found_by_document` (its order was found through a document's order number) and `history`.
+- `POST /tickets/{id}/documents/{document_id}/confirm` with `{"fields": {"total_amount": "24.90", "currency": "EUR"}}` confirms or corrects several used fields of one document at once, and records who did it. Sending the extracted value confirms it; sending another value corrects it (validated by the field's format). The answer is the updated document and `reprocessing` (true when the ticket is being processed again).
+- The ticket is reprocessed at most once per request, when a value changed, or when an unsure document order number is confirmed and the email itself stated no order number (the lookup then uses it). Reprocessing works for an `awaiting_approval` ticket from any source, demo included, through an internal path (not the public reprocess route, which only takes failed webhook tickets), and records `reprocessed_by` and `reprocessed_at`. Saving the values and handing the ticket back for processing happen in one transaction. The daily budget is checked before anything is saved.
+- Confirming an order number that belongs to another customer is allowed. The order is then treated like an order of another customer stated in the email: the ticket keeps the `order_email_mismatch` approval reason and the order is withheld from the draft.
+- Errors: 409 `ticket_not_awaiting_approval`, 409 `ticket_processing`, 409 `llm_budget_reached` (nothing saved), 422 `invalid_value` (names the field), 404 `ticket_not_found`, `document_not_found`, `field_not_found` (the document has no value for that field).
+- Approving or editing a ticket while a used field is unsure and unconfirmed returns 409 with `document_fields_unconfirmed` and the fields that block it. This is enforced in the API, not only in the UI. Rejecting is always allowed.
+- Every confirmation and correction is in the ticket's history.
 
 ## Dashboard
 
 A "Documents" section on the ticket page lists each attachment: file name, type, how it was read (text or image), page count, and its fields. Unsure fields are marked "Needs checking" with the reasons in words and an inline confirm or correct control. The decision bar explains why approval is blocked while any remain. The test-email form gets a document picker: built-in samples always, and file upload only when not in demo mode. The exact layout and copy are specified in `docs/DESIGN.md`.
+
+`GET /dashboard/config` gives the form what it needs: `attachments` (the limits in bytes, pixels and pages, the accepted types and `uploads_allowed`, false in demo mode) and `sample_documents` (id, title, description, filename and content type of each built-in sample).
 
 ## Evals
 

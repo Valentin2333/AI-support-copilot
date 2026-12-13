@@ -4,6 +4,7 @@ from app.agent.checkpointer import postgres_checkpointer
 from app.agent.graph import TicketAgent
 from app.agent.nodes import AgentDeps
 from app.config import Settings
+from app.documents.store import PostgresDocumentStore
 from app.llm.chat import ChatClient
 from app.orders.provider import OrdersProvider
 from app.rag.search import PolicyHit, search_policies
@@ -20,5 +21,13 @@ def create_ticket_agent(
         orders=orders,
         search_policies=search,
         auto_approve_threshold=settings.auto_approve_threshold,
+        documents=PostgresDocumentStore(pool),
+        document_chat=ChatClient(vision_settings(settings)),
     )
     return TicketAgent(deps, postgres_checkpointer(pool))
+
+
+def vision_settings(settings: Settings) -> Settings:
+    if not settings.vision_model:
+        return settings
+    return settings.model_copy(update={"llm_model": settings.vision_model})

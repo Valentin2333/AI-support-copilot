@@ -14,7 +14,7 @@ from app.trace.context import StepName, current_run_id, current_step
 
 logger = logging.getLogger(__name__)
 
-Purpose = Literal["classify", "draft", "judge", "embed", "other"]
+Purpose = Literal["classify", "draft", "judge", "embed", "document_extraction", "other"]
 CallStatus = Literal["ok", "error", "timeout"]
 CostSource = Literal["provider", "price_map", "mock"]
 
@@ -27,6 +27,7 @@ _PURPOSE_BY_TASK: dict[str, Purpose] = {
     "classify": "classify",
     "draft_reply": "draft",
     "judge_reply": "judge",
+    "extract_document": "document_extraction",
 }
 
 

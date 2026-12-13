@@ -9,6 +9,7 @@ from typing import Literal, get_args
 from uuid import UUID, uuid4
 
 StepName = Literal[
+    "read_documents",
     "classify",
     "lookup_order",
     "search_policies",

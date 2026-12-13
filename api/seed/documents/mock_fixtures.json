@@ -1,0 +1,20 @@
+{
+  "ac6e02b935c4a537f2a921d7fb28a39d6e3c7004874e3cc229a64485b8c059cf": {
+    "document_type": "receipt",
+    "order_number": "1043",
+    "document_date": "2026-12-05",
+    "total_amount": "178.00",
+    "currency": "EUR",
+    "seller_name": "Quillmoss Supply Co.",
+    "line_items": [
+      {
+        "description": "Linen Shirt, Relaxed Fit",
+        "quantity": 2,
+        "amount": "178.00"
+      }
+    ]
+  },
+  "689698c923573bc3c6e8ae1ebddfb806b8f8a982840f0efc808efd63c7149981": {
+    "document_type": "receipt"
+  }
+}
