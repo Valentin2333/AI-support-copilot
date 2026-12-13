@@ -1,4 +1,3 @@
-/** Error copy for failed API reads (docs/DESIGN.md section 20.3). Safe for client code. */
 export type LoadErrorKind =
   | "unreachable"
   | "not_configured"

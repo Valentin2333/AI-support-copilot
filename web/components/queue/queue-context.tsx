@@ -17,18 +17,10 @@ import type { LoadErrorKind } from "@/lib/error-copy";
 import type { TicketSummary } from "@/lib/schemas";
 import { filtersToQuery, parseFilters, type QueueFilters } from "@/lib/views";
 
-/**
- * The queue's state, shared by the list and the ticket page (prev/next, "next ticket
- * needing approval"). Reads its filters from the URL; fetches through the BFF route
- * /api/tickets. New tickets from polling never reorder the list: they wait behind a
- * "Show" button (DESIGN 15.2).
- */
-
 type Summary = {
   needs_approval: number;
   replies_failed: number;
   replies_stuck: number;
-  /** "00:00" while the daily LLM budget is reached (UTC), else null (D-49). */
   budget_reached_until?: string | null;
 };
 
@@ -119,12 +111,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     try {
       const response = await fetch("/api/summary", { cache: "no-store" });
       if (response.ok) setSummary((await response.json()) as Summary);
-    } catch {
-      // The list shows its own errors; the summary only adds the delivery notice.
-    }
+    } catch {}
   }, []);
 
-  // Load the first page whenever the filters change.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey forces a reload
   useEffect(() => {
     let cancelled = false;
@@ -150,7 +139,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     };
   }, [query, reloadKey, refreshSummary]);
 
-  // Poll for new tickets every 30 s and on window focus; never reorder what is shown.
   useEffect(() => {
     if (status !== "ready") return;
     let cancelled = false;
@@ -160,7 +148,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         const known = new Set(itemsRef.current.map((item) => item.id));
         const fresh = page.items.filter((item) => !known.has(item.id));
-        // Update rows already on screen in place (status, reasons), keep their order.
         const byId = new Map(page.items.map((item) => [item.id, item]));
         setItems((current) => current.map((item) => byId.get(item.id) ?? item));
         if (fresh.length > 0) {
@@ -172,9 +159,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           }
           setNewCount(fresh.length);
         }
-      } catch {
-        // A failed background poll keeps the current list; the next one may succeed.
-      }
+      } catch {}
       refreshSummary();
     }
     const timer = window.setInterval(poll, POLL_MS);
@@ -299,7 +284,6 @@ export function useQueue(): QueueState {
   return queue;
 }
 
-/** For components that may render outside the queue layout. */
 export function useOptionalQueue(): QueueState | null {
   return useContext(QueueContext);
 }

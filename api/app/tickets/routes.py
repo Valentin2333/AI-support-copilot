@@ -1,15 +1,3 @@
-"""Ticket endpoints for the dashboard: list, counts, detail, the approval decision,
-running a failed ticket again and retrying a reply that could not be sent.
-
-Only the dashboard's server calls them, with its service token (app/auth/dashboard.py).
-The three that change a ticket also need X-Copilot-Actor, the operator's name, which is
-stored with the change (`decided_by`, `reprocessed_by`, `reply_retried_by`).
-
-There is deliberately no endpoint here that creates tickets: they arrive through the
-signed webhook `POST /webhooks/email` (app/intake/routes.py), or the demo seed command.
-Approved replies leave through the signed outbox (app/outbox/routes.py).
-"""
-
 import logging
 from typing import Annotated, Any
 from uuid import UUID
@@ -84,8 +72,6 @@ async def list_tickets(
     cursor: Annotated[str | None, Query(max_length=200)] = None,
     order: Annotated[TicketOrder, Query(description="By received_at")] = "newest",
 ) -> TicketPage:
-    """Tickets, newest (or oldest) first. Follow `next_cursor` for the next page, with
-    the same filters and order."""
     filters = TicketFilters(
         statuses=tuple(dict.fromkeys(statuses or [])),
         category=category,
@@ -104,17 +90,14 @@ async def list_tickets(
 
 @router.get("/summary", responses=_UNAVAILABLE)
 async def ticket_counts(request: Request) -> TicketCounts:
-    """Tickets per status and replies that need a person, for the navigation badges."""
     try:
         return await service.ticket_counts(pool_of(request), outbox.STUCK_AFTER_MINUTES)
     except (PoolTimeout, psycopg.Error) as error:
         raise database_unavailable(error) from error
 
 
-# Declared after /summary: "/{ticket_id}" would otherwise match "/summary" first.
 @router.get("/{ticket_id}", responses=_NOT_FOUND | _UNAVAILABLE)
 async def get_ticket(request: Request, ticket_id: UUID) -> Ticket:
-    """One ticket with its order snapshot, cited policy text, tool calls and decision."""
     settings: Settings = request.app.state.settings
     try:
         return await service.get_ticket(
@@ -133,8 +116,6 @@ async def get_ticket(request: Request, ticket_id: UUID) -> Ticket:
 async def decide(
     request: Request, ticket_id: UUID, decision: HumanDecision, actor: Actor
 ) -> Ticket:
-    """Approve, edit or reject the draft of a ticket that waits for approval. The
-    operator in X-Copilot-Actor is stored as `decided_by`."""
     agent: TicketAgent = request.app.state.agent
     settings: Settings = request.app.state.settings
     try:
@@ -161,13 +142,6 @@ async def decide(
 
 @router.post("/{ticket_id}/reply/retry", responses=_NOT_FOUND | _RETRY_CONFLICT | _UNAVAILABLE)
 async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
-    """Queue a failed reply, or one stuck in 'sending' for 15 minutes, for sending again.
-    The operator in X-Copilot-Actor is stored as `reply_retried_by`.
-
-    A reply stuck in 'sending' may already have reached the customer (the sender can
-    crash after sending and before reporting), so a retry can deliver it twice.
-    With DEMO_MODE on, always 409: the demo never emails anyone.
-    """
     settings: Settings = request.app.state.settings
     pool = pool_of(request)
     try:
@@ -187,13 +161,6 @@ async def retry_reply(request: Request, ticket_id: UUID, actor: Actor) -> Ticket
     responses=_NOT_FOUND | _REPROCESS_ERRORS,
 )
 async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
-    """Run the agent again on a failed ticket that came in through the webhook (n8n or
-    the test form), for example after a model provider outage. It runs in the background,
-    like a new email, with the API's model (a real one costs money); the ticket returned
-    is still 'failed'. The operator in X-Copilot-Actor is stored as `reprocessed_by`.
-
-    A test-form ticket's run counts against the test form's caps (429 or 503 like the
-    test form). While the API shuts down, the answer is 503 and nothing is recorded."""
     runner: IntakeRunner = request.app.state.intake
     if runner.is_closing:
         raise HTTPException(
@@ -212,7 +179,6 @@ async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
         raise spend_cap_refusal(error) from error
     except (PoolTimeout, psycopg.Error) as error:
         raise database_unavailable(error) from error
-    # False when already scheduled: that run picks the ticket up, which is fine.
     runner.schedule(ticket.id)
     return ticket
 
@@ -223,7 +189,6 @@ def pool_of(request: Request) -> AsyncConnectionPool:
 
 
 def database_unavailable(error: Exception) -> HTTPException:
-    # The error class only: psycopg messages can include query parameters (ticket data).
     logger.warning("Ticket request failed on the database: %s", type(error).__name__)
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

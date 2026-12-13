@@ -3,7 +3,6 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { formatLatency, formatNumber, formatUsd, plural } from "@/lib/format";
 import type { LLMUsage, ToolCall } from "@/lib/schemas";
 
-/** Cost and usage of this ticket's LLM calls (DESIGN 21.3 section 7), collapsed. */
 export function CostAndUsage({ usage }: { usage: LLMUsage | null | undefined }) {
   if (!usage || usage.calls === 0) {
     return (
@@ -59,10 +58,6 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/**
- * What the agent looked up (DESIGN 21.3 section 8): tool name, input and result. This is the
- * agent's tool use, not its reasoning; no chain of thought is stored or shown.
- */
 export function AgentSteps({ calls }: { calls: ToolCall[] }) {
   if (calls.length === 0) return null;
   return (

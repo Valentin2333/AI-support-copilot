@@ -25,15 +25,8 @@ const RULE: Record<ReturnType<typeof highestRisk>, string> = {
   attention: "border-l-attention-rule",
 };
 
-// The header band takes the same risk tone as the rule (DESIGN 14.6, D-64).
 const BAND_TONE = { security: "danger", money: "money", attention: "attention" } as const;
 
-/**
- * The approval slip (DESIGN 14.6), the product's signature: a heavy risk-colored rule, a header
- * band tinted in the same risk tone with the heading and a plain-language lead, and every
- * reason a person is needed, grouped Security, Money, Draft checks, Context, on the surface
- * below. Reads in order for screen readers: heading, lead, groups as lists.
- */
 export function ApprovalSlip({
   ticket,
   order,
@@ -117,7 +110,6 @@ function ReasonGroups({
   );
 }
 
-/** "Order #1042 · Paid · Total €84.00 · Refunded so far €0.00" with tabular figures. */
 export function MoneyFacts({ order, className }: { order: OrderSnapshot; className?: string }) {
   const refunded = order.refunds.reduce(
     (sum, refund) => sum + Number.parseFloat(refund.amount || "0"),

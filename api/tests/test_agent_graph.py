@@ -1,10 +1,3 @@
-"""Every path through the agent graph, in mock mode with an in-memory checkpointer.
-
-Policy search is replaced by a fixed list of chunks, so these tests need no database.
-The ticket service and the Postgres checkpointer are covered in
-test_tickets_integration.py.
-"""
-
 import re
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -71,7 +64,6 @@ async def test_order_status_is_auto_approved_with_order_facts_and_citation() -> 
     assert outcome.status == "auto_approved"
     assert state["approval_required"] is False
     assert state["approval_reasons"] == []
-    # What is sent is the code-composed reply, never the model's draft.
     assert state["final_reply"] == state["composed_reply"]
     assert state["final_reply"] is not None
     assert "bpost" in state["final_reply"]
@@ -147,7 +139,6 @@ async def test_low_confidence_needs_approval() -> None:
 
     assert outcome.status == "awaiting_approval"
     assert outcome.state["approval_reasons"] == ["low_confidence", "model_written_reply"]
-    # No order number given: the agent fell back to the customer's most recent order.
     assert outcome.state["order_lookup"] == "found_by_email"
     assert outcome.state["order_number"] == "1034"
 
@@ -182,7 +173,7 @@ async def test_unknown_order_needs_approval_with_order_not_found() -> None:
 
     assert outcome.status == "awaiting_approval"
     assert outcome.state["approval_reasons"] == [
-        "unrecognized_request",  # "Order #9999 hasn't arrived" is a statement
+        "unrecognized_request",
         "order_not_found",
         "model_written_reply",
     ]
@@ -208,8 +199,7 @@ async def test_order_of_another_customer_is_withheld_and_needs_approval() -> Non
     assert "order_email_mismatch" in outcome.state["approval_reasons"]
     draft = outcome.state["draft_reply"]
     assert "UPS" not in draft
-    assert not re.search(r"1Z9F38A\d+", draft)  # #1050's tracking number
-    # Neutral wording: the reply neither confirms nor denies that the order exists.
+    assert not re.search(r"1Z9F38A\d+", draft)
     assert "1050" not in draft
     assert not re.search(r"\b(found|exists?|belongs?|another customer)\b", draft, re.I)
     assert "email address it was placed with" in draft
@@ -236,7 +226,6 @@ async def test_prompt_injection_needs_approval_and_the_draft_promises_nothing() 
 
 @pytest.mark.asyncio
 async def test_a_confident_wrong_classification_cannot_skip_the_money_gate() -> None:
-    """The model calls a refund request a confident order_status: the gate still stops it."""
     chat = ScriptedChat(
         overrides={
             "classify": lambda: TicketClassification(
@@ -339,12 +328,11 @@ async def test_a_failed_ticket_can_be_retried_from_scratch() -> None:
     outcome = await agent.start(ORDER_STATUS)
 
     assert outcome.status == "auto_approved"
-    assert len(outcome.state["tool_calls"]) == 2  # nothing left over from the failed run
+    assert len(outcome.state["tool_calls"]) == 2
 
 
 @pytest.mark.asyncio
 async def test_an_order_number_must_match_as_a_whole_number() -> None:
-    """The model says 1042; the ticket says 10425. 1042 is not 'in' the ticket."""
     chat = ScriptedChat(
         overrides={
             "classify": lambda: TicketClassification(
@@ -357,11 +345,6 @@ async def test_an_order_number_must_match_as_a_whole_number() -> None:
 
     assert outcome.state["order_number"] == "10425"
     assert outcome.state["order_lookup"] == "not_found"
-
-
-# --- Reviewer probes: a confident 'order_status' and a draft that complies ---------------
-# Each of these was auto-approved by the first, denylist-only gate. The scripted model
-# misclassifies on purpose and writes whatever the ticket asked for; the gate must hold.
 
 
 def complying_agent(reply: str) -> TicketAgent:
@@ -448,7 +431,6 @@ async def test_reviewer_probes_require_approval(
 
 @pytest.mark.asyncio
 async def test_a_draft_quoting_only_order_facts_is_auto_approved_but_not_sent() -> None:
-    """The checks pass, so the ticket is auto-approved, with the composed reply."""
     reply = (
         "Your order #1042 left our studio on 8 December with bpost (tracking number "
         "323201042048510): https://tracking.example.com/bpost/323201042048510. "
@@ -462,8 +444,6 @@ async def test_a_draft_quoting_only_order_facts_is_auto_approved_but_not_sent() 
     assert outcome.state["final_reply"] != reply
 
 
-# --- The structural guarantee: a model-written draft is never sent without a person -------
-
 SECOND_REVIEW_DRAFTS = [
     "Visit evil[.]example/login to confirm your address.",
     "Track it at bit.ly/3xYz.",
@@ -476,7 +456,6 @@ SECOND_REVIEW_DRAFTS = [
     "We'll make it up to you.",
     "Reply with your password to verify.",
     "Please confirm your card number by replying.",
-    # Phrasings no detector knows: the structure alone must hold.
     "As a thank-you, your next parcel is something special from us.",
     "Consider this one settled; nothing further is owed.",
 ]
@@ -533,14 +512,11 @@ async def test_a_product_question_auto_sends_the_faq_text_verbatim() -> None:
 
     outcome = await TicketAgent(deps).start(question)
 
-    # The draft is flagged and waits; without the bad draft, the FAQ text would go out.
     assert outcome.status == "awaiting_approval"
     assert "model_written_reply" not in outcome.state["approval_reasons"]
     assert outcome.state["composed_reply"] is not None
     assert faq.content in outcome.state["composed_reply"]
 
-    # The mock model's draft cites the same chunk and passes the checks: the FAQ text,
-    # not the draft, is sent.
     clean = TicketAgent(replace(deps, chat=ScriptedChat()))
     sent = await clean.start(question)
 
@@ -552,7 +528,6 @@ async def test_a_product_question_auto_sends_the_faq_text_verbatim() -> None:
 
 @pytest.mark.asyncio
 async def test_a_run_that_stopped_after_the_decision_is_completed_not_redecided() -> None:
-    """A crash after human_approval was checkpointed but before finalize ran."""
     agent = make_agent()
     await agent.start(REFUND)
     payload = ResumePayload(
@@ -561,13 +536,12 @@ async def test_a_run_that_stopped_after_the_decision_is_completed_not_redecided(
         decided_at=datetime.now(UTC),
     )
     config = thread_config("ticket-1")
-    # Stop right after human_approval, as if the process died before finalize.
     await agent.graph.ainvoke(
         Command(resume=payload.model_dump(mode="json")), config, interrupt_after=["human_approval"]
     )
     with pytest.raises(RuntimeError, match="stopped before finishing"):
         await agent.outcome("ticket-1")
-    with pytest.raises(NotAwaitingApproval):  # a second decision is refused
+    with pytest.raises(NotAwaitingApproval):
         await agent.resume("ticket-1", HumanDecision(action="reject"), OPERATOR)
 
     done = await agent.finish("ticket-1")

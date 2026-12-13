@@ -53,16 +53,8 @@ import { AgentSteps, CostAndUsage } from "./usage";
 
 type DialogName = "quick" | "money" | "reject" | "retry-stuck" | "discard" | null;
 
-const SPLIT_PX = 960; // --container-split
+const SPLIT_PX = 960;
 
-/**
- * The ticket detail (DESIGN 21.3): sections in a fixed order, one column below a 960 px
- * container and two (main + evidence rail) above it, the approval slip, the decision bar
- * and the decision dialogs. A money-related reply can only be approved through the money
- * dialog; the Server Action checks that again, and the API refuses to send anything a person
- * has not approved. `demoMode` and `budget` are what the API reports (D-49): demo copy never
- * says "send", and a budget failure says when a reprocess can work.
- */
 export function TicketWorkspace({
   ticket,
   order,
@@ -112,7 +104,6 @@ export function TicketWorkspace({
 
   const dirty = editing && (editText !== (ticket.draft_reply ?? "") || editNote.trim() !== "");
 
-  // --- polling while the agent works (DESIGN 20.1) ---------------------------------------
   const previousStatus = useRef(ticket.status);
   useEffect(() => {
     if (previousStatus.current !== ticket.status) {
@@ -144,7 +135,6 @@ export function TicketWorkspace({
     return () => window.clearTimeout(timer);
   }, [working, router, createdMs]);
 
-  // "Taking longer than usual" is announced once per ticket (DESIGN 20.1, D-34).
   const announcedStuck = useRef<string | null>(null);
   useEffect(() => {
     if (!stuck || announcedStuck.current === ticket.id) return;
@@ -152,7 +142,6 @@ export function TicketWorkspace({
     announce("Taking longer than usual: the agent has not finished this ticket.");
   }, [stuck, ticket.id, announce]);
 
-  // --- unsaved edits: tab close and in-app links (DESIGN 15.3) ----------------------------
   useEffect(() => {
     if (!editing) return;
     window.sessionStorage.setItem(replyDraftKey(ticket.id), editText);
@@ -163,7 +152,6 @@ export function TicketWorkspace({
     setDialog("discard");
   });
 
-  // Reset local state when another ticket is opened in the same pane.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on ticket change
   useEffect(() => {
     setEditing(false);
@@ -177,7 +165,6 @@ export function TicketWorkspace({
     setReprocessMessage(null);
   }, [ticket.id]);
 
-  // --- decisions ---------------------------------------------------------------------------
   const startEdit = useCallback(() => {
     const saved = window.sessionStorage.getItem(replyDraftKey(ticket.id));
     setEditText(saved ?? ticket.draft_reply ?? "");
@@ -273,7 +260,6 @@ export function TicketWorkspace({
       setDialog("money");
       return;
     }
-    // One click approves a non-money reply (DESIGN D-19); the keyboard always asks first.
     void submit({
       action: editing ? "edit" : "approve",
       note: editing ? editNote : undefined,
@@ -305,7 +291,6 @@ export function TicketWorkspace({
     dialog === null,
   );
 
-  // --- delivery and reprocessing ------------------------------------------------------------
   async function retry(stuck: boolean, confirmed = false) {
     if (stuck && !confirmed) {
       setDialogError(null);
@@ -359,7 +344,6 @@ export function TicketWorkspace({
     setReprocessMessage(reprocessErrorCopy(result));
   }
 
-  // --- sections ----------------------------------------------------------------------------
   const nextTicket = queue?.nextNeedingApproval(ticket.id) ?? null;
   const decidedTop = !awaiting && !working && ticket.status !== "failed";
   const slipOrRecord = awaiting ? (
@@ -590,7 +574,6 @@ export function TicketWorkspace({
             onConfirm={({ note, promiseChecked }) =>
               void submit({
                 action: editing ? "edit" : "approve",
-                // One decision, one note (D-29): the dialog passes the editor's note when editing.
                 note,
                 moneyConfirmed: true,
                 promiseChecked,

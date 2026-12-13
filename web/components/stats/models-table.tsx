@@ -38,7 +38,6 @@ function SortHeader({
   );
 }
 
-/** Per-model usage (DESIGN 21.4), sortable by calls and cost (DESIGN 15.1). */
 export function ModelsTable({ models }: { models: ModelStats[] }) {
   const [sort, setSort] = useState<Sort>({ key: "calls", direction: "descending" });
   const onSort = (key: SortKey) =>

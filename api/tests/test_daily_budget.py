@@ -1,7 +1,3 @@
-"""The daily LLM budget without a database: the check, and that chat and embedding calls
-in real mode never reach the provider once it is reached. Costs are simulated with a fake
-ledger; nothing here calls a model."""
-
 import asyncio
 import random
 from collections.abc import AsyncIterator
@@ -47,8 +43,6 @@ def real_settings(**changes: Any) -> Settings:
 
 
 class FakeLedger:
-    """Today's spend, scripted per read."""
-
     def __init__(self, *spends: DailySpend, fail: bool = False) -> None:
         self.spends = list(spends)
         self.reads = 0
@@ -67,7 +61,6 @@ def spend(known_usd: float, unpriced_calls: int = 0) -> DailySpend:
 
 @pytest_asyncio.fixture
 async def ledger() -> AsyncIterator[FakeLedger]:
-    """A ledger that is under budget; tests replace its spends."""
     fake = FakeLedger(spend(0.0))
     async with daily_budget.daily_budget(fake):
         yield fake
@@ -92,9 +85,6 @@ def provider(monkeypatch: pytest.MonkeyPatch) -> ProviderMustNotBeCalled:
     return fake
 
 
-# --- The check --------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_below_the_budget_a_real_call_may_start(ledger: FakeLedger) -> None:
     ledger.spends = [spend(0.99)]
@@ -117,7 +107,6 @@ async def test_at_or_over_the_budget_a_real_call_is_refused(
 
 @pytest.mark.asyncio
 async def test_calls_without_a_known_price_count_at_the_estimate(ledger: FakeLedger) -> None:
-    # 0.95 known plus five unpriced calls at 0.01 is exactly the budget.
     ledger.spends = [spend(0.95, unpriced_calls=5)]
 
     with pytest.raises(DailyBudgetReached):
@@ -152,11 +141,10 @@ async def test_without_a_ledger_a_real_call_is_refused(caplog: pytest.LogCapture
 
 @pytest.mark.asyncio
 async def test_only_an_explicit_opt_out_allows_real_calls_without_a_ledger() -> None:
-    """The eval suite and policy ingest log no calls and opt out with `unmetered()`."""
     with unmetered():
         await check_daily_budget(real_settings())
     with pytest.raises(DailyBudgetUnknown):
-        await check_daily_budget(real_settings())  # the opt-out ended with the block
+        await check_daily_budget(real_settings())
 
 
 @pytest.mark.asyncio
@@ -182,7 +170,7 @@ def test_the_ticket_error_says_why_it_failed() -> None:
 
 def test_only_a_reached_budget_is_a_machine_readable_failure_reason() -> None:
     assert failure_reason(DailyBudgetReached()) == "llm_budget"
-    assert failure_reason(DailyBudgetUnknown()) is None  # the database, not the budget
+    assert failure_reason(DailyBudgetUnknown()) is None
     assert failure_reason(LLMError("classify: chat request failed (Timeout)")) is None
 
 
@@ -199,11 +187,8 @@ def test_reached_as_the_dashboard_sees_it() -> None:
     assert is_budget_reached(real_settings(), spend(1.0)) is True
     assert is_budget_reached(real_settings(), spend(0.5)) is False
     assert is_budget_reached(Settings(llm_mock=True), spend(9.0)) is False
-    assert budget_reached(real_settings(), None) is None  # the spend could not be read
+    assert budget_reached(real_settings(), None) is None
     assert budget_reached(Settings(llm_mock=True), None) is False
-
-
-# --- Chat and embedding calls in real mode --------------------------------------------
 
 
 def classification() -> TicketClassification:
@@ -234,7 +219,6 @@ async def test_a_chat_call_never_reaches_the_provider_once_the_budget_is_reached
 async def test_each_retry_checks_the_budget_again(
     ledger: FakeLedger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under budget for the first attempt, which times out; reached before the retry."""
     ledger.spends = [spend(0.5), spend(1.0)]
     attempts = 0
 
@@ -246,7 +230,7 @@ async def test_each_retry_checks_the_budget_again(
     async def no_wait(seconds: float) -> None:
         await asyncio.sleep(0)
 
-    client = ChatClient(real_settings(), sleep=no_wait, rng=random.Random(1))  # noqa: S311
+    client = ChatClient(real_settings(), sleep=no_wait, rng=random.Random(1))  # noqa
     monkeypatch.setattr(client, "_send_once", timing_out)
 
     with pytest.raises(DailyBudgetReached):
@@ -265,8 +249,6 @@ async def test_each_retry_checks_the_budget_again(
 async def test_the_fallback_model_checks_the_budget_before_its_attempt(
     ledger: FakeLedger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No retries on the main model; its one attempt times out, and the budget is reached
-    before the fallback model's attempt."""
     ledger.spends = [spend(0.5), spend(1.0)]
     models: list[str] = []
 
@@ -286,7 +268,7 @@ async def test_the_fallback_model_checks_the_budget_before_its_attempt(
             mock=classification,
         )
 
-    assert models == [settings.llm_model]  # the fallback never started
+    assert models == [settings.llm_model]
     assert ledger.reads == 2
 
 

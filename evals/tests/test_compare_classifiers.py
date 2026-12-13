@@ -1,5 +1,3 @@
-"""The classifier comparison runner on a tiny fixture (mock mode, no database)."""
-
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -100,7 +98,7 @@ def test_a_mock_run_writes_both_sets_with_every_metric(
     assert report["meta"]["llm_title"] == MOCK_CLASSIFIER_TITLE
     assert report["training"]["size"] == 12
     assert report["training"]["leakage_found"] == 0
-    assert len(report["training"]["cv_accuracy"]) == 2  # two examples per category
+    assert len(report["training"]["cv_accuracy"]) == 2
     main_set, heldout = report["sets"]
     assert [p["case_id"] for p in main_set["predictions"]] == [
         "main-refund",
@@ -109,7 +107,7 @@ def test_a_mock_run_writes_both_sets_with_every_metric(
     ]
     assert main_set["baseline"]["metrics"]["cases"] == 3
     assert main_set["baseline"]["cost_per_ticket_usd"] == 0.0
-    assert main_set["llm"]["cost_per_ticket_usd"] is None  # mock: no cost to report
+    assert main_set["llm"]["cost_per_ticket_usd"] is None
     assert main_set["llm"]["latency_p50_ms"] is not None
     assert heldout["baseline"]["metrics"]["money"]["money_cases"] == 1
     assert main_set["groups"]["not tagged adversarial"]["cases"] == 3
@@ -149,8 +147,6 @@ def test_a_training_set_that_contains_an_eval_email_is_refused(
 
 
 class FixedChat:
-    """A chat client whose classifier always answers `refund`."""
-
     async def complete[OutputT: BaseModel](
         self,
         *,

@@ -1,5 +1,3 @@
-"""Generate one week's report: extract, transform, render and store, in one transaction."""
-
 import asyncio
 from datetime import UTC, datetime
 
@@ -16,13 +14,6 @@ from app.analytics.weeks import WeekWindow
 async def generate_weekly_report(
     conn: AsyncConnection, window: WeekWindow, *, grace_days: int, now: datetime | None = None
 ) -> tuple[WeeklyMetrics, str]:
-    """Build the report for `window` and replace its stored row. Returns metrics and markdown.
-
-    Runs inside a transaction (a savepoint if the caller already has one), so readers see
-    the old report or the new one, never half of it. The Pandas work runs in a worker
-    thread: on a large week it takes long enough (about half a second for 5,000 tickets
-    and 20,000 calls) that it must not block the API's event loop.
-    """
     generated_at = (now or datetime.now(UTC)).astimezone(UTC)
     async with conn.transaction():
         data = await extract_week(conn, window)

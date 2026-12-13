@@ -240,7 +240,6 @@ function MeasureTable({
   );
 }
 
-/** Delivery (DESIGN 21.6 item 5): a sentence alone when nothing was due to be emailed. */
 function DeliveryPanel({ delivery }: { delivery: WeeklyMetrics["delivery"] }) {
   if (delivery.to_send === 0) {
     return (

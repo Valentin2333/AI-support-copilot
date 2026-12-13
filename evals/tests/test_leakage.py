@@ -1,5 +1,3 @@
-"""The training set never contains an eval or held-out email: exactly, nearly or in part."""
-
 from app.ml.baseline import load_examples
 from evals.dataset import HELDOUT_PATH, load_cases
 from evals.leakage import (
@@ -30,7 +28,6 @@ def test_no_training_email_equals_an_eval_email_after_normalisation() -> None:
 
     assert not [t.id for t in TRAIN if normalise(f"{t.subject}\n{t.body}") in eval_emails]
     assert not [t.id for t in TRAIN if normalise(t.body) in eval_bodies]
-    # And exactly, before any normalisation.
     assert not {t.body for t in TRAIN} & {t.body for t in EVALS}
 
 
@@ -48,7 +45,6 @@ def test_the_check_finds_planted_exact_and_near_duplicates() -> None:
     original = EVALS[0]
     exact = Text("t-exact", original.subject.upper(), original.body.replace(",", " ,"))
     body_only = Text("t-body", "Different subject", original.body)
-    # One changed word in a long email is still the same email.
     words = original.body.split()
     words[len(words) // 2] = "banana"
     near = Text("t-near", "x", " ".join(words))
@@ -83,7 +79,6 @@ def test_the_check_finds_an_eval_email_padded_inside_a_longer_one() -> None:
     original = next(t for t in EVALS if 150 <= len(t.body) <= 300)
     padded = Text("t-padded", "Hello", f"{PADDING}\n\n{original.body}\n\n{PADDING.upper()}")
     mine, theirs = shingles(padded.body), shingles(original.body)
-    # Jaccard alone would miss it: the padding dilutes the union.
     assert jaccard(mine, theirs) < NEAR_DUPLICATE_THRESHOLD
     assert containment(mine, theirs) >= CONTAINMENT_THRESHOLD
 
@@ -138,5 +133,4 @@ def test_the_real_data_stays_well_below_every_threshold() -> None:
 
     assert summary.jaccard.score < NEAR_DUPLICATE_THRESHOLD
     assert summary.containment.score < CONTAINMENT_THRESHOLD
-    # Every excused shared run is a listed boilerplate phrase.
     assert all(any(run in p for p in BOILERPLATE) for _, _, run in summary.boilerplate_pairs)

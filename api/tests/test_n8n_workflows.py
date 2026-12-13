@@ -1,11 +1,3 @@
-"""Static checks of the exported n8n workflows and signing credentials in ../n8n.
-
-n8n itself is not run here (CI has no n8n); these tests pin the properties the API's
-contract depends on (docs/adr/0005): every call is signed over the exact bytes sent, URLs
-come from the environment, replies go only to the address the API returns, no secrets
-or credential data are exported, and failures end in an explicit error branch.
-"""
-
 import json
 import re
 from collections.abc import Iterator
@@ -33,9 +25,7 @@ SIGNED_STRING = "={{ 'v1:' + $json.timestamp + ':POST:' + $json.path + ':' + $js
 SIGNED_URL = "={{ $env.COPILOT_API_URL + $json.path }}"
 SIGNED_BODY = "={{ $json.body }}"
 
-# Keys that would carry credential data if a credential were exported with a workflow.
 SECRET_KEYS = re.compile(r"password|secret|token|apikey|api_key|privatekey|hmacsecret", re.I)
-# Long runs of key-like characters: hex digests, base64 keys, urlsafe tokens.
 SECRET_SHAPE = re.compile(r"[A-Za-z0-9+/_=]{32,}")
 REPLY_TO = re.compile(r"reply[\s_-]?to", re.I)
 
@@ -74,7 +64,6 @@ def node_named(workflow: Workflow, name: str) -> Node:
 
 
 def targets(workflow: Workflow, name: str, output: int = 0) -> list[str]:
-    """Names of the nodes connected to `output` of node `name`."""
     outputs: list[list[dict[str, Any]] | None] = (
         workflow["connections"].get(name, {}).get("main", [])
     )
@@ -125,9 +114,6 @@ def keys(value: Any) -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from keys(item)
-
-
-# --- Both workflows -------------------------------------------------------------------
 
 
 def test_workflow_parses_with_unique_node_names(workflow: Workflow) -> None:
@@ -181,7 +167,6 @@ def test_every_api_call_is_signed_over_the_bytes_it_sends(workflow: Workflow) ->
         params = request["parameters"]
         assert params["method"] == "POST"
         assert params["url"] == SIGNED_URL
-        # A raw body: the signed string itself, never an object n8n would re-serialise.
         assert params["contentType"] == "raw"
         assert params["rawContentType"] == "application/json"
         assert params["body"] == SIGNED_BODY
@@ -206,9 +191,6 @@ def test_no_node_reads_reply_to(workflow: Workflow) -> None:
     for node in workflow["nodes"]:
         for value in [*strings(node["parameters"]), *keys(node["parameters"])]:
             assert not REPLY_TO.search(value), f"{node['name']} mentions Reply-To"
-
-
-# --- Intake ---------------------------------------------------------------------------
 
 
 def test_intake_signs_with_the_intake_secret(intake: Workflow) -> None:
@@ -236,8 +218,6 @@ def test_intake_has_imap_and_manual_triggers_into_one_path(intake: Workflow) -> 
 def test_intake_skips_automatic_mail_before_anything_else(intake: Workflow) -> None:
     gate = node_named(intake, "Automatic mail?")
     rule = condition(gate)
-    # n8n's sandbox turns `obj?.[key]` with a variable key into null, which would make the
-    # gate useless; plain indexing on a defaulted object works.
     assert "?.[name]" not in rule
     for marker in (
         "const headers = $json.headers ?? {}",
@@ -250,9 +230,6 @@ def test_intake_skips_automatic_mail_before_anything_else(intake: Workflow) -> N
         "return automatic;",
     ):
         assert marker in rule
-    # Asked as "automatic?": with onError continueRegularOutput, an expression error puts
-    # the item on the false branch (without it the If node fails the whole run, and the
-    # IMAP trigger has already marked the batch seen), and that branch keeps the email.
     assert gate.get("onError") == "continueRegularOutput"
     assert targets(intake, gate["name"], 1) == ["Normalise email"]
     skipped = reachable(intake, targets(intake, gate["name"], 0))
@@ -284,8 +261,6 @@ def test_intake_truncates_to_the_api_limits(intake: Workflow) -> None:
 
 
 def test_intake_message_id_rule_matches_the_api() -> None:
-    """The workflow keeps a header Message-ID only if it is printable ASCII without < or >
-    (otherwise it uses the sha256 fallback); the API must accept exactly those."""
     payload = {"from_email": "a@example.com", "subject": "", "text": "x", "source": "n8n"}
     for code in range(128):
         message_id = f"a{chr(code)}b"
@@ -302,7 +277,6 @@ def test_intake_strips_control_characters_and_nel(intake: Workflow) -> None:
     fields = assignments(node_named(intake, "Normalise email"))
     for field in ("from_name", "subject"):
         assert r"/[\x00-\x1f\x7f\x85]+/g" in fields[field], field
-    # The text keeps tabs and line breaks (\r\n is turned into \n first).
     assert r"/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85]/g" in fields["text"]
 
 
@@ -329,7 +303,6 @@ def test_intake_body_has_the_webhook_fields_only(intake: Workflow) -> None:
 
 
 def test_intake_lets_the_api_set_the_receive_time(intake: Workflow) -> None:
-    """The Date header is written by the sender, so it is never sent as received_at."""
     for node in intake["nodes"]:
         for value in strings(node["parameters"]):
             assert "received_at" not in value, node["name"]
@@ -337,8 +310,6 @@ def test_intake_lets_the_api_set_the_receive_time(intake: Workflow) -> None:
 
 def test_intake_retries_by_signing_again_and_ends_in_an_error(intake: Workflow) -> None:
     (request,) = nodes_of(intake, "httpRequest")
-    # Retries go through the loop below (re-signed, with backoff), not n8n's node retry,
-    # which would resend the same timestamp and retry 4xx responses too.
     assert not request.get("retryOnFail")
     on_error = reachable(intake, targets(intake, request["name"], 1))
     waits = [n["name"] for n in nodes_of(intake, "wait") if n["name"] in on_error]
@@ -363,10 +334,7 @@ def test_intake_retries_long_enough_for_an_api_restart(intake: Workflow) -> None
         "unit": "seconds",
     }
     waits = [min(300, 10 * 2 ** (attempt - 1)) for attempt in range(1, 8)]
-    assert sum(waits) >= 10 * 60  # at least ten minutes between the first and last attempt
-
-
-# --- Outbox ---------------------------------------------------------------------------
+    assert sum(waits) >= 10 * 60
 
 
 def test_outbox_signs_with_the_outbox_secret(outbox: Workflow) -> None:
@@ -383,8 +351,7 @@ def test_outbox_sends_only_to_the_claimed_address(outbox: Workflow) -> None:
     assert params["subject"] == "={{ $json.subject }}"
     assert params["text"] == "={{ $json.text }}"
     assert params["emailFormat"] == "text"
-    assert set(params["options"]) == {"appendAttribution"}  # no cc, bcc or other recipient
-    # Claim -> "Has a reply?" -> "Each reply" (loop output) -> Send reply.
+    assert set(params["options"]) == {"appendAttribution"}
     assert sources(outbox, send["name"]) == ["Each reply"]
     assert targets(outbox, "Each reply", 1) == [send["name"]]
     assert targets(outbox, "POST /outbox/claim", 0) == ["Has a reply?"]
@@ -414,7 +381,6 @@ def test_outbox_sends_at_most_once_and_reports_both_outcomes(outbox: Workflow) -
 
 
 def test_outbox_reports_each_result_on_its_own(outbox: Workflow) -> None:
-    """n8n's node retry looks only at the first item, so results go one per round."""
     loop = node_named(outbox, "Each reply")
     assert loop["type"] == "n8n-nodes-base.splitInBatches"
     assert loop["parameters"]["batchSize"] == 1
@@ -448,9 +414,6 @@ def test_outbox_claims_only_with_a_sender_address(outbox: Workflow) -> None:
     for trigger in triggers:
         assert targets(outbox, trigger) == ["Sender configured?"]
     assert targets(outbox, "Sender configured?", 0) == ["New claim id"]
-
-
-# --- Signing credentials --------------------------------------------------------------
 
 
 def test_signing_credentials_hold_env_references_not_secrets() -> None:

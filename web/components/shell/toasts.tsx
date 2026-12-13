@@ -33,11 +33,6 @@ const TONE_ICON = {
 const DISMISS_AFTER_MS = 5_000;
 const MAX_TOASTS = 3;
 
-/**
- * Toasts (DESIGN 14.11): confirmation only, never the only way to act, never take focus.
- * Auto-dismiss after 5 s, paused while hovered or focused; at most 3. Announced through
- * the status region.
- */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
@@ -58,7 +53,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      {/* A named region, so the stack sits inside the landmark structure (axe "region"). */}
       <section aria-label="Notifications">
         <ol className="pointer-events-none toast-stack fixed inset-x-4 z-(--z-toast) flex flex-col items-center gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:items-end">
           {toasts.map((toast) => (

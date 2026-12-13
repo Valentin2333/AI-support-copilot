@@ -8,7 +8,6 @@ import { citationPath } from "@/lib/citation-path";
 import type { Citation } from "@/lib/schemas";
 import { Section } from "./section";
 
-/** The policy chunks the draft cites (DESIGN 18): the evidence for the reply. */
 export function Citations({ citations }: { citations: Citation[] }) {
   return (
     <Section title={`Policies cited (${citations.length})`} testId="citations">

@@ -18,21 +18,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   if (!UUID_SHAPE.test(id)) return { title: "Ticket not found" };
   const result = await getTicket(id);
-  // D-30: the not-found content renders in place (HTTP 200), so the title must say so.
   if (!result.ok)
     return { title: result.error.kind === "not_found" ? "Ticket not found" : "Ticket" };
   return { title: `${result.data.subject || "(no subject)"} · Ticket` };
 }
 
-/** One ticket (DESIGN 21.3). Read on the server through the BFF; decided in the browser. */
 export default async function TicketPage({ params }: Props) {
   await requireSession();
   const { id } = await params;
   if (!UUID_SHAPE.test(id)) notFound();
   const [result, config] = await Promise.all([getTicket(id), readDashboardConfig()]);
   if (!result.ok) {
-    // Rendered in place rather than with notFound(): once the loading boundary has
-    // streamed, notFound() after an awaited fetch left the response hanging (Next 16.5 dev).
     if (result.error.kind === "not_found") return <TicketNotFound />;
     return (
       <div className={ticketPageClasses}>

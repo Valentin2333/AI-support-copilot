@@ -1,15 +1,3 @@
-"""Background processing of tickets that arrive through the webhook.
-
-The webhook answers as soon as the ticket is stored; the agent runs afterwards in a task
-owned by `IntakeRunner`, so n8n never waits on the LLM. At most `max_concurrency` runs
-happen at once. On startup the runner picks up webhook tickets left in 'received' by a
-crash or restart; on shutdown it starts nothing new, waits briefly for running tasks,
-then cancels what is left (an interrupted run puts its ticket back to 'received', see
-`service.process_ticket`).
-
-Failures are logged by exception class only, never with ticket text.
-"""
-
 import asyncio
 import logging
 from collections.abc import Coroutine
@@ -24,7 +12,6 @@ from app.tickets import service
 logger = logging.getLogger(__name__)
 
 SHUTDOWN_GRACE_SECONDS = 5.0
-# On startup the database may still be coming up: wait this long for a connection.
 RECOVERY_POOL_TIMEOUT_SECONDS = 30.0
 
 
@@ -39,20 +26,17 @@ class IntakeRunner:
     ) -> None:
         self._pool = pool
         self._agent = agent
-        self._demo_mode = demo_mode  # DEMO_MODE: replies are recorded as not sent
+        self._demo_mode = demo_mode
         self._slots = asyncio.Semaphore(max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
-        self._scheduled: set[UUID] = set()  # queued or running, so never scheduled twice
+        self._scheduled: set[UUID] = set()
         self._closed = False
 
     @property
     def is_closing(self) -> bool:
-        """True once shutdown has begun: nothing new is scheduled any more."""
         return self._closed
 
     def schedule(self, ticket_id: UUID) -> bool:
-        """Process the ticket in the background. False if it is already scheduled or
-        the runner is shutting down (the ticket stays 'received' for the next start)."""
         if self._closed or ticket_id in self._scheduled:
             return False
         self._scheduled.add(ticket_id)
@@ -60,17 +44,13 @@ class IntakeRunner:
         return True
 
     def recover_in_background(self) -> None:
-        """Schedule every ticket left in 'received', without delaying startup."""
         self._start(self._recover(), name="recover-received-tickets")
 
     async def wait_idle(self) -> None:
-        """Wait until nothing is queued or running, including tasks scheduled while
-        waiting. For tests; the API itself never waits for its background runs."""
         while self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
 
     async def close(self, grace_seconds: float = SHUTDOWN_GRACE_SECONDS) -> None:
-        """Stop taking work, give running tasks a moment, then cancel the rest."""
         self._closed = True
         if not self._tasks:
             return
@@ -90,8 +70,6 @@ class IntakeRunner:
         try:
             async with self._slots:
                 if self._closed:
-                    # Shutting down: do not start a new run. The ticket stays 'received'
-                    # and is picked up again on the next start.
                     return
                 await service.process_ticket(
                     self._pool, self._agent, ticket_id, demo_mode=self._demo_mode

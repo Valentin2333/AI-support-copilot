@@ -1,21 +1,3 @@
-"""The LLM call log: one row in `llm_calls` per attempt of every chat and embedding call.
-
-Who writes rows:
-
-- Real mode: LiteLLM calls our callback after every attempt, success or failure
-  (`app/llm/litellm_logging.py`). `chat.py` and `embeddings.py` pass the ticket, the
-  purpose and the attempt number along as call metadata.
-- Mock mode: `chat.py` and `embeddings.py` call `record_call` themselves, with
-  `is_mock=True`, zero cost and estimated token counts, so the dashboard has data.
-
-Logging is best-effort: `record_call` never raises, so a logging failure can never fail
-the LLM call. Rows hold counts, timings, model names and exception class names only;
-never prompt or completion text, provider error messages or customer data.
-
-The log is off until `llm_call_logging(...)` installs a sink: the API (for its lifetime)
-and the demo seed do; the eval suite and the ingest command do not.
-"""
-
 import logging
 import math
 from collections.abc import AsyncIterator, Iterator, Sequence
@@ -35,13 +17,10 @@ Purpose = Literal["classify", "draft", "judge", "embed", "other"]
 CallStatus = Literal["ok", "error", "timeout"]
 CostSource = Literal["provider", "price_map", "mock"]
 
-# What a structured answer that fails validation is recorded as (the provider call
-# itself succeeded and was paid for).
 INVALID_OUTPUT_ERROR = "InvalidStructuredOutput"
 POOL_TIMEOUT_SECONDS = 2.0
-# The key under which `chat.py` and `embeddings.py` pass call details to LiteLLM.
 METADATA_KEY = "llm_call"
-CHARS_PER_TOKEN = 4  # a common rule of thumb for English text; only used in mock mode
+CHARS_PER_TOKEN = 4
 
 _PURPOSE_BY_TASK: dict[str, Purpose] = {
     "classify": "classify",
@@ -52,8 +31,6 @@ _PURPOSE_BY_TASK: dict[str, Purpose] = {
 
 @dataclass(frozen=True)
 class LLMCallRecord:
-    """One attempt of one LLM call, as stored in `llm_calls`."""
-
     purpose: Purpose
     model_requested: str
     status: CallStatus
@@ -75,15 +52,11 @@ class LLMCallRecord:
 
 
 class CallSink(Protocol):
-    """Where records go. Production: `PostgresCallLog`; tests use a list."""
-
     async def record(self, call: LLMCallRecord) -> None: ...
 
     async def mark_invalid_output(self, call_id: UUID) -> None: ...
 
 
-# The ticket is stored only if it exists, so a call made for an unknown or non-UUID id
-# (an eval case, a deleted ticket) is still logged, without a ticket.
 INSERT_SQL = """
 INSERT INTO llm_calls (
     id, ticket_id, purpose, model_requested, model_used, provider,
@@ -119,25 +92,18 @@ class PostgresCallLog:
             )
 
 
-# --- The active sink and the current ticket -------------------------------------------
-
 _sink: CallSink | None = None
-# Ids of answers that failed validation and whose row may not be written yet (in order,
-# bounded: an id whose row was already written is never taken and ages out).
 MAX_REMEMBERED_INVALID = 1000
 _invalid_call_ids: dict[UUID, None] = {}
 _logger_metadata: dict[str, object] = {}
-# Set around a ticket's agent run; read by every LLM call made inside it, however deep.
 _current_ticket_id: ContextVar[str | None] = ContextVar("llm_call_ticket_id", default=None)
 
 
 @asynccontextmanager
 async def llm_call_logging(sink: CallSink, settings: Settings) -> AsyncIterator[None]:
-    """Log every LLM call made while this block runs to `sink`."""
-    global _sink  # one log per process, like LiteLLM's own callback list
+    global _sink
     previous, _sink = _sink, sink
     if not settings.llm_mock:
-        # Imported here: mock mode never loads LiteLLM.
         from app.llm.litellm_logging import flush_litellm_logging, register_litellm_logging
 
         register_litellm_logging(settings)
@@ -145,15 +111,12 @@ async def llm_call_logging(sink: CallSink, settings: Settings) -> AsyncIterator[
         yield
     finally:
         if not settings.llm_mock:
-            # LiteLLM reports successes from a background queue: write the last rows
-            # before the caller closes the pool.
             await flush_litellm_logging()
         _sink = previous
 
 
 @contextmanager
 def ticket_scope(ticket_id: str) -> Iterator[None]:
-    """Attribute every LLM call made inside this block to `ticket_id`."""
     token = _current_ticket_id.set(ticket_id)
     try:
         yield
@@ -170,26 +133,16 @@ def logging_enabled() -> bool:
 
 
 async def record_call(call: LLMCallRecord) -> None:
-    """Write one row. Never raises: a logging failure must not fail the LLM call."""
     sink = _sink
     if sink is None:
         return
     try:
         await sink.record(call)
     except Exception as error:
-        # The class only: database messages can echo the parameters.
         logger.warning("Could not log an LLM call: %s", type(error).__name__)
 
 
 async def record_invalid_output(call_id: UUID) -> None:
-    """Mark a successful call whose answer failed validation. Never raises, never waits
-    for LiteLLM.
-
-    The row may not exist yet: LiteLLM writes success rows a moment later, from a
-    background task. So the id is remembered here, and `take_invalid_output` lets the
-    callback write the row as invalid in the first place. The UPDATE covers the other
-    order, a row that was already written.
-    """
     sink = _sink
     if sink is None:
         return
@@ -203,7 +156,6 @@ async def record_invalid_output(call_id: UUID) -> None:
 
 
 def take_invalid_output(call_id: UUID) -> bool:
-    """True (once) if `call_id`'s answer was marked invalid before its row was written."""
     if call_id not in _invalid_call_ids:
         return False
     del _invalid_call_ids[call_id]
@@ -211,12 +163,8 @@ def take_invalid_output(call_id: UUID) -> bool:
 
 
 def set_logger_metadata(values: dict[str, object]) -> None:
-    """Extra metadata sent with every LiteLLM call, for other loggers (Langfuse masking)."""
     _logger_metadata.clear()
     _logger_metadata.update(values)
-
-
-# --- Helpers ------------------------------------------------------------------------------
 
 
 def litellm_metadata(
@@ -227,7 +175,6 @@ def litellm_metadata(
     attempt: int = 1,
     fallback_used: bool = False,
 ) -> dict[str, object]:
-    """The `metadata` argument of a LiteLLM call: what our callback needs to log it."""
     return {
         **_logger_metadata,
         METADATA_KEY: {
@@ -246,12 +193,10 @@ def purpose_for_task(task: str) -> Purpose:
 
 
 def estimate_tokens(texts: Sequence[str]) -> int:
-    """A rough token count for mock rows. Real rows use the provider's counts."""
     return sum(math.ceil(len(text) / CHARS_PER_TOKEN) for text in texts)
 
 
 def elapsed_ms(started: float, ended: float) -> int:
-    """Milliseconds between two `time.perf_counter()` readings."""
     return max(0, round((ended - started) * 1000))
 
 

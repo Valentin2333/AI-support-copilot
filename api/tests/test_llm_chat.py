@@ -1,6 +1,3 @@
-"""The structured chat module. Real mode runs against a fake `litellm.acompletion`:
-no key, no network, but the real LiteLLM package, so the function we call must exist."""
-
 import importlib
 import json
 import os
@@ -21,7 +18,6 @@ from app.llm.chat import (
     parse_structured_answer,
 )
 
-# The provider is faked here; these tests exercise real-mode code without a spend ledger.
 pytestmark = pytest.mark.usefixtures("unmetered_llm")
 
 FAKE_KEY = "sk-test-not-a-real-key"
@@ -77,7 +73,6 @@ async def test_mock_mode_returns_the_mock_answer_without_litellm() -> None:
 @pytest.mark.asyncio
 async def test_mock_answers_are_validated_like_real_ones() -> None:
     def broken() -> TicketClassification:
-        # model_construct skips validation, like a buggy mock would.
         return TicketClassification.model_construct(
             category="order_status", confidence=3.0, order_number=None, intent="x"
         )
@@ -155,9 +150,6 @@ def test_a_json_code_fence_is_tolerated() -> None:
     assert parse_structured_answer("classify", fenced, TicketClassification) == mock_answer()
 
 
-# --- Output-token cap -------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("task", "cap"),
@@ -171,7 +163,6 @@ def test_a_json_code_fence_is_tolerated() -> None:
 async def test_every_call_sends_its_tasks_output_cap(
     litellm: ModuleType, monkeypatch: pytest.MonkeyPatch, task: str, cap: int
 ) -> None:
-    """Without max_tokens, OpenRouter reserves the model's whole output limit per call."""
     fake = FakeCompletion(json.dumps(VALID_ANSWER))
     monkeypatch.setattr(litellm, "acompletion", fake)
 
@@ -182,7 +173,6 @@ async def test_every_call_sends_its_tasks_output_cap(
 
 
 def test_each_agent_cap_fits_the_largest_answer_its_model_accepts() -> None:
-    """Two characters per token is a pessimistic estimate for English, indented JSON."""
     longest_classification = TicketClassification(
         category="product_question",
         confidence=0.123456789,
@@ -203,9 +193,9 @@ def test_each_agent_cap_fits_the_largest_answer_its_model_accepts() -> None:
 @pytest.mark.parametrize(
     "content",
     [
-        json.dumps(VALID_ANSWER)[:40],  # the usual case: half a JSON object
-        json.dumps(VALID_ANSWER),  # even a complete-looking answer is not trusted
-        "",  # the cap was spent before any answer text
+        json.dumps(VALID_ANSWER)[:40],
+        json.dumps(VALID_ANSWER),
+        "",
     ],
 )
 async def test_an_answer_cut_off_at_the_output_cap_fails_and_says_so(
@@ -222,15 +212,10 @@ async def test_an_answer_cut_off_at_the_output_cap_fails_and_says_so(
         ),
     ):
         await classify(REAL_SETTINGS)
-    assert len(fake.calls) == 2  # one more try, like any other invalid answer
+    assert len(fake.calls) == 2
 
 
 def test_every_chat_task_has_its_own_cap() -> None:
-    """Every task name passed to the chat client has an entry in MAX_OUTPUT_TOKENS.
-
-    A renamed task would otherwise fall back to the default cap silently, which is
-    below the draft's worst case.
-    """
     import re
     from pathlib import Path
 

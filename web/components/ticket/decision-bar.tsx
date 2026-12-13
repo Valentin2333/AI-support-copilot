@@ -6,10 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { decisionBarCopy, type SendMode } from "@/lib/demo-copy";
 
-/**
- * The sticky decision bar (DESIGN 14.7), only on tickets awaiting approval. Its height is
- * published as --decision-bar-height so scroll padding and toasts keep clear of it.
- */
 export function DecisionBar({
   editing,
   money,
@@ -22,11 +18,6 @@ export function DecisionBar({
 }: {
   editing: boolean;
   money: boolean;
-  /**
-   * Where an approved reply goes (`sendMode`). Only `email` tickets (n8n, outside demo mode) are
-   * emailed and say "send"; `public_demo` (n8n in demo mode, D-49) and `never_emailed` (test
-   * form, demo seed and eval sources, D-77) say "approve" or "save" (D-78).
-   */
   mode: SendMode;
   busy: boolean;
   onPrimary: () => void;

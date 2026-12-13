@@ -1,9 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The sign-in page shows the demo password only when the dashboard's DEMO_MODE and the API's
-// demo_mode agree (the API is what stops emails); any mismatch or an unreadable config hides
-// it, and the config is not read at all on non-demo deployments.
 const PASSWORD = "demo-password-1234";
 
 const mocks = vi.hoisted(() => ({

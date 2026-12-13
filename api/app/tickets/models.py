@@ -1,5 +1,3 @@
-"""Ticket models: what callers send in, and what the API returns."""
-
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -28,18 +26,15 @@ TicketStatus = Literal[
 ]
 TicketSource = Literal["demo", "n8n", "test_form", "eval"]
 DecisionActionColumn = Literal["auto", "approve", "edit", "reject"]
-# Delivery of the final reply through the outbox (app/outbox). 'none': nothing to send.
 ReplyStatus = Literal["none", "pending", "sending", "sent", "failed"]
-# The ticket list's sort order, by received_at.
 TicketOrder = Literal["newest", "oldest"]
-# What the agent's order lookup found (see `Ticket.order_lookup`).
 OrderLookupResult = Literal[
-    "found",  # the order named in the ticket, and it belongs to the sender
-    "email_mismatch",  # the named order exists but belongs to another email address
-    "not_found",  # no order with the named number
-    "found_by_email",  # no number named; the sender's most recent order was used
-    "none_for_email",  # no number named, and the sender has no orders
-    "not_looked_up",  # the agent did not need an order
+    "found",
+    "email_mismatch",
+    "not_found",
+    "found_by_email",
+    "none_for_email",
+    "not_looked_up",
 ]
 
 MAX_BODY_CHARS = 20_000
@@ -50,8 +45,6 @@ MAX_SUBJECT_CHARS = 500
 
 
 class NewTicket(BaseModel):
-    """A customer email to turn into a ticket. `message_id` is the idempotency key."""
-
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     message_id: str = Field(min_length=1, max_length=255)
@@ -71,8 +64,6 @@ class NewTicket(BaseModel):
 
 
 class Citation(BaseModel):
-    """A policy chunk the reply cites, as the agent saw it."""
-
     chunk_id: str
     doc_slug: str
     doc_title: str
@@ -94,8 +85,6 @@ class ToolCall(BaseModel):
 
 
 class LLMUsage(BaseModel):
-    """What the LLM calls for one ticket cost and took: every attempt, retries included."""
-
     calls: int = Field(description="Chat and embedding attempts logged for this ticket.")
     prompt_tokens: int
     completion_tokens: int
@@ -116,8 +105,6 @@ class LLMUsage(BaseModel):
 
 
 class TicketSummary(BaseModel):
-    """One row of the ticket list."""
-
     id: UUID
     message_id: str
     customer_email: str
@@ -151,8 +138,6 @@ class TicketSummary(BaseModel):
 
 
 class Ticket(TicketSummary):
-    """Everything about one ticket, for the detail view."""
-
     body: str
     intent: str | None
     order_snapshot: dict[str, Any] | None
@@ -204,8 +189,6 @@ class TicketPage(BaseModel):
 
 
 class TicketCounts(BaseModel):
-    """Live counts for the dashboard's navigation badges (all tickets, any age)."""
-
     total: int
     by_status: dict[TicketStatus, int] = Field(description="Every status, zeros included.")
     replies_failed: int = Field(description="Replies the sender reported as failed.")
@@ -224,9 +207,6 @@ class StatusCount:
 
 @dataclass(frozen=True)
 class FormUsage:
-    """Tickets of one source that reached the API in the last hour and the last 24 hours,
-    and the oldest of each (null when there is none). `now` is the database's clock."""
-
     last_hour: int
     oldest_last_hour: datetime | None
     last_day: int
@@ -247,19 +227,18 @@ def order_lookup_result(
     if FIND_ORDERS_TOOL in tools:
         no_orders = tools[FIND_ORDERS_TOOL].result == NO_ORDERS_RESULT
         return "none_for_email" if no_orders else "found_by_email"
-    # A failed run may have stopped before the lookup: then nothing is known.
     return None if status == "failed" else "not_looked_up"
 
 
 @dataclass(frozen=True)
 class TicketFilters:
-    statuses: tuple[TicketStatus, ...] = ()  # any of these; empty: every status
+    statuses: tuple[TicketStatus, ...] = ()
     category: Category | None = None
     approval_required: bool | None = None
-    text: str | None = None  # matched against subject and customer email
+    text: str | None = None
 
 
 @dataclass(frozen=True)
 class CreateTicketResult:
     ticket: Ticket
-    created: bool  # False when a ticket with this message_id already existed
+    created: bool

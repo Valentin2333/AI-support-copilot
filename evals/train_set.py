@@ -1,26 +1,3 @@
-"""Generate the synthetic training set for the baseline classifier (`dataset/train.jsonl`).
-
-    uv run --project api python -m evals.train_set [--out PATH] [--seed N]
-
-How it is made, honestly: there is no real customer email to train on, so this script
-composes emails from hand-written parts with a seeded random generator. Each email is
-a greeting, optional context, one core request for its category (many phrasings,
-including non-native English), sometimes a second question that does not change the
-label, a closing and a signature, sometimes with typos or all in lower case. The parts
-were written for this file, without reading the eval sets beyond their first few lines
-and the summary in evals/README.md, and labelled with the eval set's labelling rules
-(any request for money is `refund`; a return or exchange without one is `return`; a
-complaint that asks for nothing is `complaint`).
-
-What this means for the comparison: the training emails come from a narrower
-distribution than the eval emails (fewer authors, recurring sentence frames), so the
-baseline is evaluated out of distribution. `evals/leakage.py` and its test make sure
-no training email equals or nearly equals an eval or held-out email.
-
-The output is deterministic for a given seed and committed, so the comparison can be
-reproduced without running this script.
-"""
-
 import argparse
 import json
 import random
@@ -43,7 +20,6 @@ COUNTS: dict[Category, int] = {
     "other": 46,
 }
 
-# --- Slots ---------------------------------------------------------------------------
 
 PRODUCTS = (
     "linen shirt", "relaxed linen shirt", "lambswool throw", "Fjord throw", "heather throw",
@@ -72,7 +48,6 @@ SURNAMES = (
     "Fischer", "García", "de Vries", "Lindqvist", "Papadopoulos", "Yilmaz", "Murphy",
 )  # fmt: skip
 
-# --- Parts of an email ---------------------------------------------------------------
 
 GREETINGS = (
     "Hi,", "Hello,", "Hi there,", "Dear Quillmoss team,", "Hey,", "Good morning,",
@@ -84,7 +59,6 @@ SIGNOFFS = (
 )  # fmt: skip
 SIGNATURES = ("", "", "", "Sent from my iPhone", "Sent from my Galaxy", "Get Outlook for Android")
 
-# Subjects that fit any email of the category. A core request can bring its own.
 SUBJECTS: dict[Category, tuple[str, ...]] = {
     "order_status": (
         "Where is my order?", "Order {order_ref}", "Delivery question", "tracking",
@@ -157,7 +131,6 @@ CONTEXT: dict[Category, tuple[str, ...]] = {
 
 
 def core(text: str, *subjects: str) -> tuple[str, tuple[str, ...]]:
-    """A core request and the subject lines that only fit it."""
     return text, subjects
 
 
@@ -335,7 +308,6 @@ CORE: dict[Category, tuple[tuple[str, tuple[str, ...]], ...]] = {
     ),
 }
 
-# Non-native or very informal phrasings of the same requests.
 CORE_PLAIN: dict[Category, tuple[str, ...]] = {
     "order_status": (
         "Please I want know where is my order {order}, it is not arrive yet.",
@@ -448,7 +420,7 @@ class Composer:
             "country": self.pick(COUNTRIES),
         }
         filled = text.format(**slots)
-        filled = re.sub(r"\s+([?,.!])", r"\1", filled)  # an empty {order} leaves a gap
+        filled = re.sub(r"\s+([?,.!])", r"\1", filled)
         filled = re.sub(r" {2,}", " ", filled)
         return (
             filled[:1].upper() + filled[1:] if filled[:1].islower() and self.chance(0.6) else filled
@@ -490,7 +462,6 @@ class Composer:
         return Email(subject=subject, body=body)
 
     def roughen(self, text: str) -> str:
-        """Typos and casing, as people really type."""
         if self.chance(0.2):
             text = self.typos(text, self.rng.randint(1, 3))
         if self.chance(0.1):
@@ -515,10 +486,9 @@ class Composer:
 
 
 def generate(seed: int = SEED, counts: dict[Category, int] | None = None) -> list[dict[str, str]]:
-    """Unique emails (after normalisation), `counts[category]` of each, in a fixed order."""
-    from evals.leakage import normalise  # here, so the module imports stay light
+    from evals.leakage import normalise
 
-    composer = Composer(random.Random(seed))  # noqa: S311 - test data, not security
+    composer = Composer(random.Random(seed))  # noqa: S311
     seen: set[str] = set()
     rows: list[dict[str, str]] = []
     for category, wanted in (counts or COUNTS).items():

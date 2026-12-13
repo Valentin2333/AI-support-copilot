@@ -1,11 +1,3 @@
-"""Signed outbox endpoints for the sender (n8n): claim approved replies, report results.
-
-Signed with OUTBOX_SECRET, which only n8n holds (the webhook secret does not open them).
-
-n8n sends the email; the API decides what is sent and to whom. See the module docstring
-of app/outbox/service.py for the at-most-once rule, and docs/runbooks/intake.md.
-"""
-
 import logging
 from typing import Annotated, Any
 from uuid import UUID
@@ -35,9 +27,6 @@ _RESULT_ERRORS: dict[int | str, dict[str, Any]] = {
 async def claim(
     request: Request, body: Annotated[ClaimRequest, Depends(signed_json(ClaimRequest, "outbox"))]
 ) -> list[OutboxReply]:
-    """Claim up to `limit` approved replies to send. Repeating a claim_id returns the
-    replies of that claim still waiting for a result, and claims nothing new. With
-    DEMO_MODE on, always an empty list: the demo never emails anyone."""
     settings: Settings = request.app.state.settings
     try:
         return await service.claim_replies(
@@ -57,7 +46,6 @@ async def report_result(
     ticket_id: UUID,
     body: Annotated[ResultReport, Depends(signed_json(ResultReport, "outbox"))],
 ) -> ReplyDelivery:
-    """Record whether a claimed reply was sent. Repeating the same result is a no-op."""
     try:
         return await service.record_result(_pool(request), ticket_id, body)
     except service.ReplyNotFound as error:

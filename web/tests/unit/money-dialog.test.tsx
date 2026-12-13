@@ -4,7 +4,6 @@ import { MoneyApproveDialog } from "@/components/ticket/decision-dialogs";
 import type { SendMode } from "@/lib/demo-copy";
 import type { ApprovalReason } from "@/lib/schemas";
 
-// DESIGN 15.6 and D-29: one decision has one note.
 function render(props: {
   edited: boolean;
   editorNote?: string;
@@ -45,7 +44,6 @@ describe("money dialog notes (D-29)", () => {
     expect(html).toContain("Send edited reply");
   });
 
-  // D-78: nothing is emailed for a test-form ticket, so the edited confirm says "save".
   it("a never-emailed edited reply confirms with Save edited reply", () => {
     const html = render({ edited: true, mode: { kind: "never_emailed", source: "test_form" } });
     expect(html).toContain(">Save edited reply</button>");
@@ -65,7 +63,6 @@ describe("money dialog notes (D-29)", () => {
   });
 });
 
-// D-52: the money dialog says what the quick dialog says about email.
 describe("money dialog email line (D-52)", () => {
   it("demo: ends with 'Demo: nothing is emailed.'", () => {
     const html = render({ edited: false, mode: { kind: "public_demo" } });
@@ -73,7 +70,6 @@ describe("money dialog email line (D-52)", () => {
     expect(html).not.toMatch(/send/i);
   });
 
-  // D-77: never-emailed tickets are named by their source.
   it.each([
     ["test_form", "Test ticket"],
     ["demo", "Demo ticket"],

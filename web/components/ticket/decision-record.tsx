@@ -9,11 +9,6 @@ import { LocalTime } from "@/components/ui/local-time";
 import { TICKET_STATUS, ticketStatusLabel } from "@/lib/labels";
 import type { Ticket } from "@/lib/schemas";
 
-/**
- * The decision record (DESIGN 16.5) that replaces the slip once a ticket is decided. After
- * a decision in this session, focus moves to "Next ticket needing approval" (DESIGN 20.4);
- * there is no auto-advance.
- */
 export function DecisionRecord({
   ticket,
   nextHref,
@@ -29,7 +24,6 @@ export function DecisionRecord({
     if (focusNext) nextRef.current?.focus();
   }, [focusNext]);
 
-  // "Automatic" comes from the decision itself, never from the decided_by name.
   const auto = ticket.decision_action === "auto";
   return (
     <section

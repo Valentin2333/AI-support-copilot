@@ -1,4 +1,3 @@
-/** Weekly report states (DESIGN 21.5 and 21.6). Safe for client code. */
 import { addDays } from "./format";
 import type { StateIconName, Tone } from "./labels";
 import type { WeekState } from "./schemas";
@@ -9,10 +8,6 @@ export const WEEK_STATE: Record<WeekState, { label: string; tone: Tone; icon: St
   complete: { label: "Complete", tone: "success", icon: "CheckCircle" },
 };
 
-/**
- * The list endpoint has no state, so it is derived: complete when the API says so; otherwise
- * "open" once the week (Monday to Sunday, UTC) is over, "partial" while it is running.
- */
 export function deriveWeekState(
   weekStart: string,
   isComplete: boolean,

@@ -3,10 +3,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { consumeFocusIntent } from "./focus-intent";
 
-/**
- * A page's h1. After client navigation it takes focus (tabindex -1), so keyboard and screen
- * reader users start at the new content; not on the first page load.
- */
 export function PageTitle({
   children,
   className,

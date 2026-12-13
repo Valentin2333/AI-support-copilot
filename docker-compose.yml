@@ -1,8 +1,3 @@
-# Local stack. Copy .env.example to .env first (optional: defaults work without it).
-#   docker compose up -d --build
-# n8n needs WEBHOOK_SECRET and OUTBOX_SECRET (see n8n/README.md). The dashboard (web) needs
-# DASHBOARD_API_TOKEN, TEST_FORM_SECRET, DASHBOARD_PASSWORD and SESSION_SECRET (web/README.md).
-
 name: support-copilot
 
 services:
@@ -30,18 +25,11 @@ services:
       - path: .env
         required: false
     environment:
-      # Inside the compose network the database host is "db", not localhost,
-      # so this overrides the host-side DATABASE_URL from .env.
       DATABASE_URL: postgresql://${POSTGRES_USER:-copilot}:${POSTGRES_PASSWORD:-copilot}@db:5432/${POSTGRES_DB:-copilot}
-      # The signing secrets are interpolated (from the shell or .env) for both the api and
-      # n8n, so the two services always get the same values from the same place.
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       OUTBOX_SECRET: ${OUTBOX_SECRET:-}
-      # Shared with the web service in the same way.
       DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}
       TEST_FORM_SECRET: ${TEST_FORM_SECRET:-}
-      # Public demo safeguards (docs/adr/0009-public-demo-safeguards.md). DEMO_MODE is the
-      # same variable the web service gets, so the API and the dashboard always agree.
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_RESET_HOUR_UTC: ${DEMO_RESET_HOUR_UTC:-3}
       DEMO_RESET_ALLOW_REAL_LLM: ${DEMO_RESET_ALLOW_REAL_LLM:-false}
@@ -54,29 +42,19 @@ services:
     restart: unless-stopped
 
   n8n:
-    # Pinned: n8n ships several releases a week. 3.5.6 is what the "stable" tag pointed to
-    # when this was written. Upgrade deliberately and re-run the workflow checks in n8n/README.md.
     image: n8nio/n8n:3.5.6
-    # No env_file on purpose: workflow expressions can read the whole environment of this
-    # container ($env), so it gets only the variables below, never the LLM key or DB password.
     environment:
-      # Read by the workflows (n8n/README.md).
       COPILOT_API_URL: http://api:8000
       COPILOT_REPLY_FROM: ${COPILOT_REPLY_FROM:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       OUTBOX_SECRET: ${OUTBOX_SECRET:-}
-      # n8n blocks $env in expressions by default; the workflows need it for the values above.
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      # Encrypts stored credentials. Unset: n8n generates one into the n8n-data volume.
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-}
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
-      # Failed executions keep their data (it includes the customer's email) for debugging;
-      # prune them after 7 days so n8n does not become a second, unmanaged copy of it.
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "168"
       GENERIC_TIMEZONE: UTC
       TZ: UTC
-      # Nothing leaves this machine except what the workflows send.
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
@@ -88,8 +66,6 @@ services:
       - "127.0.0.1:${N8N_PORT:-5678}:5678"
     volumes:
       - n8n-data:/home/node/.n8n
-      # The exported workflows and the signing credentials (no secrets in them), read-only,
-      # for `n8n import:credentials` and `n8n import:workflow` (n8n/README.md).
       - ./n8n:/opt/copilot-n8n:ro
     depends_on:
       api:
@@ -98,8 +74,6 @@ services:
 
   web:
     build: ./web
-    # No env_file on purpose: the dashboard gets only the variables below, never the LLM
-    # key, the database password, WEBHOOK_SECRET or OUTBOX_SECRET (those are n8n's).
     environment:
       DASHBOARD_API_URL: http://api:8000
       DASHBOARD_API_TOKEN: ${DASHBOARD_API_TOKEN:-}

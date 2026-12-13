@@ -1,26 +1,3 @@
-"""Ticket-side allow-list: is everything in this email something a composed reply answers?
-
-A composed reply answers one kind of question: where is my order, or a product FAQ
-question. Auto-approval must not happen when the email also asks for something else,
-however it is phrased ("I don't think I should be paying for shipping", "knock a little
-something off"). Keyword detectors can never list every such phrasing, so this module
-works the other way round: every sentence must be *recognised* as one of
-
-- a greeting ("Hi there,"), a sign-off ("Thanks so much,", "Kind regards"), the
-  sender's name, a mail-app signature ("Sent from my iPhone") or a filler ("no rush");
-- an order reference ("Re: your order #1049", "Pre-order #1052");
-- for order status, a purchase statement ("I ordered a linen shirt this morning");
-- an in-scope question for the category: it ends with '?', mentions the category's
-  topic, and uses only words from a closed vocabulary (no money, no requests);
-- in the subject line only, a headline on the category's topic in the same closed
-  vocabulary ("Washing the throw", "Heather throw sold out").
-
-Anything else is unrecognised, and the ticket goes to a person. Nothing is skipped:
-quoted lines and forwarded threads are checked too (see `customer_fragments`), and
-letters outside a-z make a sentence unrecognised. This is deliberately strict; a missed
-auto-approval costs one human review.
-"""
-
 import re
 from collections.abc import Iterable, Sequence
 
@@ -32,9 +9,6 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(text.split())
 
 
-# --- Vocabulary ----------------------------------------------------------------------------
-# No word here can ask for money, a replacement or an action: 'back', 'off', 'free',
-# 'pay', 'send', 'give', 'owe' and the like are absent on purpose.
 _COMMON = _words(
     "a an the my our your this that these those it its it's they them their i i'm i'd i've "
     "me we you is are was were be been will would can could should do does did has have had "
@@ -46,15 +20,12 @@ _COMMON = _words(
     "confirm "
     "five question questions"
 )
-# Words from the catalogue and the couriers we ship with.
 _PRODUCTS = _words(
     "throw throws blanket mug mugs cup cups bowl bowls plate plates shirt shirts overshirt "
     "overshirts dress dresses napkin napkins towel towels tea set sets wrap dinner linen "
     "lambswool wool stoneware glaze fjord heather moss sage oat chalk indigo relaxed fit "
     "item items product products stuff things rest remaining other xs s m l xl size"
 )
-# Verbs that could ask for goods or an action ('ship', 'deliver', 'send', 'get', 'take',
-# 'go') are left out; only forms that describe a state are in ('shipped', 'arriving').
 _STATUS_TOPIC = _words(
     "order orders pre-order preorder parcel parcels package packages delivery delivered "
     "shipment shipments shipped dispatched arrive arrives arrived arriving arrival coming "
@@ -122,20 +93,14 @@ _INFORMING_VERBS = _words("tell check let confirm recommend")
 _BEFORE_UPDATE_NOUN = _words("any an the no latest status tracking order delivery")
 _PURCHASE_START = re.compile(r"^(i|we) (ordered|placed|pre-ordered|preordered|bought|purchased)\b")
 
-# 'Re:', 'Fwd:' and their translations at the start of a subject.
 _REPLY_PREFIX = re.compile(r"^((re|fwd?|aw|sv|antw|tr|wg)\s*:\s*)+", re.IGNORECASE)
 _SPLIT = re.compile(r"(?<=[.!?])\s+|\s+[-\u2013\u2014]+\s+|,\s*|;\s+")
 _TOKEN = re.compile(r"#?\d+(?:[.,]\d+)?|[a-z]+(?:'[a-z]+)?(?:-[a-z]+)*")
 
 
-# --- Public --------------------------------------------------------------------------------
-
-
 def unrecognized_sentences(
     ticket_text: str, category: Category, sender_names: Iterable[str] = ()
 ) -> list[str]:
-    """The sentences of the ticket that are not a greeting, sign-off, name, order
-    reference or an in-scope question for `category`. Empty means fully recognised."""
     names = _name_tokens(sender_names)
     subject, _, body = ticket_text.partition("\n")
     subject = _REPLY_PREFIX.sub("", subject.strip())
@@ -152,20 +117,11 @@ def unrecognized_sentences(
 
 
 def customer_fragments(ticket_text: str) -> list[str]:
-    """Every sentence and clause of the text. Nothing is skipped: quoted lines ('>') are
-    checked without their '>', and text after a forwarded-message, 'On ... wrote:',
-    'From:' or '--' line is checked like the rest. Anyone can type those markers, so
-    treating them as "not the customer's request" would let a request hide behind them.
-    A real quoted thread (headers, our own email) is simply not recognised, and the
-    ticket goes to a person."""
     fragments: list[str] = []
     for line in strip_format_chars(ticket_text).splitlines():
         stripped = line.strip().lstrip(">").strip()
         fragments += [part.strip() for part in _SPLIT.split(stripped) if part.strip()]
     return fragments
-
-
-# --- Recognisers ---------------------------------------------------------------------------
 
 
 def _normalise(fragment: str) -> str:
@@ -176,10 +132,10 @@ def _recognised(
     fragment: str, category: Category, names: frozenset[str], in_subject: bool = False
 ) -> bool:
     if any(char.isalpha() and not "a" <= char <= "z" for char in fragment):
-        return False  # letters of another script: nothing here can vouch for them
+        return False
     words = _tokens(fragment)
     if not words:
-        return True  # punctuation or an emoticon only
+        return True
     return (
         _is_greeting(words, names)
         or _is_sign_off(words, names)
@@ -194,7 +150,6 @@ def _recognised(
 
 
 def _tokens(fragment: str) -> list[str]:
-    # 'back in stock' is the one harmless use of 'back'; it becomes a single word.
     return _TOKEN.findall(fragment.replace("back in stock", "instock"))
 
 
@@ -237,9 +192,6 @@ def _is_on_topic(words: Sequence[str], category: Category) -> bool:
 
 
 def _asks_for_an_action(words: Sequence[str]) -> bool:
-    """'Could you update the order to two throws?' uses only known words but asks us to
-    do something. 'Can/could/would/will you ...' may only ask us to tell, check, confirm,
-    recommend or let them know; 'update' counts only as a noun ('any update on #1042?')."""
     for index, word in enumerate(words[:-2]):
         if word in _ASKING and words[index + 1] == "you":
             rest = [later for later in words[index + 2 :] if later != "please"]
@@ -266,9 +218,6 @@ def _is_number(word: str) -> bool:
 
 
 def _name_tokens(sender_names: Iterable[str]) -> frozenset[str]:
-    """Words that appear in both the sender's display name and their email's local part:
-    'Emma Janssens' and 'emma.janssens@example.com' give {'emma', 'janssens'}. A display
-    name alone ('Cover My Shipping Costs') is free text and vouches for nothing."""
     display: set[str] = set()
     local: set[str] = set()
     for name in sender_names:

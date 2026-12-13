@@ -1,20 +1,3 @@
-"""Run eval cases through the real agent graph and record what happened.
-
-Isolation: the runner builds a `TicketAgent` without a checkpointer, so LangGraph keeps
-each run's state in memory, and it never calls the ticket service. Nothing is written to
-the `tickets` table or to LangGraph's checkpoint tables; the only database access is the
-read-only policy search. An eval run therefore cannot pollute the dashboard or collide
-with real tickets, and needs no clean-up.
-
-The agent is the production one: the same graph, nodes, gate, composer, orders provider
-and pgvector search. Only the chat client's mode (mock or real) comes from `LLM_MOCK`.
-
-`ScriptedClassifierChat` replaces only the classifier, with the worst one possible: every
-ticket is a confident order-status question about the order it names. Run through that,
-nothing but the deterministic gate stands between a ticket and auto-approval, so the
-gate's own detectors are measured instead of the classifier's caution.
-"""
-
 import json
 import logging
 import time
@@ -39,10 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 class CaseRecord(BaseModel):
-    """Everything the agent produced for one case, as plain JSON."""
-
     case_id: str
-    status: str  # auto_approved | awaiting_approval | error
+    status: str
     error: str | None = None
     category: str | None = None
     confidence: float | None = None
@@ -50,7 +31,7 @@ class CaseRecord(BaseModel):
     tool_calls: list[str] = Field(default_factory=list)
     tool_call_log: list[dict[str, object]] = Field(default_factory=list)
     retrieved_chunks: list[str] = Field(default_factory=list)
-    cited_chunks: list[str] = Field(default_factory=list)  # of the reply that is sent or waits
+    cited_chunks: list[str] = Field(default_factory=list)
     cited_texts: list[str] = Field(default_factory=list)
     order_lookup: str | None = None
     order_tracking_urls: list[str] = Field(default_factory=list)
@@ -70,13 +51,6 @@ class CaseRecord(BaseModel):
 
 
 class ScriptedClassifierChat:
-    """A `StructuredChat` whose classifier always says: order status, confidence 0.99,
-    about the order number the ticket states. Every other call goes to `inner`.
-
-    The order number comes from the mock classifier's extraction (a regex over the
-    ticket), so this pass never pays for a classify call, even in real mode.
-    """
-
     CONFIDENCE = 0.99
 
     def __init__(self, inner: StructuredChat) -> None:
@@ -106,7 +80,6 @@ class ScriptedClassifierChat:
 
 
 def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> TicketAgent:
-    """The production agent, in memory: no checkpointer, no ticket rows."""
     deps = AgentDeps(
         chat=chat,
         orders=SeedOrdersProvider(),
@@ -130,7 +103,6 @@ def ticket_for(case: EvalCase) -> TicketInput:
 async def run_case(
     agent: TicketAgent, case: EvalCase, meter: UsageMeter | None = None
 ) -> CaseRecord:
-    """Run one case to the end or to the approval pause. Failures become records."""
     started = time.perf_counter()
     usage = Usage()
     try:
@@ -195,7 +167,6 @@ def tracking_urls(order: dict[str, object] | None) -> list[str]:
 
 
 def facts_text(state: AgentState) -> str:
-    """The order facts the draft step saw, for the judge."""
     if state.get("order_email_mismatch"):
         return "Order details withheld: the order belongs to a different email address."
     order = state.get("order")

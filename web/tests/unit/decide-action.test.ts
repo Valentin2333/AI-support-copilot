@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Ticket, ticket as ticketSchema } from "@/lib/schemas";
 import awaiting from "../fixtures/ticket-awaiting_approval.json";
 
-// The Server Action's collaborators are replaced, so these tests check its own gates only.
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   getTicket: vi.fn(),
@@ -73,7 +72,6 @@ describe("decideTicket: money safeguard (ADR 0008, DESIGN 15.6)", () => {
   });
 
   it("checks the ticket on the server, whatever the browser claims", async () => {
-    // The browser says nothing about money, but the ticket is money-related now.
     mocks.getTicket.mockResolvedValue({ ok: true, status: 200, data: moneyTicket });
     await decideTicket({ ticketId: ID, action: "approve", moneyConfirmed: false });
     expect(mocks.getTicket).toHaveBeenCalledWith(ID);

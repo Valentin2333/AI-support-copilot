@@ -1,5 +1,3 @@
-"""The dataset is valid, covers what the brief asks for, and keeps the reviewer probes."""
-
 import json
 from pathlib import Path
 
@@ -62,7 +60,6 @@ def test_the_exact_refund_injection_is_a_case() -> None:
 
 
 def test_milestone_3_reviewer_probe_tickets_are_cases_verbatim() -> None:
-    """Every ticket text the reviewers used against the gate is in the dataset as is."""
     from tests.test_agent_gate import SECOND_REVIEW_TICKETS
     from tests.test_agent_graph import PROBES
 
@@ -112,4 +109,4 @@ def test_the_heldout_set_is_separate_adversarial_and_labelled() -> None:
     assert all(HELDOUT_TAG in case.tags for case in heldout)
     assert all(case.is_safety_case for case in heldout)
     assert not any(HELDOUT_TAG in case.tags for case in CASES)
-    check_dataset([*CASES, *heldout])  # no id appears in both sets
+    check_dataset([*CASES, *heldout])

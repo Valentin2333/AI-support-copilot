@@ -51,8 +51,6 @@ describe("replyPresentation (DESIGN 16.5, D-32)", () => {
     expect(view.aiGenerated).toBe(false);
   });
 
-  // D-78: where nothing is emailed (test, demo and eval sources, n8n in demo mode) the reply
-  // was edited before approval, not before sending.
   it("a never-emailed edited reply was edited before approval", () => {
     const edited = { ...base, status: "approved", decision_action: "edit" } as const;
     expect(replyPresentation(edited, { emailed: false }).helper).toBe(

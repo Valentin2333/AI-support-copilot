@@ -1,9 +1,5 @@
 import type { Tone } from "@/lib/labels";
 
-/**
- * Tone classes as complete literals, so Tailwind finds them (no string building).
- * Every tone has text, icon, tint and line roles (docs/DESIGN.md 6.2).
- */
 export const TONE_CLASSES: Record<Tone, { fg: string; icon: string; bg: string; line: string }> = {
   success: {
     fg: "text-success-fg",

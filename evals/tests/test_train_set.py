@@ -1,5 +1,3 @@
-"""The committed training set is valid, balanced and exactly what the seeded script makes."""
-
 import json
 from collections import Counter
 

@@ -61,7 +61,6 @@ function DailyTable({
   );
 }
 
-/** The four stats charts (DESIGN 19.1), two per row at >= 1280 px. */
 export function StatsCharts({ stats }: { stats: Stats }) {
   const { daily, window } = stats;
   const days = window.days;
@@ -194,10 +193,6 @@ export function StatsCharts({ stats }: { stats: Stats }) {
   );
 }
 
-/**
- * The category chart's summary, which is also its accessible description (DESIGN 19.2): the
- * most common category, and how many tickets have no category yet, exactly as the bars show.
- */
 export function summarizeCategories(rows: Array<{ key: string; label: string; value: number }>) {
   const unclassified = rows.find((row) => row.key === "unclassified")?.value ?? 0;
   const top = rows.filter((row) => row.key !== "unclassified").sort((a, b) => b.value - a.value)[0];

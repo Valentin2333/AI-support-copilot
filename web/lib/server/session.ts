@@ -11,11 +11,6 @@ import {
 } from "@/lib/session-token";
 import { sessionSecret } from "./env";
 
-/**
- * The signed-in operator, or null. Checked again here even though proxy.ts checks first.
- * The cookie is read before anything else, so every page that asks is rendered per request
- * (never prerendered at build time, when SESSION_SECRET may be absent).
- */
 export async function getSession(): Promise<Session | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const secret = sessionSecret();
@@ -24,7 +19,6 @@ export async function getSession(): Promise<Session | null> {
   return result.ok ? result.session : null;
 }
 
-/** For Server Components and Server Actions: the session, or a redirect to sign-in. */
 export async function requireSession(): Promise<Session> {
   const session = await getSession();
   if (!session) redirect("/sign-in?reason=expired");

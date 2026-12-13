@@ -9,11 +9,6 @@ import { budgetFailureBody, budgetReachedUntil, isBudgetFailure } from "@/lib/bu
 import { withFullStop } from "@/lib/format";
 import type { LLMBudget, Ticket } from "@/lib/schemas";
 
-/**
- * A failed ticket (DESIGN 20.3). A budget failure is an attention notice, not danger: a limit
- * worked (D-49). While the budget is still reached, Reprocess is disabled with its reason,
- * because it would fail the same way.
- */
 export function FailedNotice({
   ticket,
   budget,

@@ -13,8 +13,6 @@ import {
 import { type LLMBudget, ticket as ticketSchema } from "@/lib/schemas";
 import failedFixture from "../fixtures/ticket-failed.json";
 
-// D-49: the daily LLM budget's states. Mock mode (applies = false) and an unknown state
-// (reached = null) never show budget UI.
 const NOW = Date.parse("2026-12-12T15:00:00Z");
 const budget = (over: Partial<LLMBudget> = {}): LLMBudget => ({
   daily_budget_usd: 1,

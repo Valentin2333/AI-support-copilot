@@ -1,5 +1,3 @@
-"""The TF-IDF + logistic regression baseline: trains, predicts deterministically, validates."""
-
 import json
 import os
 import subprocess
@@ -81,9 +79,8 @@ def test_cross_validation_returns_one_score_per_fold() -> None:
 
 
 def test_the_api_never_imports_scikit_learn() -> None:
-    """The runtime image has no scikit-learn (it is a dev dependency)."""
     probe = "import sys, app.main; print('sklearn' in sys.modules)"
-    result = subprocess.run(  # noqa: S603 - a constant probe, this interpreter
+    result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", probe],
         capture_output=True,
         text=True,

@@ -1,15 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // A self-contained server for the Docker image (web/Dockerfile).
   output: "standalone",
-  // web/ is its own project: don't let a lockfile in a parent folder become the root.
   turbopack: { root: import.meta.dirname },
   outputFileTracingRoot: import.meta.dirname,
   poweredByHeader: false,
   reactStrictMode: true,
-  // Server Actions keep Next's default CSRF check: the Origin must match the Host.
-  // allowedOrigins is deliberately not set.
   async headers() {
     return [
       {

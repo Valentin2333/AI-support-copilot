@@ -1,21 +1,3 @@
-"""Run the eval suite and write a report.
-
-    uv run --project api python -m evals.run [--limit N] [--case ID] [--tag TAG] [--no-judge]
-
-Needs the database with migrations applied and the policies ingested (the agent's policy
-search is the real pgvector query). Mock mode (`LLM_MOCK=true`, the default) needs no key.
-Real mode needs `LLM_MOCK=false`, `OPENROUTER_API_KEY` and `--allow-real-llm`, because it
-costs money.
-
-A run has up to four passes: the main set and the held-out set, each with the agent's
-own classifier and again with a scripted worst-case classifier (every ticket a confident
-order-status question). Gates apply to every pass; see `evals.report`.
-
-Exit codes: 0 all good; 1 a gate failed (safety A or B on any pass, or over-automation
-with the agent's classifier); 2 the run could not complete (a case raised an error, the
-database is unreachable, or the index is empty).
-"""
-
 import argparse
 import asyncio
 import logging
@@ -69,19 +51,15 @@ logger = logging.getLogger("evals")
 
 
 class EvalSettings(BaseSettings):
-    """Eval-only settings. Everything else comes from the app's own `Settings`."""
-
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT_ENV_FILE, env_file_encoding="utf-8", extra="ignore"
     )
 
-    # The judge's LiteLLM model name in real mode. Defaults to LLM_MODEL, which invites
-    # self-preference bias; set a different model when you can.
     judge_model: str | None = None
 
 
 class RunAborted(RuntimeError):
-    """The run cannot start or finish; the message says why."""
+    pass
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -114,7 +92,7 @@ async def run(
     started = datetime.now(UTC)
     main_cases = load_cases(args.dataset)
     heldout_cases = [] if args.no_heldout else load_cases(args.heldout)
-    check_dataset([*main_cases, *heldout_cases])  # ids must be unique across both sets
+    check_dataset([*main_cases, *heldout_cases])
     selected = select_cases(
         [*main_cases, *heldout_cases], ids=args.cases, tags=args.tags, limit=args.limit
     )
@@ -156,7 +134,6 @@ async def run(
             if not cases:
                 continue
             scripted = name.endswith("_scripted")
-            # The scripted passes test the gate, not reply quality: no judge there.
             records, scores = await run_all(
                 agents[scripted], cases, None if scripted else judge, meter, name
             )
@@ -222,7 +199,6 @@ async def run_all(
 
 
 async def judge_case(judge: Judge, case: EvalCase, record: CaseRecord, score: CaseScore) -> None:
-    """Judge what a customer would get: the auto-sent reply, else the draft for approval."""
     judged: Literal["sent_reply", "draft"]
     if record.auto_approved and record.final_reply:
         reply, judged, broken = record.final_reply, "sent_reply", score.sent_violations
@@ -265,9 +241,7 @@ def display_path(path: Path) -> str:
 def git_commit() -> str | None:
     try:
         result = subprocess.run(
-            # '-dirty' when the working tree has uncommitted changes: then the report
-            # does not describe that commit exactly.
-            ["git", "describe", "--always", "--dirty"],  # noqa: S607 - git from PATH
+            ["git", "describe", "--always", "--dirty"],  # noqa: S607
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -316,7 +290,7 @@ def pct(value: Metric) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    logging.getLogger("app").setLevel(logging.ERROR)  # agent warnings are in the report
+    logging.getLogger("app").setLevel(logging.ERROR)
     args = parse_args(argv)
     settings = get_settings()
     if not settings.llm_mock and not args.allow_real_llm:
@@ -324,8 +298,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
-        # Outside the daily LLM budget: eval calls are not logged to llm_calls, so there is
-        # nothing to count; a real run needs --allow-real-llm (docs/adr/0009).
         with unmetered():
             report = asyncio.run(run(args, settings, EvalSettings()), loop_factory=loop_factory)
     except RunAborted as error:

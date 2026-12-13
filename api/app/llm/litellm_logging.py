@@ -1,17 +1,3 @@
-"""LiteLLM's side of the call log, plus the optional Langfuse hook. Real mode only.
-
-`LLMCallCallback` is a LiteLLM `CustomLogger`, registered once per process. LiteLLM
-calls it after every attempt: the failure hook before the exception reaches our code,
-the success hook a moment later from LiteLLM's background logging queue. Each hook turns
-the call into an `LLMCallRecord` and hands it to `record_call`, which never raises.
-
-What a row gets from LiteLLM: the provider's token counts, the latency, the model the
-provider says answered, and the exception class on failure. Cost comes from the provider
-when it reports one (OpenRouter does, in `usage`), else from LiteLLM's price map when
-the model is in it, else it stays null: LiteLLM itself returns 0.0 for unknown models,
-and a guessed zero would make the totals look cheaper than they are.
-"""
-
 import asyncio
 import importlib.util
 import logging
@@ -40,14 +26,11 @@ from app.llm.retry import is_timeout
 
 logger = logging.getLogger(__name__)
 
-# Where LiteLLM keeps the cost OpenRouter reported in the response body.
 PROVIDER_COST_HEADER = "llm_provider-x-litellm-response-cost"
 FLUSH_TIMEOUT_SECONDS = 5.0
 
 
 class LLMCallCallback(CustomLogger):
-    """Writes one `llm_calls` row per LiteLLM attempt. Never raises into LiteLLM."""
-
     async def async_log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: datetime, end_time: datetime
     ) -> None:
@@ -79,9 +62,6 @@ class LLMCallCallback(CustomLogger):
 
 
 def register_litellm_logging(settings: Settings) -> None:
-    """Register the callback once, keep message text out of every LiteLLM logger, and
-    switch on Langfuse if it is configured."""
-    # Redacts prompts and completions in what LiteLLM hands to loggers (ours, Langfuse).
     litellm.turn_off_message_logging = True
     if not any(isinstance(callback, LLMCallCallback) for callback in litellm.callbacks):
         litellm.callbacks.append(LLMCallCallback())
@@ -89,11 +69,6 @@ def register_litellm_logging(settings: Settings) -> None:
 
 
 async def flush_litellm_logging() -> None:
-    """Wait until LiteLLM has delivered every pending success event to the callbacks.
-
-    LiteLLM 1.112 does this in two hops: a task that enqueues the event, then a worker
-    that runs the queue. Both are LiteLLM internals; re-check them when upgrading.
-    """
     try:
         from litellm.litellm_core_utils.logging_worker import GLOBAL_LOGGING_WORKER
         from litellm.responses.streaming_iterator import drain_logging_tasks
@@ -103,9 +78,6 @@ async def flush_litellm_logging() -> None:
             await GLOBAL_LOGGING_WORKER.flush()
     except Exception as error:
         logger.warning("Could not flush LiteLLM's logging queue: %s", type(error).__name__)
-
-
-# --- Building records -----------------------------------------------------------------
 
 
 def success_record(
@@ -118,7 +90,6 @@ def success_record(
     completion_tokens = _int_or_none(getattr(usage, "completion_tokens", None))
     cost, source = call_cost(response_obj, model_requested, prompt_tokens, completion_tokens)
     fields = _common_fields(meta, kwargs, model_requested, start_time, end_time)
-    # The answer may already be known to be unusable (see `record_invalid_output`).
     invalid = take_invalid_output(fields["id"]) if "id" in fields else False
     return LLMCallRecord(
         **fields,
@@ -143,7 +114,6 @@ def failure_record(
     return LLMCallRecord(
         **_common_fields(meta, kwargs, model_requested, start_time, end_time),
         status=status,
-        # The class name only: provider messages can echo the request.
         error_type=type(error).__name__[:100] if error is not None else "UnknownError",
     )
 
@@ -178,7 +148,6 @@ def logging_payload(kwargs: dict[str, Any]) -> dict[str, Any]:
 
 
 def our_metadata(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """The details our code attached to the call (empty for a call made elsewhere)."""
     params = kwargs.get("litellm_params")
     metadata = params.get("metadata") if isinstance(params, dict) else None
     ours = metadata.get(METADATA_KEY) if isinstance(metadata, dict) else None
@@ -188,7 +157,6 @@ def our_metadata(kwargs: dict[str, Any]) -> dict[str, Any]:
 def call_cost(
     response_obj: Any, model: str, prompt_tokens: int | None, completion_tokens: int | None
 ) -> tuple[float | None, CostSource | None]:
-    """The provider's reported cost, else LiteLLM's price map, else unknown (None)."""
     reported = provider_reported_cost(response_obj)
     if reported is not None:
         return reported, "provider"
@@ -209,15 +177,7 @@ def provider_reported_cost(response_obj: Any) -> float | None:
     return _cost_or_none(headers.get(PROVIDER_COST_HEADER) if isinstance(headers, dict) else None)
 
 
-# --- Langfuse -------------------------------------------------------------------------
-
-
 def enable_langfuse(settings: Settings) -> bool:
-    """Also send LiteLLM's traces to Langfuse, if configured. Returns whether it is on.
-
-    Never in tests. Needs the `langfuse` package, which is not a project dependency
-    (see ADR 0004): without it this logs a warning and leaves tracing off.
-    """
     public_key, secret_key, host = (
         settings.langfuse_public_key,
         settings.langfuse_secret_key,
@@ -228,13 +188,9 @@ def enable_langfuse(settings: Settings) -> bool:
     if importlib.util.find_spec("langfuse") is None:
         logger.warning("LANGFUSE_* is set but the langfuse package is not installed; skipping")
         return False
-    # LiteLLM's Langfuse logger reads these from the environment.
     os.environ["LANGFUSE_PUBLIC_KEY"] = public_key.get_secret_value()
     os.environ["LANGFUSE_SECRET_KEY"] = secret_key.get_secret_value()
     os.environ["LANGFUSE_HOST"] = host
-    # Prompts and completions are already redacted, but on a failure LiteLLM sends
-    # `str(exception)` to Langfuse, and provider messages can echo the request. Langfuse's
-    # masking function replaces every logged input, output and status message.
     set_logger_metadata(
         {"langfuse_masking_function": redact_for_langfuse, "mask_input": True, "mask_output": True}
     )
@@ -245,11 +201,7 @@ def enable_langfuse(settings: Settings) -> bool:
 
 
 def redact_for_langfuse(value: object) -> str:
-    """Langfuse's masking function: no text leaves, only that something was there."""
     return "[redacted]"
-
-
-# --- Helpers ----------------------------------------------------------------------------
 
 
 def _cost_or_none(value: Any) -> float | None:

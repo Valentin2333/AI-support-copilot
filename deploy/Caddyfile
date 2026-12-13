@@ -1,12 +1,4 @@
-# Caddy in front of the dashboard on the demo VM (deploy/compose.prod.yml,
-# docs/adr/0010-single-vm-deployment.md). Caddy gets and renews the TLS certificate for
-# SITE_ADDRESS automatically and redirects HTTP to HTTPS.
-#
-# Only the dashboard is exposed. The API is never routed: the dashboard's server calls it
-# over the compose network (http://api:8000), and browsers never do (ADR 0007).
 {
-	# HTTP/1.1 and HTTP/2 only. HTTP/3 needs UDP 443, which the VM does not publish, so
-	# advertising it would only make browsers try a port that is closed.
 	servers {
 		protocols h1 h2
 	}
@@ -15,34 +7,16 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
-	# Visitor uploads are tiny (the test email form); Next's Server Actions accept 1 MB.
 	request_body {
 		max_size 2MB
 	}
 
 	header {
-		# Next.js already sets X-Content-Type-Options, Referrer-Policy, X-Frame-Options and
-		# Permissions-Policy (web/next.config.ts); they are not repeated here.
-		# HTTPS only for a year. No includeSubDomains or preload: the name is a subdomain of
-		# a shared cloud domain, and preloading is not ours to decide.
 		Strict-Transport-Security "max-age=31536000"
-		# Set only if the app has not set it.
 		?Cross-Origin-Opener-Policy "same-origin"
-		# Do not advertise the proxy (removals apply after the response is built).
 		-Server
 		-Via
 	}
 
-	# X-Forwarded-For and the dashboard's TRUSTED_PROXY_HOPS=1:
-	# With no `trusted_proxies` configured (none is, on purpose), Caddy ignores the
-	# X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host a client sends and replaces
-	# them: the dashboard receives X-Forwarded-For with exactly one entry, the TCP peer
-	# address Caddy saw. web/lib/client-address.ts takes the Nth entry from the right with
-	# N = TRUSTED_PROXY_HOPS, so with 1 it reads that entry, the real client address, and a
-	# spoofed header cannot buy a fresh rate-limit budget.
-	# Docker keeps the client's IPv4 source address for published ports (iptables DNAT), so
-	# the peer Caddy sees is the visitor, not a Docker gateway.
-	# X-Forwarded-Proto is "https", so the session cookie is Secure; Host passes through
-	# unchanged, so Next's Server Action Origin check matches the public name.
 	reverse_proxy web:3000
 }

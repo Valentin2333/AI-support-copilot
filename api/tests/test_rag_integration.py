@@ -1,9 +1,3 @@
-"""Integration tests for policy ingestion and search against a real PostgreSQL + pgvector.
-
-Mock embeddings only (no key, no network). Start the database with
-`docker compose up -d db`. Without it these tests skip locally and fail in CI.
-"""
-
 import asyncio
 import shutil
 from collections.abc import AsyncIterator, Sequence
@@ -27,8 +21,6 @@ pytestmark = pytest.mark.integration
 
 
 class CountingEmbedder:
-    """Mock embeddings that record how many texts were embedded."""
-
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.texts_embedded = 0
@@ -61,7 +53,6 @@ def ingested(mock_settings: Settings) -> IngestReport:
     return asyncio.run(ingest(mock_settings.database_url, CountingEmbedder(mock_settings)))
 
 
-# Strict asyncio mode: async fixtures need pytest_asyncio.fixture, not pytest.fixture.
 @pytest_asyncio.fixture
 async def pool(
     mock_settings: Settings, ingested: IngestReport
@@ -135,7 +126,6 @@ def test_reingest_of_unchanged_policies_embeds_nothing(
 def test_reingest_embeds_changed_chunks_and_deletes_removed_ones(
     ingested: IngestReport, mock_settings: Settings, tmp_path: Path
 ) -> None:
-    """Edit one document and delete another, then restore the real seed."""
     shutil.copytree(SEED_DIR, tmp_path, dirs_exist_ok=True)
     refund = tmp_path / "refund-policy.md"
     refund.write_text(
@@ -174,7 +164,6 @@ def stored_positions(database_url: str, doc_slug: str) -> dict[str, int]:
 def test_inserted_section_embeds_one_chunk_and_refreshes_positions(
     ingested: IngestReport, mock_settings: Settings, tmp_path: Path
 ) -> None:
-    """IDs stay put when a section is added above them; their positions move by one."""
     shutil.copytree(SEED_DIR, tmp_path, dirs_exist_ok=True)
     refund = tmp_path / "refund-policy.md"
     refund.write_text(
@@ -208,7 +197,6 @@ def test_inserted_section_embeds_one_chunk_and_refreshes_positions(
 def test_embeddings_of_another_model_coexist_and_are_not_searched(
     ingested: IngestReport, mock_settings: Settings
 ) -> None:
-    """A 3-dimensional 'model' next to the 2048-dimensional mock: no dimension clash."""
 
     class TinyEmbedder(CountingEmbedder):
         async def __call__(self, texts: Sequence[str]) -> list[list[float]]:

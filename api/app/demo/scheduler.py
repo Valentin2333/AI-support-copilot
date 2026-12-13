@@ -1,20 +1,3 @@
-"""The daily demo reset, run inside the API process when DEMO_MODE is true.
-
-Started by app/main.py only when DEMO_MODE is true; never otherwise. It sleeps until
-DEMO_RESET_HOUR_UTC, runs the reset (app/demo/reset.py), and repeats every day. Unlike
-the weekly reports, it does not run at start-up: a restart or deploy must not wipe what a
-visitor is looking at.
-
-- Several API instances: the reset holds a Postgres advisory lock; the others skip.
-- Bounded: the whole run has a deadline (`JOB_TIMEOUT_S`); the delete has statement and
-  lock timeouts of its own.
-- Failures are logged and never stop the loop or the API. Database errors are logged with
-  their class and SQLSTATE only.
-- Shutdown cancels the sleeping or running task and waits for it.
-
-The loop knows nothing about the database; tests drive it with a fake clock.
-"""
-
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
@@ -28,7 +11,6 @@ from app.demo.reset import ResetResult
 
 logger = logging.getLogger(__name__)
 
-# The mock-mode seed takes seconds; a real-model seed of ten tickets takes minutes.
 JOB_TIMEOUT_S = 900.0
 
 ResetJob = Callable[[], Awaitable[ResetResult]]
@@ -72,12 +54,10 @@ class DemoResetScheduler:
             await self.run_once()
 
     async def sleep_until(self, target: datetime) -> None:
-        # Loop, because a timer can fire a little early (see app/analytics/scheduler.py).
         while (now := self.clock()) < target:
             await self.sleep((target - now).total_seconds())
 
     async def run_once(self) -> ResetResult | None:
-        """Run the reset now. Never raises, except for cancellation."""
         try:
             async with asyncio.timeout(self.job_timeout_s):
                 result = await self.job()
@@ -100,7 +80,7 @@ class DemoResetScheduler:
 
 def log_result(result: ResetResult) -> None:
     if not result.ran:
-        return  # reset_demo logged the skip
+        return
     if result.seeded_tickets is None:
         logger.warning(
             "Demo reset deleted %d tickets but did not re-seed: LLM_MOCK is false and "

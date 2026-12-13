@@ -1,22 +1,3 @@
-"""Leakage check: no training email may equal, nearly equal or contain an eval email.
-
-Training on the eval set would make the baseline's scores meaningless. The check
-normalises every text first (Unicode NFKC, case folded, accents and punctuation removed,
-whitespace collapsed) and flags a training/eval pair when any of these holds:
-
-- exact duplicate: the same subject + body, or the same body;
-- near duplicate: Jaccard similarity of the character 5-gram sets of the bodies is at
-  least `NEAR_DUPLICATE_THRESHOLD`. One changed word in a long email stays far above
-  it; two emails that only share a greeting and a sign-off stay far below;
-- contained: at least `CONTAINMENT_THRESHOLD` of the smaller body's character 5-grams
-  appear in the other (|A ∩ B| / min(|A|, |B|)). This catches an eval email copied
-  into a training email and padded with other text, which lowers Jaccard but not this;
-- shared sentence: the bodies share a run of `PHRASE_WORDS` words, unless every shared
-  run lies inside a phrase of `BOILERPLATE` (stock wording that any customer could
-  write, listed with the reason it is allowed). Copying one distinctive sentence of an
-  eval email is caught here even when the rest differs.
-"""
-
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -26,12 +7,7 @@ CONTAINMENT_THRESHOLD = 0.8
 SHINGLE = 5
 PHRASE_WORDS = 8
 
-# Normalised phrases that may appear in both sets. Each needs a reason.
 BOILERPLATE: dict[str, str] = {
-    # The plainest way to say you cannot sign in. It is shared by the eval case
-    # `other-password-reset` and the training template "I can't log in to my account,
-    # the reset email never arrives." The rest of the two emails differs (Jaccard 0.29
-    # and containment 0.58 on character 5-grams for the closest pair).
     "i can t log in to my account": "standard statement of a login problem",
 }
 
@@ -49,9 +25,9 @@ class Text:
 class Overlap:
     train_id: str
     eval_id: str
-    kind: str  # exact_email | exact_body | near_duplicate | contained | shared_sentence
-    similarity: float  # 1.0 for exact; Jaccard; containment; or the shared word run's share
-    phrase: str = ""  # shared_sentence: the first shared run of words
+    kind: str
+    similarity: float
+    phrase: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,11 +39,9 @@ class ClosestPair:
 
 @dataclass(frozen=True)
 class LeakageSummary:
-    """The closest pairs on each measure and the shared runs excused as boilerplate."""
-
     jaccard: ClosestPair
     containment: ClosestPair
-    boilerplate_pairs: list[tuple[str, str, str]]  # (train id, eval id, phrase)
+    boilerplate_pairs: list[tuple[str, str, str]]
 
 
 @dataclass(frozen=True)
@@ -154,7 +128,6 @@ def find_overlaps(
 
 
 def summarise_leakage(train: list[Text], evals: list[Text]) -> LeakageSummary:
-    """The closest training/eval pairs on each measure, for the report."""
     prepared = [_prepare(t) for t in evals]
     best_jaccard = ClosestPair(0.0, "", "")
     best_containment = ClosestPair(0.0, "", "")

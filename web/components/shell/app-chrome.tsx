@@ -11,10 +11,6 @@ import { ThemeSwitch } from "./theme-switch";
 
 type ShellProps = { name: string; needsApproval: number | null; theme: Theme };
 
-/**
- * Fixed left sidebar at >= 1024 px (DESIGN 12.1, D-58): part of the sage frame, so it has no
- * right border; the inset work panel's own border and shadow separate the two.
- */
 export function Sidebar({ name, needsApproval, theme }: ShellProps) {
   return (
     <aside className="sticky top-app hidden h-app w-sidebar shrink-0 flex-col bg-sidebar px-3 py-4 lg:flex">
@@ -29,7 +25,6 @@ export function Sidebar({ name, needsApproval, theme }: ShellProps) {
   );
 }
 
-/** Sticky top bar with a menu drawer below 1024 px (DESIGN 12.1). */
 export function TopBar({ name, needsApproval, theme }: ShellProps) {
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -43,7 +38,6 @@ export function TopBar({ name, needsApproval, theme }: ShellProps) {
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  // Navigating closes the drawer.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on route change only
   useEffect(() => setOpen(false), [pathname]);
 
@@ -102,7 +96,6 @@ export function TopBar({ name, needsApproval, theme }: ShellProps) {
   );
 }
 
-/** On ticket pages, "Inbox" back to the queue with the same filters. */
 function TopBarBackLink() {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -130,10 +123,6 @@ export function SkipLink({ href, children }: { href: string; children: React.Rea
   );
 }
 
-/**
- * The bottom of the sidebar and the drawer (DESIGN 12.1, 12.5): the theme switch, then a
- * divider, the display name and "Sign out", kept apart from the navigation.
- */
 function ShellFooter({ name, theme }: { name: string; theme: Theme }) {
   return (
     <div className="space-y-4">

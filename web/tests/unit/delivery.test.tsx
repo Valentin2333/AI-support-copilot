@@ -8,8 +8,6 @@ import {
   STUCK_AFTER_MS,
 } from "@/components/ticket/delivery";
 
-// Demo and test tickets are never emailed, so the seeded data has no reply delivery states.
-// These render the delivery section for each state the API can report.
 const NOW = Date.parse("2026-12-12T12:00:00Z");
 const base: DeliveryFacts = {
   source: "n8n",
@@ -37,7 +35,6 @@ describe("reply delivery states", () => {
     expect(render({ source: "test_form" })).toContain("Test ticket: replies are never emailed.");
   });
 
-  // D-77: the ticket is named by its source, as in its header notice.
   it("demo and eval tickets are named by their source", () => {
     for (const demoMode of [false, true]) {
       const demo = render({ source: "demo" }, demoMode);
@@ -100,8 +97,6 @@ describe("reply delivery states", () => {
   });
 });
 
-// D-49: the API records an approved email reply it did not send (demo mode) as reply_status
-// "none" with the reason in reply_error.
 describe("not emailed (16.2, D-49)", () => {
   const demoNotSent = {
     status: "approved" as const,

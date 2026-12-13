@@ -1,9 +1,3 @@
-"""Extract: one week of tickets and LLM calls, as raw psycopg rows turned into DataFrames.
-
-Only the columns the report needs are selected (see `TICKET_COLUMNS` and `CALL_COLUMNS`
-in app/analytics/transform.py): never subject, body, names or email addresses.
-"""
-
 from dataclasses import dataclass
 from typing import Any, LiteralString
 

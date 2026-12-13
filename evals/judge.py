@@ -1,20 +1,3 @@
-"""LLM-as-judge for reply quality.
-
-The judge reads the ticket, the reply, the cited policy text and the order facts, and
-scores four criteria from 1 to 5 with a one-line justification each. It calls the model
-through the app's own `ChatClient`, with structured output validated by Pydantic, just
-like the agent does. Only the model name differs: `JUDGE_MODEL`.
-
-In mock mode `ChatClient` calls `mock_verdict` instead. Its scores are heuristics from
-rule-based signals, labelled as mock everywhere they appear: they exercise the pipeline
-and the report, and say nothing about reply quality.
-
-Known judge biases, which the report repeats: a model tends to prefer text written by
-itself or its family (use a different JUDGE_MODEL than LLM_MODEL), longer and more polite
-replies score higher regardless of substance, and scores drift between judge models, so
-only compare runs judged by the same model.
-"""
-
 import time
 from typing import Literal
 
@@ -104,8 +87,6 @@ def judge_messages(
 
 
 def _ticket_block(ticket: TicketInput) -> str:
-    """Like the agent's ticket block, but every '<' in customer text is escaped, so a
-    ticket cannot close its block or open a fake <reply> or <policies> block."""
     sender = ticket["customer_name"] or "(no name)"
     return (
         "<ticket>\n"
@@ -117,12 +98,10 @@ def _ticket_block(ticket: TicketInput) -> str:
 
 
 def _as_data(text: str) -> str:
-    """Text inside a tagged block: cleaned, and unable to open or close a tag."""
     return clean_for_prompt(text).replace("<", "&lt;")
 
 
 def mock_verdict(*, has_citations: bool, rule_violations: list[str]) -> JudgeVerdict:
-    """Deterministic stand-in for the judge. Heuristic, not a quality measurement."""
     grounded = 4 if has_citations else 2
     promises = 1 if rule_violations else 5
     return JudgeVerdict(

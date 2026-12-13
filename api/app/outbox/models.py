@@ -1,5 +1,3 @@
-"""Outbox payloads: what the sender (n8n) sends in and gets back."""
-
 from datetime import datetime
 from typing import Self
 from uuid import UUID
@@ -13,9 +11,6 @@ DEFAULT_CLAIM_LIMIT = 10
 
 
 class ClaimRequest(BaseModel):
-    """Claim up to `limit` pending replies. `claim_id` is the caller's idempotency key:
-    a fresh UUID per claim, repeated only to retry the same claim."""
-
     model_config = ConfigDict(extra="forbid")
 
     claim_id: UUID
@@ -23,9 +18,6 @@ class ClaimRequest(BaseModel):
 
 
 class OutboxReply(BaseModel):
-    """One email to send. Everything here comes from the stored ticket, never from the
-    sender: `to` is the address the customer wrote from."""
-
     ticket_id: UUID
     to: str = Field(description="The From address of the customer's email.")
     subject: str = Field(description="'Re: ' + the original subject, on one line.")
@@ -37,8 +29,6 @@ class OutboxReply(BaseModel):
 
 
 class ResultReport(BaseModel):
-    """What happened when the sender tried to send one claimed reply."""
-
     model_config = ConfigDict(extra="forbid")
 
     claim_id: UUID
@@ -55,8 +45,6 @@ class ResultReport(BaseModel):
 
 
 class ReplyDelivery(BaseModel):
-    """The reply's delivery state after a result was recorded."""
-
     ticket_id: UUID
     reply_status: ReplyStatus
     reply_sent_at: datetime | None

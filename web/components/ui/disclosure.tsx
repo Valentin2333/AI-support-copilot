@@ -4,10 +4,6 @@ import { CaretRight } from "@phosphor-icons/react/ssr";
 import { type ReactNode, useId, useState } from "react";
 import { cn } from "./cn";
 
-/**
- * A collapsible section (DESIGN 14.10): a button with aria-expanded and aria-controls and a
- * caret that rotates. Opens without animating height.
- */
 export function Disclosure({
   summary,
   children,
@@ -20,7 +16,6 @@ export function Disclosure({
   summary: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
-  /** Wrap the button in a heading of this level (for sections), or none (inline toggles). */
   headingLevel?: 2 | 3;
   className?: string;
   buttonClassName?: string;

@@ -18,12 +18,6 @@ import { Kbd } from "@/components/ui/kbd";
 import { segmentClasses, segmentTrackClasses } from "@/components/ui/segmented";
 import { useAnnounce } from "./status-region";
 
-/**
- * Keyboard shortcuts (DESIGN 22.4). Single-key shortcuts follow WCAG 2.1.4: they are off
- * while typing in a field, off while a dialog is open, and can be turned off entirely in
- * the shortcuts dialog (stored in localStorage). Modifier combinations are never taken.
- */
-
 type Handler = () => void;
 type ShortcutsApi = {
   enabled: boolean;
@@ -154,7 +148,6 @@ export function useShortcuts(): ShortcutsApi {
   return api;
 }
 
-/** Registers a handler for one key while `active`; the latest registration wins. */
 export function useShortcut(key: string, handler: Handler, active = true) {
   const { register } = useShortcuts();
   const latest = useRef(handler);

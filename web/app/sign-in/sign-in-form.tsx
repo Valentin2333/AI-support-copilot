@@ -18,11 +18,8 @@ export function SignInForm({ next }: { next: string }) {
   const nameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  // A session may have ended with an unsent reply edit in this tab: it is not for the next
-  // person who signs in here.
   useEffect(() => clearReplyDraftsInThisTab(), []);
 
-  // After a failed attempt, focus the first field with an error (DESIGN 15.3, 21.1).
   useEffect(() => {
     if (state.errors.name) nameRef.current?.focus();
     else if (state.errors.password) {

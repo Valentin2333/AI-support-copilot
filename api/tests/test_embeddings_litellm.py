@@ -1,9 +1,3 @@
-"""Real-mode embeddings with LiteLLM's `aembedding` replaced by a fake: no key, no network.
-
-These tests import the real LiteLLM package (a few seconds), so they check that our
-code calls the function that actually exists, with the arguments we expect.
-"""
-
 import importlib
 import os
 from collections.abc import Sequence
@@ -15,7 +9,6 @@ from pydantic import SecretStr
 from app.config import Settings
 from app.llm.embeddings import EMBEDDING_BATCH_SIZE, EmbeddingError, embed_texts
 
-# The provider is faked here; these tests exercise real-mode code without a spend ledger.
 pytestmark = pytest.mark.usefixtures("unmetered_llm")
 
 FAKE_KEY = "sk-test-not-a-real-key"
@@ -26,14 +19,11 @@ REAL_SETTINGS = Settings(
 
 @pytest.fixture(scope="module")
 def litellm() -> ModuleType:
-    # Use the cost map bundled with the package instead of downloading it at import.
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     return importlib.import_module("litellm")
 
 
 class FakeAEmbedding:
-    """Stands in for litellm.aembedding and records every call."""
-
     def __init__(self, dimensions: int = 3) -> None:
         self.calls: list[dict[str, object]] = []
         self.dimensions = dimensions
@@ -42,7 +32,6 @@ class FakeAEmbedding:
         self.calls.append(kwargs)
         texts = kwargs["input"]
         assert isinstance(texts, list)
-        # Reversed on purpose: the code must order results by `index`.
         data = [
             {"index": index, "embedding": [float(len(text))] * self.dimensions}
             for index, text in reversed(list(enumerate(texts)))

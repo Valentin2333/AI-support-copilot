@@ -10,7 +10,6 @@ import { webDemoFlag } from "@/lib/server/env";
 import { requireSession } from "@/lib/server/session";
 import { readTheme } from "@/lib/server/theme";
 
-/** The signed-in shell (DESIGN 12.1): skip link, sidebar or top bar, one status region. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
   const demo = webDemoFlag();
@@ -28,8 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <div
             style={
               demo
-                ? // 32 px until the banner measures itself (it grows when its text wraps).
-                  ({ "--banner-height": "calc(var(--spacing) * 8)" } as CSSProperties)
+                ? ({ "--banner-height": "calc(var(--spacing) * 8)" } as CSSProperties)
                 : undefined
             }
           >

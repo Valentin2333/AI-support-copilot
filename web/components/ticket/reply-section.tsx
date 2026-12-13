@@ -10,11 +10,6 @@ import { Section } from "./section";
 
 export const MAX_REPLY_CHARS = 10_000;
 
-/**
- * The AI draft, or the reply once decided (DESIGN 21.3 section 5, 16.5). Plain text only.
- * Heading, helper line and disclosure come from `replyPresentation` (status and
- * decision_action, D-32).
- */
 export function ReplyView({
   to,
   subject,
@@ -79,7 +74,6 @@ type EditorProps = {
   error: string | null;
 };
 
-/** Edit mode: the draft in a textarea that grows up to 60% of the viewport (DESIGN 21.3). */
 export const ReplyEditor = forwardRef<HTMLTextAreaElement, EditorProps>(function ReplyEditor(
   { to, subject, text, note, onText, onNote, onSubmitShortcut, onEscape, error },
   ref,

@@ -1,5 +1,3 @@
-"""Unit tests for check_readiness with a fake pool: every branch, no database needed."""
-
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -27,13 +25,11 @@ class FakeConnection:
 
 
 class FakePool:
-    """Mimics the one method check_readiness uses: pool.connection(timeout=...)."""
-
     def __init__(self, pgvector_row: tuple[int] | None) -> None:
         self._row = pgvector_row
 
     @asynccontextmanager
-    async def connection(self, timeout: float | None = None) -> AsyncIterator[FakeConnection]:  # noqa: ASYNC109 (mirrors the real pool signature)
+    async def connection(self, timeout: float | None = None) -> AsyncIterator[FakeConnection]:  # noqa: ASYNC109
         yield FakeConnection(self._row)
 
 

@@ -1,9 +1,3 @@
-"""Integration tests against a real PostgreSQL + pgvector at DATABASE_URL.
-
-Start one with `docker compose up -d db`. Without a reachable database these tests
-are skipped locally and fail in CI.
-"""
-
 from pathlib import Path
 
 import psycopg

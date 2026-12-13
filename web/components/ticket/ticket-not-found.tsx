@@ -4,12 +4,6 @@ import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { narrowHeaderBlockClasses, narrowPaddedPanelClasses } from "@/components/ui/panel";
 
-/**
- * Ticket not found (DESIGN 20.3, D-30, D-48, D-49). It carries the page's h1: after client
- * navigation focus lands on it (DESIGN 22.2). `resetSentence` only when the API reports demo
- * mode and its reset time. Below 1024 px the title sits on the canvas and the message in an
- * inset panel (D-69).
- */
 export function TicketNotFoundView({ resetSentence }: { resetSentence: string | null }) {
   return (
     <div

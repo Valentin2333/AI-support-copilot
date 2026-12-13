@@ -1,39 +1,3 @@
-"""Structured chat completions: the one place where the app talks to a chat model.
-
-Every chat call goes through `ChatClient.complete`, which returns a validated Pydantic
-model or raises `LLMError`:
-
-- Real mode (`LLM_MOCK=false`) calls LiteLLM's `acompletion` with `LLM_MODEL` and asks
-  for JSON that matches the output model's schema. The answer is parsed and validated
-  with Pydantic; anything that does not validate is an error, never a partial result.
-- Mock mode (`LLM_MOCK=true`, the default) calls the deterministic `mock` function the
-  caller passes in, and validates its result the same way. No key, no network.
-
-Resilience, in real mode:
-
-1. The whole call has a deadline (`LLM_CALL_DEADLINE_S`), enforced with
-   `asyncio.timeout`: retries, backoff, the fallback and the second try of an invalid
-   answer all fit inside it. No attempt starts with less than `MIN_ATTEMPT_S` left.
-2. Each attempt is capped too: LiteLLM gets `LLM_TIMEOUT_S` (an HTTP read timeout), and
-   a hard wall clock a little longer than that stops an attempt that hangs anyway.
-   LiteLLM's own retries are off, so every attempt is ours and visible in the log.
-3. Transient errors (timeouts, rate limits, 5xx, real connection errors) are retried up
-   to `LLM_MAX_RETRIES` times, with exponential backoff and jitter in between. Other
-   errors (bad key, bad request) fail at once: retrying cannot fix them.
-4. When the retries are used up, `LLM_FALLBACK_MODEL` (if set) gets one attempt.
-5. An answer that does not match the schema gets exactly one more attempt. So does an
-   answer cut off by its output-token cap (`max_tokens`, see `MAX_OUTPUT_TOKENS`): it is
-   never parsed, because half an answer is not an answer.
-6. Before every attempt, the daily LLM budget is checked (`app/llm/daily_budget.py`). Once
-   it is reached no attempt starts: `DailyBudgetReached` is raised (not an LLMError, and
-   never retried).
-
-Every attempt is one row in `llm_calls` (`app/llm/call_log.py`): LiteLLM's callback
-writes it, except for an attempt cut off by our own clock, which LiteLLM never sees
-end, so this module writes that row itself. Only the final structured answer is
-returned; any reasoning text a provider sends along is ignored, never stored.
-"""
-
 import asyncio
 import json
 import logging
@@ -65,29 +29,9 @@ from app.llm.retry import backoff_delay, is_retryable
 logger = logging.getLogger(__name__)
 
 MOCK_CHAT_MODEL = "mock/deterministic-v1"
-# Do not start another attempt (or wait for one) with less time than this left.
 MIN_ATTEMPT_S = 2.0
-# The hard wall clock of an attempt is LiteLLM's timeout plus this, so LiteLLM's own
-# timeout (which it logs) normally fires first and ours only stops real hangs.
 ATTEMPT_GRACE_S = 1.0
 
-# Output-token cap per task, sent as `max_tokens` on every real call. Without a cap,
-# OpenRouter reserves the price of the model's whole output limit before each request,
-# and refuses the request when the account balance is below that, even though a real
-# answer costs a fraction of a cent. Each cap sits well above the largest answer the
-# task's output model accepts (about 4 characters per token for English, half that
-# for other scripts or heavy JSON escaping), so a valid answer never hits it:
-# - classify (TicketClassification): intent <= 200 chars plus 3 short fields, ~100
-#   tokens at most.
-# - draft_reply (DraftReply): reply <= 4000 chars (~1000-2000 tokens), up to 8 chunk
-#   IDs (~160), decision_summary <= 300 chars (~150), JSON keys: ~2300 at most.
-# - judge_reply (evals JudgeVerdict): 4 scores, each with a justification <= 300
-#   chars: ~650 at most.
-# A task without its own entry gets the default, so no call is ever uncapped.
-# The caps assume a model that answers without reasoning first (the default Haiku does).
-# A model that reasons by default spends reasoning tokens from the same cap, so switching
-# LLM_MODEL, LLM_FALLBACK_MODEL or JUDGE_MODEL to one means raising these caps too.
-# test_every_chat_task_has_its_own_cap keeps the keys in step with the callers.
 MAX_OUTPUT_TOKENS: dict[str, int] = {
     "classify": 400,
     "draft_reply": 3000,
@@ -102,11 +46,7 @@ Clock = Callable[[], float]
 
 
 class LLMError(RuntimeError):
-    """A chat call failed: missing key, provider error, timeout or an invalid answer.
-
-    The message is safe to store and show: it never contains provider messages, which
-    can echo request details.
-    """
+    pass
 
 
 class ChatMessage(TypedDict):
@@ -115,8 +55,6 @@ class ChatMessage(TypedDict):
 
 
 class StructuredChat(Protocol):
-    """What the agent needs from a chat model. Tests pass their own implementation."""
-
     async def complete[OutputT: BaseModel](
         self,
         *,
@@ -129,8 +67,6 @@ class StructuredChat(Protocol):
 
 @dataclass(frozen=True)
 class ModelPlan:
-    """One model to try, and how many attempts it gets."""
-
     model: str
     attempts: int
     is_fallback: bool
@@ -139,17 +75,15 @@ class ModelPlan:
 @dataclass(frozen=True)
 class ProviderReply:
     response: Any
-    call_id: UUID  # the llm_calls row of the attempt that produced it
+    call_id: UUID
     plan: ModelPlan
 
 
 @dataclass
 class Budget:
-    """The time left for one `complete()` call."""
-
-    ends_at: float  # a reading of `clock`
+    ends_at: float
     clock: Clock
-    call_deadline: asyncio.Timeout  # the asyncio.timeout around the whole call
+    call_deadline: asyncio.Timeout
     attempts: Iterator[int] = field(default_factory=lambda: count(1))
     started_any: bool = False
 
@@ -158,12 +92,6 @@ class Budget:
 
 
 class ChatClient:
-    """The production `StructuredChat`: LiteLLM in real mode, `mock()` in mock mode.
-
-    `sleep`, `clock` and `rng` exist for tests: a fake clock and a seeded random
-    generator, so retries and deadlines are tested without waiting.
-    """
-
     def __init__(
         self,
         settings: Settings | None = None,
@@ -175,7 +103,7 @@ class ChatClient:
         self.settings = settings or get_settings()
         self._sleep = sleep
         self._clock = clock
-        self._rng = rng or random.Random()  # noqa: S311 - jitter, not cryptography
+        self._rng = rng or random.Random()  # noqa: S311
 
     @property
     def model_name(self) -> str:
@@ -189,10 +117,9 @@ class ChatClient:
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
-        """Run one chat call named `task` (e.g. 'classify') and return its validated answer."""
         if self.settings.llm_mock:
             return await self._complete_mock(task, messages, output_model, mock)
-        self._api_key()  # fail before any attempt when the key is missing
+        self._api_key()
         deadline_s = self.settings.llm_call_deadline_s
         try:
             async with asyncio.timeout(deadline_s) as call_deadline:
@@ -200,8 +127,6 @@ class ChatClient:
                 return await self._complete_real(task, messages, output_model, budget)
         except TimeoutError as error:
             raise LLMError(f"{task}: chat request failed (deadline exceeded)") from error
-
-    # --- Real mode ------------------------------------------------------------------
 
     async def _complete_real[OutputT: BaseModel](
         self,
@@ -216,9 +141,7 @@ class ChatClient:
         try:
             return await self._parse_or_mark(task, reply, output_model)
         except LLMError as error:
-            # The message names the reason (schema mismatch, empty, output cap) and is safe.
             logger.warning("%s; asking once more", error)
-        # One more attempt on the model that answered: no retries, no fallback.
         once_more = ModelPlan(reply.plan.model, 1, reply.plan.is_fallback)
         reply = await self._send_with_retries(task, messages, output_model, [once_more], budget)
         return await self._parse_or_mark(task, reply, output_model)
@@ -231,7 +154,6 @@ class ChatClient:
             content = first_message_content(task, reply.response)
             return parse_structured_answer(task, content, output_model)
         except LLMError:
-            # The call worked and was paid for; its row records the unusable answer.
             await record_invalid_output(reply.call_id)
             raise
 
@@ -267,7 +189,6 @@ class ChatClient:
         raise llm_error(task, last_error) from last_error
 
     def model_plans(self) -> list[ModelPlan]:
-        """The main model with its retries, then the fallback model once (if set)."""
         main = self.settings.llm_model
         plans = [ModelPlan(main, 1 + self.settings.llm_max_retries, is_fallback=False)]
         fallback = self.settings.llm_fallback_model
@@ -283,7 +204,6 @@ class ChatClient:
         plan: ModelPlan,
         budget: Budget,
     ) -> ProviderReply:
-        # Imported here, not at module level: mock mode, the tests and CI never need it.
         import litellm
 
         call_id = uuid4()
@@ -303,7 +223,7 @@ class ChatClient:
                     timeout=read_timeout,
                     temperature=0,
                     max_tokens=max_output_tokens(task),
-                    num_retries=0,  # LiteLLM must not retry on its own: this module does
+                    num_retries=0,
                     metadata=litellm_metadata(
                         call_id=call_id,
                         purpose=purpose_for_task(task),
@@ -313,7 +233,6 @@ class ChatClient:
                     ),
                 )
         except (TimeoutError, asyncio.CancelledError) as error:
-            # LiteLLM was cancelled mid-call, so its failure hook never ran: log it here.
             if isinstance(error, asyncio.CancelledError) or wall_clock.expired():
                 capped_by_deadline = remaining < attempt_limit
                 cut_off = CutOffAttempt(task, plan, attempt, call_id, started, capped_by_deadline)
@@ -333,8 +252,6 @@ class ChatClient:
             retry, settings.llm_backoff_base_s, settings.llm_backoff_max_s, self._rng
         )
 
-    # --- Mock mode ------------------------------------------------------------------
-
     async def _complete_mock[OutputT: BaseModel](
         self,
         task: str,
@@ -344,7 +261,6 @@ class ChatClient:
     ) -> OutputT:
         started = time.perf_counter()
         try:
-            # Same validation as a real answer, so mock answers cannot drift from the schema.
             answer = output_model.model_validate(mock().model_dump())
         except Exception as error:
             await record_call(mock_record(task, messages, "", started, error))
@@ -360,7 +276,6 @@ def mock_record(
     started: float,
     error: Exception | None = None,
 ) -> LLMCallRecord:
-    """A log row for a mock call: no cost, token counts estimated from the text lengths."""
     prompt_tokens = estimate_tokens([message["content"] for message in messages])
     completion_tokens = estimate_tokens([answer_json])
     return LLMCallRecord(
@@ -384,14 +299,12 @@ def mock_record(
 
 @dataclass(frozen=True)
 class CutOffAttempt:
-    """An attempt our own clock stopped: LiteLLM never reports it, so we log it."""
-
     task: str
     plan: ModelPlan
     attempt: int
     call_id: UUID
     started: float
-    capped_by_deadline: bool  # the attempt's wall clock was the time left, not LLM_TIMEOUT_S
+    capped_by_deadline: bool
 
     def record(self, wall_clock: asyncio.Timeout, call_deadline: asyncio.Timeout) -> LLMCallRecord:
         timed_out = wall_clock.expired() or call_deadline.expired()
@@ -400,7 +313,7 @@ class CutOffAttempt:
         elif wall_clock.expired():
             error_type = "AttemptTimeout"
         else:
-            error_type = "Cancelled"  # cancelled from outside, e.g. the server shutting down
+            error_type = "Cancelled"
         return LLMCallRecord(
             id=self.call_id,
             purpose=purpose_for_task(self.task),
@@ -420,17 +333,10 @@ def out_of_time(task: str, last_error: Exception | None) -> LLMError:
 
 
 def llm_error(task: str, error: Exception) -> LLMError:
-    # Only the exception type: provider messages can echo request details.
     return LLMError(f"{task}: chat request failed ({type(error).__name__})")
 
 
 def response_format_for(output_model: type[BaseModel]) -> dict[str, Any]:
-    """An OpenAI-style JSON-schema response format for `output_model`.
-
-    `strict` is off because not every provider behind OpenRouter accepts every JSON
-    Schema keyword in strict mode (length limits, number ranges). Pydantic validates
-    the answer either way.
-    """
     return {
         "type": "json_schema",
         "json_schema": {
@@ -442,19 +348,14 @@ def response_format_for(output_model: type[BaseModel]) -> dict[str, Any]:
 
 
 def max_output_tokens(task: str) -> int:
-    """The `max_tokens` cap of `task`'s calls."""
     return MAX_OUTPUT_TOKENS.get(task, DEFAULT_MAX_OUTPUT_TOKENS)
 
 
 def reject_truncated_answer(task: str, response: Any) -> None:
-    """Raise if the provider stopped the answer at the output cap (`finish_reason` 'length').
-
-    Checked before parsing: a cut-off answer is never valid, and the error should say why.
-    """
     try:
         finish_reason = response.choices[0].finish_reason
     except (AttributeError, IndexError, TypeError):
-        return  # no finish reason to go by; parsing decides
+        return
     if finish_reason == "length":
         cap = max_output_tokens(task)
         raise LLMError(
@@ -475,7 +376,6 @@ def first_message_content(task: str, response: Any) -> str:
 def parse_structured_answer[OutputT: BaseModel](
     task: str, content: str, output_model: type[OutputT]
 ) -> OutputT:
-    """Parse the model's JSON answer. Tolerates a ```json fence, nothing else."""
     text = content.strip()
     fenced = _CODE_FENCE_RE.match(text)
     if fenced:

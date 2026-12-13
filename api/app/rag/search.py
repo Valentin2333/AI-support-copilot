@@ -1,9 +1,3 @@
-"""Semantic search over the store policies: embed the query, rank chunks by cosine distance.
-
-`search_policies` is the retrieval tool the agent calls. Every hit carries its
-`chunk_id`, the citation key the agent quotes back in its answer.
-"""
-
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
@@ -16,9 +10,6 @@ MAX_K = 10
 MAX_QUERY_CHARS = 500
 POOL_TIMEOUT_SECONDS = 2.0
 
-# `<=>` is pgvector's cosine distance: 0 for the same direction, 2 for opposite.
-# Filtering on the model keeps vectors from different models (and dimensions) apart.
-# Ties are broken by chunk id, so results are deterministic.
 SEARCH_SQL = """
 SELECT c.id, c.doc_slug, d.title, c.heading_path, c.content, c.content_hash,
        1 - (c.embedding <=> %(query)s::vector) AS score
@@ -49,7 +40,6 @@ async def search_policies(
     *,
     settings: Settings | None = None,
 ) -> list[PolicyHit]:
-    """Return the `k` policy chunks closest to `query`, best first."""
     settings = settings or get_settings()
     if not query.strip():
         raise ValueError("query must not be empty")
@@ -60,7 +50,6 @@ async def search_policies(
 
     [query_vector] = await embed_texts([query], settings)
     if is_zero_vector(query_vector):
-        # Nothing to compare (e.g. only punctuation or stopwords in mock mode).
         return []
 
     params = {

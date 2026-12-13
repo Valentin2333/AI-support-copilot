@@ -1,10 +1,6 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { createTestFormTicket, EMAILS, openTicket, runSql, waitUntilProcessed } from "./support";
 
-/**
- * Light / System / Dark (DESIGN 12.5, D-53, D-61, D-65). The canvas colour of each theme is the
- * simplest observable: light `#E9F1EE`, dark `#131917`.
- */
 const LIGHT_CANVAS = "rgb(233, 241, 238)";
 const DARK_CANVAS = "rgb(19, 25, 23)";
 const SIGNED_IN = "tests/e2e/.auth/operator.json";
@@ -17,7 +13,6 @@ function themeAttribute(page: Page) {
   return page.evaluate(() => document.documentElement.dataset.theme);
 }
 
-/** The HTML the server sends, before any script runs. */
 async function serverHtml(page: Page, path: string) {
   const response = await page.request.get(path);
   expect(response.ok()).toBe(true);
@@ -28,7 +23,6 @@ async function themeCookie(page: Page) {
   return (await page.context().cookies()).find((cookie) => cookie.name === "sc-theme");
 }
 
-/** A context whose first paint is all there is: no script can fix a wrong theme. */
 async function noScriptPage(
   browser: Browser,
   options: { colorScheme: "light" | "dark"; theme?: string; signedIn?: boolean },
@@ -61,7 +55,6 @@ test.describe("theme switch", () => {
     await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(await themeAttribute(page)).toBe("dark");
     expect(await canvas(page)).toBe(DARK_CANVAS);
-    // Transitions are off only while switching (two frames).
     await expect
       .poll(() => page.evaluate(() => "themeSwitching" in document.documentElement.dataset))
       .toBe(false);
@@ -75,7 +68,6 @@ test.describe("theme switch", () => {
     expect(days).toBeGreaterThan(364);
     expect(days).toBeLessThan(366);
 
-    // No flash: the server already renders the choice, and the browser chrome follows it.
     const html = await serverHtml(page, "/inbox");
     expect(html).toMatch(/<html[^>]*data-theme="dark"/);
     expect(html).toContain('<meta name="theme-color" content="#131917"/>');
@@ -87,7 +79,6 @@ test.describe("theme switch", () => {
     ).toBeChecked();
     expect(await canvas(page)).toBe(DARK_CANVAS);
 
-    // Navigating keeps it; the other pages are the same tokens.
     await page.getByRole("link", { name: "Stats" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Stats" })).toBeVisible();
     expect(await themeAttribute(page)).toBe("dark");
@@ -101,7 +92,6 @@ test.describe("theme switch", () => {
     expect(await themeAttribute(page)).toBe("system");
     expect(await canvas(page)).toBe(DARK_CANVAS);
 
-    // The OS flips while the page is open: no reload, no script.
     await page.emulateMedia({ colorScheme: "light" });
     await expect.poll(() => canvas(page)).toBe(LIGHT_CANVAS);
     await page.emulateMedia({ colorScheme: "dark" });
@@ -129,10 +119,8 @@ test.describe("theme switch", () => {
   test("the switch is three native radios: arrow keys move and select", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/inbox");
-    // The inbox moves focus to its heading and polls after loading; let it settle first.
     await page.waitForLoadState("networkidle");
     const theme = page.getByRole("group", { name: "Theme" });
-    // 32 px track, 26 px options (D-67).
     const track = await theme.locator("div").first().boundingBox();
     expect(track?.height).toBe(32);
     const option = await theme.locator("label").first().boundingBox();
@@ -143,7 +131,6 @@ test.describe("theme switch", () => {
     await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
     await expect(theme.getByRole("radio", { name: "Dark" })).toBeFocused();
     expect(await themeAttribute(page)).toBe("dark");
-    // The focus ring is drawn on the label, because the radio itself is visually hidden.
     const darkLabel = theme.locator("label").filter({ hasText: "Dark" });
     await expect
       .poll(() => darkLabel.evaluate((label) => getComputedStyle(label).outlineStyle))
@@ -159,7 +146,6 @@ test.describe("theme switch", () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/inbox");
-    // Hydrated first: a click on the server-rendered Menu button does nothing before that.
     await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Menu" }).click();
     const drawer = page.getByRole("dialog", { name: "Menu" });
@@ -167,7 +153,6 @@ test.describe("theme switch", () => {
     expect(await canvas(page)).toBe(DARK_CANVAS);
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
-    // Only one switch is visible at a time, and both show the same choice.
     await expect(page.getByRole("group", { name: "Theme" })).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(
@@ -231,13 +216,11 @@ test.describe("first paint without script (no flash)", () => {
     expect(await canvas(page)).toBe(DARK_CANVAS);
     const theme = page.getByRole("group", { name: "Theme" });
     await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
-    // Outside the form, so it is never submitted with the password.
     await expect(page.locator("form").getByRole("group", { name: "Theme" })).toHaveCount(0);
     await context.close();
   });
 });
 
-/** The theme-color tags in the live document, after any script ran. */
 function liveThemeColors(page: Page) {
   return page.evaluate(() =>
     Array.from(document.head.querySelectorAll('meta[name="theme-color"]')).map((meta) => ({
@@ -256,9 +239,6 @@ test.describe("browser chrome colour (D-72)", () => {
     await page.waitForLoadState("networkidle");
     expect(await liveThemeColors(page)).toHaveLength(2);
 
-    // Click and read in one task, so a refresh that happens to land meanwhile (the inbox keeps
-    // itself current) cannot add React's tags in between: this checks the switch alone. A
-    // refresh may add duplicates later (D-74); the effective colour below covers that.
     const switchTo = (label: string) =>
       page.evaluate((name) => {
         const option = Array.from(
@@ -333,8 +313,6 @@ test.describe("browser chrome colour (D-72)", () => {
     await theme.getByText("Light", { exact: true }).click();
     await theme.getByText("System", { exact: true }).click();
 
-    // Approving refreshes the server components, which re-renders the viewport tags. React may
-    // re-add its own tag beside ours (D-74), so check the colour each scheme gets, not a count.
     await approveFromKeyboard(page);
     expect(errors).toEqual([]);
     const tags = await liveThemeColors(page);
@@ -350,7 +328,6 @@ test("a theme changed in another tab shows here after a refresh, toolbar colour 
   expect((await waitUntilProcessed(created.id)).status).toBe("awaiting_approval");
   await openTicket(page, created.id);
   const theme = page.getByRole("group", { name: "Theme" });
-  // This tab writes its own tags first, so stale ones would be the first in tree order.
   await theme.getByText("Light", { exact: true }).click();
 
   const other = await page.context().newPage();
@@ -358,7 +335,6 @@ test("a theme changed in another tab shows here after a refresh, toolbar colour 
   await other.getByRole("group", { name: "Theme" }).getByText("Dark", { exact: true }).click();
   await other.close();
 
-  // Approving refreshes this tab's server components with the new cookie.
   await approveFromKeyboard(page);
   await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
   expect(await canvas(page)).toBe(DARK_CANVAS);
@@ -372,7 +348,6 @@ test("another tab choosing the theme this tab was served shows here after a refr
 }) => {
   const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-other-tab-back");
   expect((await waitUntilProcessed(created.id)).status).toBe("awaiting_approval");
-  // This tab is served Light, then switches to Dark locally.
   await serveTheme(page, "light");
   await openTicket(page, created.id);
   const theme = page.getByRole("group", { name: "Theme" });
@@ -380,13 +355,11 @@ test("another tab choosing the theme this tab was served shows here after a refr
   await theme.getByText("Dark", { exact: true }).click();
   expect(await canvas(page)).toBe(DARK_CANVAS);
 
-  // The other tab picks Light: the value this tab's server render already had.
   const other = await page.context().newPage();
   await other.goto("/stats");
   await other.getByRole("group", { name: "Theme" }).getByText("Light", { exact: true }).click();
   await other.close();
 
-  // The refresh renders Light again; this tab must follow the cookie, not keep its local Dark.
   await approveFromKeyboard(page);
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
   expect(await themeAttribute(page)).toBe("light");
@@ -402,14 +375,10 @@ test("a refresh that lands after switching back does not leave the page in the o
 }) => {
   const created = await createTestFormTicket(EMAILS.unknownOrder, "theme-stale-refresh");
   await waitUntilProcessed(created.id);
-  // Test setup only: back to "received", so the ticket page refreshes itself every 2 s.
   runSql(
     `UPDATE tickets SET status = 'received', draft_reply = NULL, decision_action = NULL, created_at = now() WHERE id = '${created.id}' AND status = 'awaiting_approval'`,
   );
 
-  // Hold the first refresh requested after the switch to Dark. Its server render is fetched at
-  // once with the Dark cookie and delivered only after the switch back to Light. Later
-  // refreshes stay pending, so that one stale render is the whole scenario.
   let armed = false;
   let held = false;
   let captured!: () => void;
@@ -448,9 +417,6 @@ test("a refresh that lands after switching back does not leave the page in the o
 
   await theme.getByText("Light", { exact: true }).click();
   await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
-  // From here on, record every data-theme value written to <html> (each mutation's old value,
-  // since the switch can overwrite React's value before the observer runs) and the value at
-  // every animation frame, which is what the browser is about to paint.
   await page.evaluate(() => {
     const store = window as unknown as { themesWritten: string[]; themesPainted: string[] };
     store.themesWritten = [];
@@ -467,8 +433,6 @@ test("a refresh that lands after switching back does not leave the page in the o
     requestAnimationFrame(frame);
   });
   release();
-  // React writes the stale render's data-theme="dark" to <html> itself; the switch puts back
-  // the theme its radios and the cookie hold, before the browser paints (D-78, X-2).
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { themesWritten: string[] }).themesWritten),
@@ -487,13 +451,11 @@ test("a refresh that lands after switching back does not leave the page in the o
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-/** Serves this context the given theme from its next request on, as a stored cookie would. */
 async function serveTheme(page: Page, value: string) {
   const url = new URL(test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
   await page.context().addCookies([{ name: "sc-theme", value, domain: url.hostname, path: "/" }]);
 }
 
-/** Approves the open ticket with the "a" shortcut; the server action refreshes the page. */
 async function approveFromKeyboard(page: Page) {
   await page.locator("#ticket-subject").focus();
   await page.keyboard.press("a");
@@ -501,10 +463,6 @@ async function approveFromKeyboard(page: Page) {
   await expect(page.getByTestId("decision-record")).toBeVisible();
 }
 
-/**
- * The colour a browser shows for a scheme: the first theme-color tag in tree order whose media
- * matches (HTML, "obtain a page's theme color"). Duplicates after it do not matter (D-74).
- */
 function effectiveColor(
   tags: Array<{ content: string | null; media: string | null }>,
   scheme: "light" | "dark",
@@ -513,7 +471,6 @@ function effectiveColor(
     ?.content;
 }
 
-/** A system colour as the browser resolves it in forced-colours mode. */
 function systemColor(page: Page, keyword: "Highlight" | "HighlightText" | "Canvas") {
   return page.evaluate((value) => {
     const probe = document.createElement("div");

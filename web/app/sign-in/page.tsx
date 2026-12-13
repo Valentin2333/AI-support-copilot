@@ -24,15 +24,12 @@ async function apiReachable(): Promise<boolean> {
   }
 }
 
-/** Sign-in (DESIGN 21.1): one team password plus the person's display name. */
 export default async function SignInPage({ searchParams }: Props) {
   const params = await searchParams;
   const reason = typeof params.reason === "string" ? params.reason : null;
   const next = safeNextPath(typeof params.next === "string" ? params.next : null);
   const configured = Boolean(dashboardPassword() && sessionSecret());
   const webDemo = webDemoFlag();
-  // The API's config is read only on demo deployments: it must confirm demo mode before the
-  // password is shown (D-49); unreadable means no password (fail closed).
   const [reachable, config, theme] = await Promise.all([
     apiReachable(),
     webDemo ? readDashboardConfig() : Promise.resolve(null),
@@ -79,7 +76,6 @@ export default async function SignInPage({ searchParams }: Props) {
           {demoPassword ? <DemoAccess password={demoPassword} /> : null}
           <SignInForm next={next} />
         </div>
-        {/* Outside the form, so it is never taken for a field and never submitted (12.5). */}
         <ThemeSwitch initial={theme} />
       </div>
     </main>

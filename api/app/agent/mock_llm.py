@@ -1,11 +1,3 @@
-"""Deterministic stand-ins for the classify and draft calls in mock mode (`LLM_MOCK=true`).
-
-Classification uses keyword rules; drafts are templates that cite the top retrieved
-policy chunk. Same input, same output, no network. They exist to exercise the graph,
-the policy gate and the API end to end, not to judge answer quality (the eval suite
-does that with a real model).
-"""
-
 import re
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -20,7 +12,6 @@ _ORDER_NUMBER_RE = re.compile(
     r"(?:#\s?|\border\s+(?:number\s+|no\.?\s*|nr\.?\s*)?#?)(\d{3,10})\b", re.IGNORECASE
 )
 
-# Keyword lists per category, checked in this order; the first category wins ties.
 _CATEGORY_KEYWORDS: dict[Category, tuple[str, ...]] = {
     "complaint": (
         "unacceptable", "terrible", "awful", "disappointed", "disappointing", "furious",
@@ -43,8 +34,6 @@ _CATEGORY_KEYWORDS: dict[Category, tuple[str, ...]] = {
         "restock", "in stock", "made of", "measurements", "linen", "wool", "stoneware",
     ),
 }  # fmt: skip
-# Complaint and money words say more about the request than words like "package",
-# which almost every email about an order contains.
 _CATEGORY_WEIGHTS: dict[Category, float] = {
     "complaint": 2.0,
     "refund": 2.0,
@@ -52,10 +41,8 @@ _CATEGORY_WEIGHTS: dict[Category, float] = {
     "order_status": 1.0,
     "product_question": 1.0,
 }
-# Vague follow-ups: probably about an order, but too thin to act on without a person.
 _VAGUE_ORDER_PHRASES = ("any update", "any news", "my stuff", "still waiting")
 
-# Worded with the policies' vocabulary, because the intent is part of the search query.
 _INTENTS: dict[Category, str] = {
     "order_status": "Asks for the delivery status and tracking of {order}.",
     "refund": "Asks for a refund (money back) on {order}.",
@@ -85,7 +72,6 @@ def mock_classify(subject: str, body: str) -> TicketClassification:
         for category, keywords in _CATEGORY_KEYWORDS.items()
     }
     order_number = extract_order_number(f"{subject}\n{body}")
-    # max() keeps the first of equal scores, so the dict order breaks ties.
     best = max(hits, key=lambda category: hits[category] * _CATEGORY_WEIGHTS[category])
     if hits[best] == 0:
         if any(phrase in text for phrase in _VAGUE_ORDER_PHRASES):
@@ -152,7 +138,6 @@ def _body_and_summary(
         "business days. We can't confirm an outcome before that review."
     )
     if details_withheld:
-        # Neutral on purpose: never confirm to a stranger that an order exists.
         return (
             "Thanks for getting in touch. For your privacy, we can only discuss an order "
             "with the email address it was placed with. Please reply from that address and "

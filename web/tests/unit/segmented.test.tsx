@@ -6,7 +6,6 @@ import { SegmentedButtons, SegmentedLinks, segmentClasses } from "@/components/u
 
 const classes = (value: string) => value.split(" ");
 
-// Design review of eb2f475 (docs/DESIGN.md D-70, D-71, T-1).
 describe("segmentClasses", () => {
   it("marks every segment with the forced-colours `segment` class (D-70)", () => {
     for (const selected of [true, false]) {

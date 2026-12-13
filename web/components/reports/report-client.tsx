@@ -10,7 +10,6 @@ import { APPROVAL_REASON, categoryLabel } from "@/lib/labels";
 import { reportFileName } from "@/lib/report-state";
 import type { ApprovalReason, CountShare, WeeklyMetrics } from "@/lib/schemas";
 
-/** Saves the stored markdown as a file; nothing is fetched again. */
 export function DownloadMarkdown({ weekStart, markdown }: { weekStart: string; markdown: string }) {
   const announce = useAnnounce();
   function download() {

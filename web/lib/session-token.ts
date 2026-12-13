@@ -1,20 +1,9 @@
-/**
- * Operator sessions: a signed, expiring cookie value. No session store and no auth library.
- *
- *   value = base64url(JSON payload) + "." + base64url(HMAC-SHA256(SESSION_SECRET, payload part))
- *
- * HMAC is computed and checked with Web Crypto (`crypto.subtle.verify` compares in constant
- * time), so the same code runs in the proxy and in server code. The payload is not secret
- * (it holds the display name), only tamper-proof. Sessions cannot be revoked one by one:
- * rotating SESSION_SECRET signs everyone out.
- */
 import { z } from "zod";
 import { fromBase64Url, fromUtf8, hmacKey, toBase64Url, utf8 } from "./encoding";
 
 export const SESSION_COOKIE = "sc_session";
 export const SESSION_MAX_AGE_S = 12 * 60 * 60;
 export const MIN_SESSION_SECRET_CHARS = 32;
-/** Clock skew tolerated for `iat` in the future. */
 const SKEW_S = 60;
 
 const payloadSchema = z.object({
@@ -87,11 +76,6 @@ function parsePayload(body: string): Session | null {
   }
 }
 
-/**
- * The cookie is Secure everywhere except plain-HTTP loopback development, where browsers
- * would otherwise refuse it. Over plain HTTP on any other host, sign-in does not stick:
- * that is deliberate (serve the dashboard over HTTPS).
- */
 export function cookieShouldBeSecure(host: string | null, forwardedProto: string | null): boolean {
   if (forwardedProto?.split(",")[0]?.trim() === "https") return true;
   const hostname = (host ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");

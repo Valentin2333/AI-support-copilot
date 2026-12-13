@@ -4,10 +4,6 @@ import { cn } from "./cn";
 import { StateIcon } from "./state-icon";
 import { TONE_CLASSES } from "./tone";
 
-/**
- * Status badge (DESIGN 14.1): icon and text, always both; never wraps; not interactive.
- * The 1 px border keeps the shape in forced-colors mode.
- */
 export function Badge({
   tone,
   icon,
@@ -39,7 +35,6 @@ export function Badge({
   );
 }
 
-/** Neutral label for category, source and small facts (DESIGN 14.2). */
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <span
@@ -53,7 +48,6 @@ export function Tag({ children, className }: { children: ReactNode; className?: 
   );
 }
 
-/** Compact approval-reason group for queue rows and headers (DESIGN 14.3). */
 export function RiskTag({ kind }: { kind: "money" | "security" }) {
   return kind === "money" ? (
     <Badge tone="money" icon="CurrencyCircleDollar">

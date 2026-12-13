@@ -15,7 +15,6 @@ import {
   themeViewport,
 } from "@/lib/theme";
 
-// DESIGN 12.5: the `sc-theme` cookie and how it becomes data-theme and viewport metadata.
 describe("parseTheme", () => {
   it("accepts the three themes", () => {
     expect(parseTheme("light")).toBe("light");
@@ -50,8 +49,6 @@ describe("cookieTheme", () => {
   });
 });
 
-// D-76: after each render a switch follows a cookie-confirmed server theme, puts back the
-// radios' theme when React wrote a stale one to <html>, or does nothing.
 describe("serverThemeStep", () => {
   it("follows a render another tab confirmed through the cookie", () => {
     expect(
@@ -66,7 +63,6 @@ describe("serverThemeStep", () => {
   });
 
   it("follows the tab's old server value after a local switch, once the cookie holds it again", () => {
-    // Served Light, switched to Dark here, another tab picked Light, then a refresh.
     expect(
       serverThemeStep({ server: "light", shown: "dark", onPage: "dark", cookie: "light" }),
     ).toBe("follow");
@@ -79,8 +75,6 @@ describe("serverThemeStep", () => {
   });
 
   it("puts back the radios' theme when a stale render already changed <html>", () => {
-    // Served Light, switched to Dark, a refresh started, switched back to Light, then the
-    // refresh landed with Dark: React wrote data-theme="dark", the cookie and radios say Light.
     expect(
       serverThemeStep({ server: "dark", shown: "light", onPage: "dark", cookie: "light" }),
     ).toBe("reassert");
@@ -96,7 +90,6 @@ describe("serverThemeStep", () => {
   });
 
   it("never undoes a click that landed after the render (the cookie holds the click)", () => {
-    // Rendered Light; the user picks Dark before this effect runs.
     expect(
       serverThemeStep({ server: "light", shown: "light", onPage: "dark", cookie: "dark" }),
     ).toBe("none");
@@ -202,7 +195,6 @@ describe("applyTheme", () => {
   });
 });
 
-/** Just enough of the DOM for replaceThemeColorTags: parents, attributes and moves. */
 class FakeElement {
   parent: FakeParent | null = null;
   readonly attributes = new Map<string, string>();
@@ -239,7 +231,6 @@ class FakeParent {
   }
 }
 
-/** A head holding the server's System tags, as React rendered them. */
 function fakeDocument() {
   const head = new FakeParent();
   const parked = new FakeParent();
@@ -295,12 +286,10 @@ describe("replaceThemeColorTags", () => {
   it("never detaches a tag it wrote either: React may have adopted it on a navigation", () => {
     const { head, replace, parked } = fakeDocument();
     replace("dark");
-    // A navigation mounts the server's Dark tag; React adopts ours (same name and content).
     const adopted = head.children.find((node) => node.hasAttribute("data-theme-color"));
     expect(adopted?.owner).toBe("client");
     replace("light");
     expect(adopted?.parent).toBe(parked);
-    // So React's later parentNode.removeChild has a parent to remove it from.
     expect(head.children.every((node) => node.getAttribute("content") === "#e9f1ee")).toBe(true);
   });
 });

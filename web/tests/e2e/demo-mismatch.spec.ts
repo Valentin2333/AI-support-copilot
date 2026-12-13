@@ -1,9 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-/**
- * A misconfigured deployment (D-49, fail closed): the dashboard runs with DEMO_MODE=true but the
- * API does not confirm demo mode. Runs only with E2E_DEMO_MISMATCH=true against such a stack.
- */
 test.describe("dashboard demo flag without an API in demo mode", () => {
   test.skip(process.env.E2E_DEMO_MISMATCH !== "true", "needs web DEMO_MODE=true, API off");
 

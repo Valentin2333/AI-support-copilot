@@ -1,4 +1,3 @@
-/** Confidence bands for reading speed (DESIGN 17); UI only, the API decides nothing by them. */
 export type Band = "high" | "medium" | "low";
 
 export const LOW_BAND_BELOW = 0.6;

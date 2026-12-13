@@ -1,29 +1,3 @@
-"""Compare the TF-IDF baseline with the agent's classify step on the eval sets.
-
-    uv run --project api python -m evals.compare_classifiers [--copy-markdown-to PATH]
-
-1. Loads the synthetic training set (`dataset/train.jsonl`) and refuses to go on if any
-   training email equals, nearly equals or contains an eval or held-out email, or shares
-   a sentence with one (evals/leakage.py).
-2. Trains the baseline (app/ml/baseline.py) and cross-validates it on the training set.
-3. Classifies every case of `dataset/tickets.jsonl` and `dataset/heldout.jsonl` with the
-   baseline and with the agent's own classify node (the same code the graph runs),
-   timing each ticket.
-4. Writes `reports/classifiers-<timestamp>-<mode>.json/.md` (evals/classifier_report.py)
-   with accuracy, macro F1, per-category precision and recall, confusion matrices,
-   latency, cost per ticket and how often a money ticket gets a category without money.
-
-In mock mode (`LLM_MOCK=true`, the default) the agent's classifier is the keyword rules
-in app/agent/mock_llm.py, not a model: that column says nothing about a real model.
-Real mode costs money: it needs `LLM_MOCK=false`, `OPENROUTER_API_KEY` and
-`--allow-real-llm`, and is never run in CI.
-
-Needs no database: neither classifier touches it.
-
-Exit codes: 0 done; 2 refused or failed (real model without the flag, leakage, invalid
-data).
-"""
-
 import argparse
 import asyncio
 import logging
@@ -94,9 +68,6 @@ class ComparisonAborted(RuntimeError):
     pass
 
 
-# --- Running ----------------------------------------------------------------------------
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Compare the baseline and LLM classifiers.")
     parser.add_argument("--train", type=Path, default=TRAIN_PATH)
@@ -163,7 +134,6 @@ Classify = Callable[[EvalCase], Awaitable[str]]
 
 
 def llm_classifier(chat: StructuredChat, settings: Settings) -> Classify:
-    """The agent's own classify node, with nothing else of the graph."""
     nodes = AgentNodes(
         AgentDeps(
             chat=chat,
@@ -233,14 +203,12 @@ def summarise(
             metrics=classification_metrics(expected, [p.baseline for p in predictions]),
             latency_p50_ms=percentile([p.baseline_ms for p in predictions], 0.5),
             latency_p95_ms=percentile([p.baseline_ms for p in predictions], 0.95),
-            cost_per_ticket_usd=0.0,  # local CPU only: no paid call of any kind
+            cost_per_ticket_usd=0.0,
         ),
         llm=ClassifierResult(
             metrics=classification_metrics(expected, [p.llm for p in predictions]),
             latency_p50_ms=percentile([p.llm_ms for p in predictions], 0.5),
             latency_p95_ms=percentile([p.llm_ms for p in predictions], 0.95),
-            # Mock: no model, no cost to report. Real: known cost / tickets; unknown
-            # costs are counted, never added as zero.
             cost_per_ticket_usd=known_cost / len(predictions) if priced else None,
             calls_without_cost=without_cost,
         ),
@@ -325,9 +293,6 @@ def command_line(args: argparse.Namespace) -> str:
     return " ".join(parts)
 
 
-# --- CLI -------------------------------------------------------------------------------
-
-
 def write_report(report: ComparisonReport, out_dir: Path) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"classifiers-{report.meta.started_at:%Y%m%dT%H%M%SZ}-{report.meta.mode}"
@@ -359,7 +324,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
     try:
-        # Outside the daily LLM budget, like the eval run (evals/run.py).
         with unmetered():
             report = asyncio.run(compare(args, settings), loop_factory=loop_factory)
     except ComparisonAborted as error:

@@ -1,5 +1,3 @@
-"""HTTP endpoint for policy search: `GET /policies/search?q=...&k=...`."""
-
 import logging
 from typing import Annotated
 
@@ -39,7 +37,6 @@ async def search_policies_endpoint(
     q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_CHARS, description="Question")],
     k: Annotated[int, Query(ge=1, le=MAX_K, description="Number of hits")] = DEFAULT_K,
 ) -> PolicySearchResponse:
-    """Find the policy chunks most relevant to a question. Each hit has a citable chunk_id."""
     if not q.strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="q must not be blank"
@@ -54,8 +51,6 @@ async def search_policies_endpoint(
     except (PoolTimeout, psycopg.OperationalError) as error:
         raise search_unavailable("the database is unreachable", error) from error
     except psycopg.Error as error:
-        # For example a missing table (migrations not applied) or a vector that does
-        # not fit the stored ones. Logged in full; the client gets a short reason.
         raise search_unavailable("the policy index could not be queried", error) from error
     return PolicySearchResponse(
         query=q, embedding_model=active_embedding_model(settings), hits=hits
@@ -63,7 +58,6 @@ async def search_policies_endpoint(
 
 
 def search_unavailable(reason: str, error: Exception) -> HTTPException:
-    # The error class only: messages can include the customer's query text.
     logger.warning("Policy search unavailable (%s): %s", reason, type(error).__name__)
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

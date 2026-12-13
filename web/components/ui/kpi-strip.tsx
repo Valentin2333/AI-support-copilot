@@ -3,12 +3,6 @@ import { cn } from "./cn";
 
 export type Kpi = { label: string; value: ReactNode | null; context?: ReactNode; testId?: string };
 
-/**
- * KPI strip (DESIGN 14.9): one bordered panel divided by hairlines, not separate cards.
- * Each cell draws its own top and left hairline and the grid is pulled up and left by 1 px
- * under the panel's clipped border, so a short last row leaves plain surface, not grey
- * filler. A null value reads "No data", never 0 or 0%.
- */
 export function KpiStrip({
   title,
   items,
@@ -18,8 +12,6 @@ export function KpiStrip({
   title: string;
   items: Kpi[];
   className?: string;
-  /** False when the strip sits inside a section that already carries the heading, so the
-   * page never has two landmarks with the same name. */
   standalone?: boolean;
 }) {
   const Wrapper = standalone ? "section" : "div";

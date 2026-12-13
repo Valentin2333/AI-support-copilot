@@ -1,20 +1,9 @@
-"""The weekly report's metrics: stored as jsonb in `weekly_reports` and served by the API.
-
-Rates are null when their denominator is zero, never a misleading 0%. Costs are null
-when no call in the group has a known price, never a guessed zero; `calls_without_cost`
-says how many priced-less calls a total leaves out. Nothing here holds ticket text,
-names or email addresses: only counts, rates, reason codes, model names and ticket ids.
-"""
-
 from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
 from app.analytics.weeks import WeekState
 
-# Bump when the shape of WeeklyMetrics changes. Stored reports of another version are
-# served with `outdated: true` and no metrics (their markdown still reads fine) until
-# they are regenerated: `python -m app.analytics.weekly_report --week <monday>`.
 REPORT_VERSION = 2
 
 
@@ -44,8 +33,6 @@ class DayCount(BaseModel):
 
 
 class VolumeMetrics(BaseModel):
-    """Tickets that arrived in the week (by `received_at`)."""
-
     tickets: int
     previous_week_tickets: int
     change: int = Field(description="tickets - previous_week_tickets.")
@@ -65,9 +52,6 @@ class TopIssues(BaseModel):
 
 
 class ApprovalMetrics(BaseModel):
-    """Same counts and rates as `/stats`. The time to a person's decision is reported as
-    median and p90 (`/stats`: p50 and p95)."""
-
     auto_approved: int
     approved: int
     edited: int
@@ -87,8 +71,6 @@ class ApprovalMetrics(BaseModel):
 
 
 class DeliveryMetrics(BaseModel):
-    """Reply delivery through the outbox (`reply_status`)."""
-
     by_reply_status: dict[str, int]
     to_send: int = Field(description="Tickets with a reply to deliver (status other than none).")
     sent_rate: float | None = Field(description="sent / to_send.")
@@ -96,8 +78,6 @@ class DeliveryMetrics(BaseModel):
 
 
 class ModelCost(BaseModel):
-    """Real calls only (unlike `/stats`, whose per-model list also has mock rows)."""
-
     model: str
     calls: int
     errors: int = Field(description="status 'error'.")
@@ -108,8 +88,6 @@ class ModelCost(BaseModel):
 
 
 class LLMMetrics(BaseModel):
-    """Real (non-mock) attempts logged in the week (by `created_at`); retries count."""
-
     calls: int
     errors: int
     timeouts: int
@@ -134,8 +112,6 @@ class LLMMetrics(BaseModel):
 
 
 class MockMetrics(BaseModel):
-    """Mock-mode calls: counted apart so they never skew cost, latency or rates."""
-
     calls: int
     estimated_tokens: int
     tickets_with_calls: int

@@ -12,7 +12,6 @@ test.describe("stats and reports", () => {
       page.getByRole("region", { name: "AI cost and reliability · last 7 days" }),
     ).toBeVisible();
 
-    // "Now" is the live count, the same as the Inbox badge (D-31).
     const live = (await getSummary()).by_status.awaiting_approval ?? 0;
     const needsApproval = page.getByTestId("kpi-needs-approval");
     await expect(needsApproval).toContainText("Needs approval now");
@@ -37,7 +36,6 @@ test.describe("stats and reports", () => {
     );
     await expect(page.getByText(/Last 30 days, UTC/)).toBeVisible();
 
-    // Models table sorts by cost.
     const models = page.getByRole("table", { name: "LLM calls by model" });
     await models.getByRole("button", { name: /Cost \(USD\)/ }).click();
     await expect(models.getByRole("columnheader", { name: /Cost \(USD\)/ })).toHaveAttribute(
@@ -71,10 +69,8 @@ test.describe("stats and reports", () => {
     const missing = "/tickets/00000000-0000-4000-8000-000000000000";
     await page.goto(missing);
     await expect(page.getByText("There is no ticket with this id.")).toBeVisible();
-    // D-30: rendered in place, so the title must say what the page shows.
     await expect(page).toHaveTitle("Ticket not found · Support Copilot");
 
-    // After a client navigation (here: Back from the inbox), focus lands on the h1.
     await page.waitForLoadState("networkidle");
     await page.getByRole("link", { name: "Back to inbox" }).click();
     await expect(page).toHaveURL(/\/inbox/);

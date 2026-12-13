@@ -1,11 +1,3 @@
-"""Milestone 8 against a real PostgreSQL: the test form's spend caps, the ticket counts,
-reprocessing, the dashboard config and the extra demo tickets.
-
-A scratch database of its own (created and dropped here), because the caps and counts
-look at every ticket in the table. Start the server with `docker compose up -d db`;
-without it these tests skip locally and fail in CI.
-"""
-
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -47,8 +39,6 @@ def database(database_url: str) -> Iterator[str]:
 
 @pytest.fixture
 def empty_database(database: str) -> str:
-    """The scratch database without tickets: each test counts from zero. Test-form runs
-    outlive their ticket (migration 0008), so they are deleted too."""
     with psycopg.connect(database) as conn:
         conn.execute("DELETE FROM tickets")
         conn.execute("DELETE FROM test_form_runs")
@@ -72,13 +62,11 @@ def new_ticket(source: TicketSource = "test_form", message_id: str | None = None
         subject="Where is my order #1042?",
         body="Hi, when will order #1042 arrive?",
         source=source,
-        # Far in the past on purpose: the caps count arrival at the API, not this.
         received_at=datetime(2020, 1, 1, tzinfo=UTC),
     )
 
 
 async def age(pool: AsyncConnectionPool, ticket_id: UUID, minutes: int) -> None:
-    """Pretend the ticket's agent runs started `minutes` ago."""
     async with pool.connection() as conn:
         await conn.execute(
             "UPDATE test_form_runs SET started_at = now() - make_interval(mins => %s) "
@@ -95,9 +83,6 @@ async def count_tickets(pool: AsyncConnectionPool) -> int:
     return int(row[0])
 
 
-# --- Spend caps, in the service --------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_the_hourly_cap_allows_exactly_its_number(pool: AsyncConnectionPool) -> None:
     caps = FormSpendCaps(per_hour=2, per_day=100)
@@ -108,8 +93,8 @@ async def test_the_hourly_cap_allows_exactly_its_number(pool: AsyncConnectionPoo
         await service.create_capped_ticket(pool, new_ticket(), caps)
 
     assert (first.created, second.created) == (True, True)
-    assert 3590 <= refused.value.retry_after_s <= HOUR  # the first leaves the window in ~1 h
-    assert await count_tickets(pool) == 2  # nothing was created by the refused call
+    assert 3590 <= refused.value.retry_after_s <= HOUR
+    assert await count_tickets(pool) == 2
 
 
 @pytest.mark.asyncio
@@ -139,7 +124,6 @@ async def test_the_daily_cap_counts_the_last_24_hours(pool: AsyncConnectionPool)
 
     with pytest.raises(FormSpendCapReached) as refused:
         await service.create_capped_ticket(pool, new_ticket(), caps)
-    # The oldest (23 h ago) leaves the 24-hour window in about an hour.
     assert 3590 <= refused.value.retry_after_s <= HOUR
 
     async with pool.connection() as conn:
@@ -153,7 +137,7 @@ async def test_retry_after_is_the_longer_wait_when_both_caps_are_reached(
 ) -> None:
     caps = FormSpendCaps(per_hour=1, per_day=2)
     early = await service.create_capped_ticket(pool, new_ticket(), caps)
-    await age(pool, early.ticket.id, minutes=2 * 60)  # 22 h left in the day window
+    await age(pool, early.ticket.id, minutes=2 * 60)
     await service.create_capped_ticket(pool, new_ticket(), caps)
 
     with pytest.raises(FormSpendCapReached) as refused:
@@ -207,9 +191,6 @@ async def test_concurrent_submissions_cannot_overshoot_the_cap(pool: AsyncConnec
     assert await count_tickets(pool) == 3
 
 
-# --- Spend caps, through the webhook ---------------------------------------------------
-
-
 def email(**extra: str) -> dict[str, Any]:
     return {
         "message_id": f"<form-{uuid4()}@dashboard.example>",
@@ -225,7 +206,7 @@ def test_the_test_form_answers_429_with_retry_after_at_the_cap(
     scheduled: list[UUID] = []
 
     async def no_agent_run(pool: Any, agent: Any, ticket_id: UUID, *, demo_mode: bool) -> None:
-        scheduled.append(ticket_id)  # the cap is what is tested here, not the agent
+        scheduled.append(ticket_id)
 
     monkeypatch.setattr(service, "process_ticket", no_agent_run)
     settings = app_settings(empty_database, test_form_max_per_hour=1, test_form_max_per_day=10)
@@ -243,13 +224,10 @@ def test_the_test_form_answers_429_with_retry_after_at_the_cap(
     assert refused.status_code == 429
     assert refused.json() == {"detail": "the test form's limit is reached; try again later"}
     assert 3590 <= int(refused.headers["Retry-After"]) <= HOUR
-    assert from_n8n.status_code == 202  # n8n is never capped
+    assert from_n8n.status_code == 202
     assert counts["total"] == 2
     assert len(scheduled) == 2
-    assert detail["source"] == "test_form"  # set by the endpoint, not the caller
-
-
-# --- GET /tickets/summary ---------------------------------------------------------------
+    assert detail["source"] == "test_form"
 
 
 def insert_ticket(
@@ -259,7 +237,6 @@ def insert_ticket(
     source: TicketSource = "n8n",
     **extra: Any,
 ) -> UUID:
-    """A ticket row in a given state, written directly (the agent is not the point here)."""
     approved = status in ("approved", "auto_approved")
     row = conn.execute(
         """
@@ -325,9 +302,6 @@ def test_the_summary_counts_tickets_by_status_and_replies_that_need_a_person(
         "replies_failed": 1,
         "replies_stuck": 1,
     }
-
-
-# --- POST /tickets/{id}/reprocess -------------------------------------------------------
 
 
 def app_settings(database: str, **changes: Any) -> Settings:
@@ -401,8 +375,8 @@ def test_reprocessing_a_test_form_ticket_counts_against_its_caps(
     assert allowed.status_code == 202
     assert refused.status_code == 429
     assert 3590 <= int(refused.headers["Retry-After"]) <= HOUR
-    assert refused_detail["reprocessed_by"] is None  # a refused reprocess records nothing
-    assert uncapped.status_code == 202  # n8n tickets are never capped
+    assert refused_detail["reprocessed_by"] is None
+    assert uncapped.status_code == 202
     assert turned_off.status_code == 503
     assert turned_off.json() == {"detail": "the test form is turned off"}
     with psycopg.connect(empty_database) as conn:
@@ -431,7 +405,6 @@ def test_reprocess_while_shutting_down_is_refused_and_records_nothing(
 async def test_a_double_click_on_reprocess_runs_the_agent_once(
     pool: AsyncConnectionPool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Both clicks are accepted, but the runner and the atomic claim start one run."""
     runs: list[UUID] = []
 
     async def slow_run(
@@ -463,7 +436,6 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
     )
     for ticket in clicks:
         runner.schedule(ticket.id)
-    # Even two runs started side by side (two API instances) claim the ticket only once.
     await asyncio.gather(
         *(service.process_ticket(pool, None, ticket_id, demo_mode=False) for _ in range(2))  # type: ignore[arg-type]
     )
@@ -471,9 +443,6 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
     await runner.close()
 
     assert runs == [ticket_id]
-
-
-# --- GET /dashboard/config --------------------------------------------------------------
 
 
 def test_the_dashboard_config_shows_safe_settings(empty_database: str) -> None:
@@ -495,15 +464,12 @@ def test_the_dashboard_config_shows_safe_settings(empty_database: str) -> None:
         "llm_budget": {
             "daily_budget_usd": 1.0,
             "applies": False,
-            "spent_today_usd": None,  # mock mode does not read the spend
+            "spent_today_usd": None,
             "unpriced_calls_today": None,
             "reached": False,
         },
     }
-    assert datetime.fromisoformat(resets_at).time() == datetime.min.time()  # 00:00 UTC
-
-
-# --- seed_demo --extra ------------------------------------------------------------------
+    assert datetime.fromisoformat(resets_at).time() == datetime.min.time()
 
 
 def test_extra_demo_tickets_are_varied_deterministic_and_idempotent(database: str) -> None:
@@ -529,12 +495,10 @@ def test_extra_demo_tickets_are_varied_deterministic_and_idempotent(database: st
     assert {ticket.category for ticket in extra} >= {"order_status", "refund", "return"}
     lookups = {ticket.order_lookup for ticket in extra}
     assert {"found", "not_found", "email_mismatch"} <= lookups
-    assert max(len(ticket.body) for ticket in extra) > 1000  # a long email
+    assert max(len(ticket.body) for ticket in extra) > 1000
     failed = [ticket for ticket in extra if ticket.status == "failed"]
     assert all("simulated" in (ticket.error or "") for ticket in failed)
-    # Demo tickets are never emailed, so no reply delivery state ever appears.
     assert {ticket.reply_status for ticket in extra} == {"none"}
-    # The same index is always the same email.
     assert extra_demo_tickets(3, SeedOrdersProvider().all_orders()) == extra_demo_tickets(
         3, SeedOrdersProvider().all_orders()
     )

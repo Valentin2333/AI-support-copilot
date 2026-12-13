@@ -15,7 +15,6 @@ import type { OrderLookup, OrderSnapshot } from "@/lib/schemas";
 import { isWebUrl } from "@/lib/url";
 import { Section } from "./section";
 
-/** The order the agent looked up (DESIGN 21.3 section 4), from `order_snapshot`. */
 export function OrderSection({
   order,
   snapshotPresent,
@@ -143,7 +142,6 @@ export function OrderSection({
                   </a>
                 </Fact>
               ) : shipment.tracking_url ? (
-                // Not an http(s) URL: shown as text, never as a link.
                 <Fact label="Tracking page">
                   <span
                     data-testid="tracking-url-text"
@@ -223,10 +221,6 @@ function emptyMessage(
   }
 }
 
-/**
- * A line's money (DESIGN 21.3 item 4, D-33): the line total, and under it the unit price when
- * more than one was bought, so a price next to a quantity is never ambiguous.
- */
 function LineTotal({
   price,
   quantity,

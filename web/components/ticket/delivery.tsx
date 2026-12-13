@@ -9,7 +9,6 @@ import { isTestSource, REPLY_STATUS, TEST_SOURCE_NOUN } from "@/lib/labels";
 import type { ReplyStatus, TicketSource, TicketStatus } from "@/lib/schemas";
 import { Section } from "./section";
 
-/** A reply stuck in "sending" may be retried this long after it was claimed (the API's rule). */
 export const STUCK_AFTER_MS = 15 * 60_000;
 
 export type DeliveryFacts = {
@@ -23,10 +22,6 @@ export type DeliveryFacts = {
   reply_retried_at?: string | null;
 };
 
-/**
- * An approved email reply the API recorded as not sent, with its reason in `reply_error`
- * (today only demo mode, ADR 0009; DESIGN 16.2, D-49). Never retried from here.
- */
 export function isNotEmailed(facts: DeliveryFacts): boolean {
   return (
     facts.reply_status === "none" &&
@@ -36,10 +31,6 @@ export function isNotEmailed(facts: DeliveryFacts): boolean {
   );
 }
 
-/**
- * "Not emailed: {reason}" with the API's own leading "not emailed:" removed, so the label is not
- * doubled; "Not emailed." when nothing is left (DESIGN 16.2, D-50).
- */
 export function notEmailedText(error: string | null): string {
   const reason = (error ?? "").replace(/^\s*not emailed:\s*/i, "").trim();
   return reason ? `Not emailed: ${withFullStop(reason)}` : "Not emailed.";
@@ -50,12 +41,6 @@ export function isStuck(facts: DeliveryFacts, now: number): boolean {
   return now - new Date(facts.reply_claimed_at).getTime() >= STUCK_AFTER_MS;
 }
 
-/**
- * Reply delivery (DESIGN 16.2 and 21.3 section 6). Pure: no hooks, so every state can be
- * rendered in unit tests. A failed reply retries without a dialog (nothing reached the
- * customer); a stuck one asks first (`onRetry(true)`), because it may already have been sent.
- * `demoMode` is the API's: its copy says the demo never emails (D-49).
- */
 export function DeliverySection({
   facts,
   now,

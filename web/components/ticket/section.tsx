@@ -2,7 +2,6 @@ import { type ReactNode, useId } from "react";
 import { Tag } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 
-/** A ticket section: an h2 in `text-heading`, optional tag and actions (DESIGN 14.10). */
 export function Section({
   title,
   tag,

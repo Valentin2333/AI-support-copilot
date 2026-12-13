@@ -1,30 +1,3 @@
-"""Transform: raw ticket and LLM-call rows into the weekly report's metrics, with Pandas.
-
-`tickets_frame` and `calls_frame` turn database rows (dicts) into typed DataFrames;
-`build_metrics` computes every number of the report from them. Both are pure, so the
-unit tests build the frames by hand.
-
-Rules shared with `/stats` (app/stats/queries.py):
-
-- Tickets belong to the week they arrived in (`received_at`), LLM calls to the week
-  they were logged in (`created_at`), both in UTC. `build_metrics` applies the week's
-  bounds itself, so a row just outside the window can never leak in.
-- Mock calls are counted apart and left out of every cost, latency, token and rate.
-- A cost nobody knows stays unknown: it is counted in `calls_without_cost`, never
-  added as 0.
-- Error rate is status 'error' / calls, timeout rate status 'timeout' / calls.
-- Percentiles use linear interpolation, like Postgres' `percentile_cont`.
-
-Where the report differs from `/stats`:
-
-- A cost total with no known cost at all is null (`/stats` sums to 0 and relies on
-  `calls_without_cost` to say so), both overall and per model.
-- `by_model` lists real calls only; `/stats` lists mock models too, marked `is_mock`.
-- The time to a person's decision is reported as median and p90 (`/stats`: p50, p95).
-- A week is a fixed Monday-to-Monday window, and a past week's report is a snapshot taken
-  at `generated_at` (see app/analytics/weeks.py), not a rolling window up to now.
-"""
-
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, get_args
@@ -48,7 +21,6 @@ from app.analytics.models import (
 )
 from app.analytics.weeks import WeekWindow
 
-# Only these columns are ever read: no subject, body, names or email addresses.
 TICKET_COLUMNS = (
     "id",
     "status",
@@ -84,9 +56,6 @@ TOP_REASONS = 10
 MAX_FAILED_IDS = 20
 
 
-# --- Rows to frames ----------------------------------------------------------------
-
-
 def tickets_frame(rows: Iterable[Mapping[str, Any]]) -> pd.DataFrame:
     frame = pd.DataFrame.from_records(
         [{column: row.get(column) for column in TICKET_COLUMNS} for row in rows],
@@ -105,7 +74,6 @@ def calls_frame(rows: Iterable[Mapping[str, Any]]) -> pd.DataFrame:
         columns=list(CALL_COLUMNS),
     )
     frame["created_at"] = pd.to_datetime(frame["created_at"], utc=True)
-    # numeric(14, 8) arrives as Decimal; None becomes NaN, which means "unknown".
     for column in ("cost_usd", "prompt_tokens", "completion_tokens", "total_tokens", "latency_ms"):
         frame[column] = pd.to_numeric(frame[column].map(optional_float), errors="coerce")
     frame["ticket_id"] = frame["ticket_id"].map(optional_str)
@@ -115,9 +83,6 @@ def calls_frame(rows: Iterable[Mapping[str, Any]]) -> pd.DataFrame:
 
 
 def reason_codes(value: object) -> list[str]:
-    """Reason codes only: anything that is not a known code (another string, a number,
-    an object, null) is replaced by a marker, so no free text can reach the report
-    through this column and no odd jsonb value can break it."""
     if not isinstance(value, list):
         return []
     return [
@@ -127,7 +92,6 @@ def reason_codes(value: object) -> list[str]:
 
 
 def optional_str(value: object) -> str | None:
-    """A UUID as text; None (which Pandas may have turned into NaN) stays None."""
     return None if value is None or pd.isna(value) else str(value)
 
 
@@ -139,9 +103,6 @@ def optional_float(value: object) -> float | None:
     except (TypeError, ValueError):
         return None
     return None if pd.isna(number) else number
-
-
-# --- Frames to metrics -------------------------------------------------------------
 
 
 def build_metrics(
@@ -202,7 +163,7 @@ def top_issues(tickets: pd.DataFrame) -> TopIssues:
         tickets[["id", "approval_reasons"]]
         .explode("approval_reasons")
         .dropna(subset=["approval_reasons"])
-        .drop_duplicates()  # a reason counts once per ticket
+        .drop_duplicates()
     )
     with_reasons = int(reasons["id"].nunique())
     return TopIssues(
@@ -308,22 +269,16 @@ def failure_metrics(tickets: pd.DataFrame) -> FailureMetrics:
     )
 
 
-# --- Helpers -----------------------------------------------------------------------
-
-
 def known_cost(calls: pd.DataFrame) -> float | None:
-    """Sum of the costs that are known; None when none is (never a guessed 0)."""
     known = calls["cost_usd"].dropna()
     return None if known.empty else float(known.sum())
 
 
 def calls_without_cost(calls: pd.DataFrame) -> int:
-    """Calls that used tokens but have no price. Failed calls have neither: not counted."""
     return int((calls["cost_usd"].isna() & calls["prompt_tokens"].notna()).sum())
 
 
 def counts(values: pd.Series) -> dict[str, int]:
-    """Value counts, most frequent first, ties by key."""
     tally = values.dropna().map(str).value_counts()
     pairs = [(str(key), int(n)) for key, n in tally.items()]
     return dict(sorted(pairs, key=lambda pair: (-pair[1], pair[0])))

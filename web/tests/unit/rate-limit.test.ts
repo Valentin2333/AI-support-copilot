@@ -48,7 +48,6 @@ describe("RateLimiter", () => {
         1,
       ).ok,
     ).toBe(false);
-    // The refused attempt did not use up the IP's budget.
     for (let i = 0; i < 9; i++) expect(perIp.hit("ip", 2).ok).toBe(true);
     expect(perIp.hit("ip", 2).ok).toBe(false);
   });

@@ -52,14 +52,9 @@ type ButtonProps = ComponentProps<"button"> & {
   size?: ButtonSize;
   icon?: ReactNode;
   trailing?: ReactNode;
-  /** Shows a spinner in place of the icon, keeps the label and width, ignores clicks. */
   loading?: boolean;
 };
 
-/**
- * Button (DESIGN 14.4). Loading keeps the label, swaps the icon for a spinner and sets
- * aria-busy and aria-disabled; native `disabled` is for real unavailability only.
- */
 export function Button({
   variant = "secondary",
   size = "md",
@@ -94,7 +89,6 @@ type ButtonLinkProps = ComponentProps<typeof Link> & {
   icon?: ReactNode;
 };
 
-/** A link that looks like a button (navigation, not an action). */
 export function ButtonLink({
   variant = "secondary",
   size = "md",
@@ -111,16 +105,8 @@ export function ButtonLink({
   );
 }
 
-/**
- * Text links (DESIGN 15.3a, D-44): underlined at rest (1 px, 2 px offset) so they are never
- * told apart by colour alone (WCAG 1.4.1); hover and keyboard focus thicken it to 2 px.
- */
 export const linkClasses =
   "color-motion rounded-xs text-fg-accent underline decoration-1 underline-offset-2 hover:decoration-2 focus-visible:decoration-2";
 
-/**
- * The un-underlined variant, only where the container already says "navigation" and the link
- * never sits in running text: back links that start with an ArrowLeft icon (15.3a).
- */
 export const plainLinkClasses =
   "color-motion rounded-xs text-fg-accent underline-offset-2 hover:underline";

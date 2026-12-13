@@ -5,11 +5,6 @@ import { useEffect, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 
-/**
- * An unexpected rendering error (DESIGN 20.3, 21.8). Reads normally fail softly with
- * LoadError; this is the boundary for everything else. Production hides the message, so
- * none is shown; the digest helps match the server log.
- */
 export function RouteError({
   error,
   retry,

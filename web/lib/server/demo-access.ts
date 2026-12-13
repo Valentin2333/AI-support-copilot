@@ -2,12 +2,6 @@ import "server-only";
 import { demoPasswordToShow } from "@/lib/demo-copy";
 import type { DashboardConfig } from "@/lib/schemas";
 
-/**
- * The sign-in page's demo password (DESIGN 21.1, D-50). When the dashboard runs with
- * DEMO_MODE=true but the password is withheld, the operator learns why from a server log
- * warning, once per process for each cause (the cause only, never the password); visitors are
- * told nothing.
- */
 const warnedCauses = new Set<string>();
 
 export function signInDemoPassword(

@@ -1,11 +1,3 @@
-"""Turn an order into the few facts a reply needs.
-
-The draft prompt gets these facts, not the whole order: no address, no prices, no
-payment details, and no order note (Shopify notes can be written by the customer at
-checkout, so they are untrusted text). Less personal data in the prompt, fewer amounts
-for a model to repeat, and no second channel for injected instructions.
-"""
-
 from datetime import date
 from typing import Any
 
@@ -50,7 +42,6 @@ def iso_or_none(value: date | None) -> str | None:
 
 
 def order_status_sentence(order: Order, today: date) -> str:
-    """One or two plain sentences about where the order is, without any amounts."""
     if order.cancelled_at:
         return f"Your order {order.name} was cancelled on {order.cancelled_at:%d %B %Y}."
     if not order.fulfillments:

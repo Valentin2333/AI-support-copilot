@@ -1,11 +1,3 @@
-"""Prompts for the classify and draft steps.
-
-Layout rule: instructions live only in the system message. Everything that comes from
-outside (the customer's email, and anything derived from it) goes into the user message
-inside tags such as <ticket>...</ticket>, after `clean_for_prompt`, so the email cannot
-close its own block. The system message says that tagged content is data.
-"""
-
 import json
 from collections.abc import Sequence
 from typing import Any

@@ -11,16 +11,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Browser chrome follows the chosen theme; System gives both colours by media (12.5). */
 export async function generateViewport(): Promise<Viewport> {
   return themeViewport(await readTheme());
 }
 
-/**
- * The theme is rendered on the server from the `sc-theme` cookie (DESIGN 12.5, D-61): CSS maps
- * data-theme to color-scheme and every colour is a light-dark() pair, so the first paint is
- * already in the chosen theme. No inline script.
- */
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const theme = await readTheme();
   return (

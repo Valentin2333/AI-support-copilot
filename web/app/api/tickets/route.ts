@@ -3,7 +3,6 @@ import { listTickets } from "@/lib/server/data";
 import { NO_STORE, sessionOrResponse } from "@/lib/server/route-auth";
 import { parseFilters } from "@/lib/views";
 
-/** The queue's data for the browser: the BFF in front of `GET /tickets`. */
 export async function GET(request: Request) {
   const auth = await sessionOrResponse();
   if (auth.response) return auth.response;

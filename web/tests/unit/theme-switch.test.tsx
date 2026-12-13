@@ -2,8 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ThemeSwitch } from "@/components/shell/theme-switch";
 
-// DESIGN 12.5: a fieldset with a visible "Theme" legend and three native radios, in the order
-// Light, System, Dark; the server's value is the checked one.
 describe("ThemeSwitch", () => {
   it("is a fieldset with a Theme legend and three labelled native radios in order", () => {
     const html = renderToStaticMarkup(<ThemeSwitch initial="system" />);

@@ -13,11 +13,6 @@ const DEFAULT_ICON: Record<Tone, StateIconName> = {
   success: "CheckCircle",
 };
 
-/**
- * Inline banner (DESIGN 14.14, D-78): tone tint with a full 1 px tone border; the tone icon and
- * the words carry the tone. No side rule: the 4 px rule belongs to the approval slip only.
- * `role="alert"` only for errors that block the current task (pass `alert`).
- */
 export function Notice({
   tone,
   title,
@@ -41,7 +36,6 @@ export function Notice({
   id?: string;
   headingLevel?: 2 | 3 | null;
   tabIndex?: number;
-  /** One-line status in a narrow column (14.14 compact, D-45): no title, small text. */
   compact?: boolean;
 }) {
   const t = TONE_CLASSES[tone];
@@ -58,7 +52,6 @@ export function Notice({
           className,
         )}
       >
-        {/* Icon box is one line high, so the icon centres on the first line of text. */}
         <span className="flex h-(--text-small--line-height) shrink-0 items-center">
           <StateIcon name={icon ?? DEFAULT_ICON[tone]} size={16} className={t.icon} />
         </span>

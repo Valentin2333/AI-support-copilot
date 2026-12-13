@@ -20,7 +20,6 @@ import {
 } from "@/lib/labels";
 import type { Ticket } from "@/lib/schemas";
 
-/** Ticket header (DESIGN 21.3): back link, subject, meta line, status and risk, prev/next. */
 export function TicketHeader({ ticket }: { ticket: Ticket }) {
   const queue = useOptionalQueue();
   const router = useRouter();

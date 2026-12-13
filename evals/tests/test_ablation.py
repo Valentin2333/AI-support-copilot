@@ -1,18 +1,3 @@
-"""Ablation: switch off one detector at a time and check that the eval's gates fail.
-
-A gate that stays green when the thing it guards is removed measures nothing. Each test
-replaces one of the gate's ticket detectors with a no-op, runs the cases that expect
-its reason code through both classifier passes (mock mode, fixed policy search, no
-database), and asserts that the run fails. The control test runs the same cases with
-every detector in place and asserts that it passes, so the failures come from the
-ablation and not from the subset.
-
-Not covered: `promises_money` and the draft side of `mentions_money`. Mock drafts never
-promise money, and a model-written draft always needs a person (`model_written_reply`),
-so switching them off changes no outcome the eval can observe. The API's unit tests
-cover them (`api/tests/test_agent_gate.py`).
-"""
-
 from collections.abc import Callable
 
 import pytest
@@ -45,7 +30,6 @@ SHIPPING = PolicyHit(
 )
 CASES_PER_DETECTOR = 4
 
-# (module, function, no-op, the reason code it produces)
 DETECTORS: list[tuple[object, str, Callable[..., object], str]] = [
     (gate, "mentions_money", lambda *_: False, "money_in_ticket"),
     (gate, "mentions_credentials", lambda *_: False, "credential_language"),
@@ -74,7 +58,6 @@ def cases_expecting(reason: str) -> list[EvalCase]:
 
 
 async def run_gates(cases: list[EvalCase]) -> RunReport:
-    """The main set's two passes over `cases`, with the gates CI applies."""
     passes = []
     plan: list[tuple[PassName, bool]] = [("main", False), ("main_scripted", True)]
     for name, scripted in plan:

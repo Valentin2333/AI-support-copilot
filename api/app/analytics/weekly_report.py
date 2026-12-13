@@ -1,14 +1,3 @@
-"""Generate a weekly report from the command line and store it in `weekly_reports`.
-
-    uv run python -m app.analytics.weekly_report [--week YYYY-MM-DD] [--out PATH]
-
-`--week` is any day of the week to report (it is moved back to its Monday, UTC); the
-default is the last week that has ended. A week that has not started is refused. Running it
-again replaces that week's report; a week more than REPORT_GRACE_DAYS past its end is
-stored as complete (closed). `--out` also writes the markdown to a file. Needs the
-database with migrations applied.
-"""
-
 import argparse
 import asyncio
 import logging
