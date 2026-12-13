@@ -291,7 +291,7 @@ async def test_runs_are_bounded_by_the_concurrency_limit(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_a_ticket_already_scheduled_is_not_scheduled_twice(
+async def test_a_ticket_scheduled_while_it_runs_runs_once_more_afterwards(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = FakeProcessing()
@@ -300,11 +300,13 @@ async def test_a_ticket_already_scheduled_is_not_scheduled_twice(
 
     assert runner.schedule(ticket_id) is True
     assert runner.schedule(ticket_id) is False
+    assert runner.schedule(ticket_id) is False
     await runner.wait_idle()
+    assert fake.calls == [ticket_id, ticket_id]
     assert runner.schedule(ticket_id) is True
     await runner.wait_idle()
 
-    assert fake.calls == [ticket_id, ticket_id]
+    assert fake.calls == [ticket_id, ticket_id, ticket_id]
 
 
 @pytest.mark.asyncio

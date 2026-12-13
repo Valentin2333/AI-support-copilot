@@ -85,9 +85,12 @@ No new rate limits are added: nothing unauthenticated can start an agent run.
 | `POST /webhooks/email` | n8n, HMAC (`WEBHOOK_SECRET`) | yes | uncapped by design (real customers), now bounded in money by the daily budget |
 | `POST /webhooks/test-form` | dashboard server, HMAC (`TEST_FORM_SECRET`) | yes | `TEST_FORM_MAX_PER_HOUR`/`_PER_DAY` (rolling, under an advisory lock), and the budget |
 | `POST /tickets/{id}/reprocess` | dashboard token | yes | test-form tickets count against the caps; n8n tickets only against the budget |
+| `POST /tickets/{id}/documents/{document_id}/confirm` | dashboard token | yes, when a value changes or an unsure order number is confirmed for an email that stated none (one run per request) | test-form and demo tickets, and every ticket in demo mode, count against the caps (429 `test_form_limit_reached` or 503 `test_form_turned_off`, nothing saved); the budget is checked before anything is saved (409 `llm_budget_reached`) |
 | `GET /policies/search` | dashboard token | one embedding call (real mode) | the budget |
 | `POST /tickets/{id}/decision` | dashboard token | resumes a paused run (no LLM call) | none needed |
 | `/outbox/*` | n8n, HMAC (`OUTBOX_SECRET`) | no | nothing in demo mode |
+
+Attachments (2026-12-13): in demo mode both intake routes accept only built-in samples (`sample_id`), so their signed body limit stays at 256 KiB instead of the 14 MiB that fits 10 MiB of base64 uploads. In front of the dashboard, `deploy/Caddyfile` caps request bodies at 2 MB. That suits the public demo, where the test form sends sample ids only, but it is a limit for any deployment that lets operators upload files through the web: such a deployment must raise Caddy's `max_size` (and the dashboard's own body limit) to about 14 MB, or uploads over 2 MB will fail at the proxy.
 
 The route guard test from ADR 0007 keeps this true for new routes. One gap remains outside the API: a leaked `WEBHOOK_SECRET` can create unlimited n8n tickets. On the public demo, n8n need not run at all (the demo's tickets come from the seed and the test form); if it does, its secret is as sensitive as the database password, and the budget bounds the cost of a leak.
 

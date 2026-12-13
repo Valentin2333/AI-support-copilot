@@ -73,6 +73,8 @@ def order_number_reasons(field: FieldRecord, context: OrderNumberContext) -> lis
         reasons.append(reason("conflicts_with_email", stated))
     if field["source"] == "vision" and stated != number:
         reasons.append(reason("read_by_vision_only"))
+    if field["source"] == "model" and stated != number:
+        reasons.append(reason("not_in_document_text"))
     return reasons
 
 

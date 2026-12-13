@@ -17,7 +17,7 @@ TIMESTAMP_HEADER = "X-Copilot-Timestamp"
 SIGNATURE_HEADER = "X-Copilot-Signature"
 SIGNATURE_VERSION = "v1"
 MIN_SECRET_CHARS = 32
-OUTBOX_MAX_BODY_BYTES = 256 * 1024
+SMALL_MAX_BODY_BYTES = 256 * 1024
 
 _TIMESTAMP_SHAPE = re.compile(r"[0-9]{1,12}")
 _SIGNATURE_SHAPE = re.compile(r"v1=([0-9a-f]{64})")
@@ -186,8 +186,8 @@ async def verified_body(request: Request, key: SigningKey) -> bytes:
 
 
 def max_body_bytes(settings: Settings, key: SigningKey) -> int:
-    if key == "outbox":
-        return min(settings.webhook_max_body_bytes, OUTBOX_MAX_BODY_BYTES)
+    if key == "outbox" or settings.demo_mode:
+        return min(settings.webhook_max_body_bytes, SMALL_MAX_BODY_BYTES)
     return settings.webhook_max_body_bytes
 
 

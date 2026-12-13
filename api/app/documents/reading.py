@@ -12,6 +12,7 @@ from app.documents.models import (
 )
 
 JPEG_QUALITY = 85
+IMAGE_FORMATS = ("PNG", "JPEG")
 
 
 class UnreadableFile(ValueError):
@@ -35,6 +36,7 @@ class PdfReading:
     page_count: int
     text_pages: dict[int, str] = field(default_factory=dict)
     images: list[PageImage] = field(default_factory=list)
+    page_texts: dict[int, str] = field(default_factory=dict)
 
 
 def has_text_layer(text: str) -> bool:
@@ -62,17 +64,19 @@ def read_pdf(content: bytes) -> PdfReading:
 def read_pages(document: pdfium.PdfDocument, page_count: int) -> PdfReading:
     texts: dict[int, str] = {}
     images: list[PageImage] = []
+    every_text: dict[int, str] = {}
     for index in range(page_count):
         page = document[index]
         try:
             text = page_text(page)
+            every_text[index + 1] = text
             if has_text_layer(text):
                 texts[index + 1] = text
             else:
                 images.append(PageImage(page=index + 1, jpeg=render_page(page)))
         finally:
             page.close()
-    return PdfReading(page_count=page_count, text_pages=texts, images=images)
+    return PdfReading(page_count=page_count, text_pages=texts, images=images, page_texts=every_text)
 
 
 def page_text(page: pdfium.PdfPage) -> str:
@@ -101,19 +105,20 @@ def prepare_image(content: bytes) -> bytes:
         if width * height > MAX_IMAGE_PIXELS:
             raise TooLarge(pages=1)
         try:
+            image.draft("RGB", (VISION_MAX_EDGE_PX, VISION_MAX_EDGE_PX))
+            image.thumbnail((VISION_MAX_EDGE_PX, VISION_MAX_EDGE_PX))
             upright = ImageOps.exif_transpose(image)
-            upright.thumbnail((VISION_MAX_EDGE_PX, VISION_MAX_EDGE_PX))
             return to_jpeg(upright)
-        except (OSError, ValueError, Image.DecompressionBombError) as error:
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
             raise UnreadableFile("the image cannot be decoded") from error
 
 
 def open_image(content: bytes) -> Image.Image:
     try:
-        return Image.open(io.BytesIO(content))
+        return Image.open(io.BytesIO(content), formats=IMAGE_FORMATS)
     except Image.DecompressionBombError as error:
         raise TooLarge(pages=1) from error
-    except (UnidentifiedImageError, OSError) as error:
+    except (UnidentifiedImageError, OSError, SyntaxError) as error:
         raise UnreadableFile("the image cannot be opened") from error
 
 

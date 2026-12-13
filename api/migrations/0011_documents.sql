@@ -7,7 +7,7 @@ CREATE TABLE ticket_documents (
     detected_type     text NOT NULL CHECK (detected_type IN ('pdf', 'png', 'jpeg', 'unknown')),
     size_bytes        integer NOT NULL CHECK (size_bytes BETWEEN 0 AND 5242880),
     sha256            text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
-    pages             smallint CHECK (pages >= 0),
+    pages             smallint CHECK (pages BETWEEN 0 AND 9999),
     status            text NOT NULL DEFAULT 'pending' CHECK (status IN (
                           'pending', 'extracted', 'failed', 'unsupported', 'too_large')),
     method            text CHECK (method IN ('text_layer', 'vision', 'mixed')),
@@ -27,15 +27,13 @@ CREATE TABLE ticket_documents (
     CHECK (status <> 'unsupported' OR detected_type = 'unknown')
 );
 
-CREATE INDEX ticket_documents_ticket_idx ON ticket_documents (ticket_id, position);
-
 CREATE TABLE document_fields (
     document_id     uuid NOT NULL REFERENCES ticket_documents (id) ON DELETE CASCADE,
     name            text NOT NULL CHECK (name IN (
                         'order_number', 'document_date', 'total_amount', 'currency',
                         'seller_name', 'line_items')),
     value           text NOT NULL CHECK (length(value) BETWEEN 1 AND 8000),
-    source          text NOT NULL CHECK (source IN ('text_layer', 'vision')),
+    source          text NOT NULL CHECK (source IN ('text_layer', 'vision', 'model')),
     page            smallint CHECK (page >= 1),
     verdict         text NOT NULL CHECK (verdict IN ('sure', 'unsure', 'not_checked')),
     reasons         jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(reasons) = 'array'),
@@ -50,8 +48,11 @@ CREATE TABLE document_fields (
 
 CREATE TABLE document_bytes (
     document_id uuid PRIMARY KEY REFERENCES ticket_documents (id) ON DELETE CASCADE,
-    content     bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 5242880)
+    content     bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 5242880),
+    created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX document_bytes_created_idx ON document_bytes (created_at);
 
 CREATE TABLE ticket_events (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),

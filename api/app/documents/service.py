@@ -6,7 +6,6 @@ from uuid import UUID
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from app.agent.schemas import LOOKUP_ORDER_TOOL
 from app.config import Settings
 from app.documents import repository
 from app.documents.fields import InvalidFieldValue, normalize_confirmed_value
@@ -14,9 +13,11 @@ from app.documents.models import TicketDocument, UsedField
 from app.documents.repository import LockedField
 from app.llm.daily_budget import DailyBudgetReached, check_daily_budget
 from app.tickets import repository as ticket_repository
-from app.tickets.models import ToolCall
+from app.tickets.models import TicketSource
+from app.tickets.service import FormSpendCaps, start_capped_run
 
 POOL_TIMEOUT_SECONDS = 5.0
+CAPPED_SOURCES: frozenset[TicketSource] = frozenset({"test_form", "demo"})
 
 RefusalCode = Literal[
     "ticket_not_found",
@@ -70,15 +71,26 @@ async def confirm_fields(
     normalized = normalized_values(values)
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         async with conn.transaction():
+            source = await require_awaiting_approval(conn, ticket_id)
             changes, reprocess = await locked_changes(conn, ticket_id, document_id, normalized)
             if reprocess:
                 await refuse_without_budget(settings)
+                if is_capped(source, settings):
+                    await start_capped_run(conn, ticket_id, FormSpendCaps.from_settings(settings))
             await save_changes(conn, ticket_id, document_id, changes, actor)
             if reprocess:
                 await repository.requeue_ticket(conn, ticket_id, actor)
+            elif not await repository.unconfirmed_used_fields(conn, ticket_id):
+                await repository.clear_needs_review(conn, ticket_id)
         documents = await repository.ticket_documents(conn, ticket_id)
-    document = next(document for document in documents if document.id == document_id)
+    document = next((document for document in documents if document.id == document_id), None)
+    if document is None:
+        raise ConfirmRefused("document_not_found", "the attachment was deleted meanwhile")
     return ConfirmOutcome(document=document, reprocessing=reprocess)
+
+
+def is_capped(source: TicketSource, settings: Settings) -> bool:
+    return settings.demo_mode or source in CAPPED_SOURCES
 
 
 def normalized_values(values: Mapping[UsedField, str]) -> dict[UsedField, str]:
@@ -97,7 +109,6 @@ async def locked_changes(
     document_id: UUID,
     values: Mapping[UsedField, str],
 ) -> tuple[list[Change], bool]:
-    await require_awaiting_approval(conn, ticket_id)
     if not await repository.document_exists(conn, ticket_id, document_id):
         raise ConfirmRefused("document_not_found", "no such attachment on this ticket")
     changes = []
@@ -106,15 +117,15 @@ async def locked_changes(
         if field is None:
             raise ConfirmRefused("field_not_found", "the attachment has no such field", name)
         changes.append(Change(name=name, value=value, field=field))
-    stated = await email_stated_an_order(conn, ticket_id)
+    stated = await repository.email_stated_order(conn, ticket_id)
     return changes, needs_reprocess(changes, email_stated_order=stated)
 
 
-async def require_awaiting_approval(conn: AsyncConnection, ticket_id: UUID) -> None:
+async def require_awaiting_approval(conn: AsyncConnection, ticket_id: UUID) -> TicketSource:
     locked = await ticket_repository.lock_status(conn, ticket_id)
     if locked is None:
         raise ConfirmRefused("ticket_not_found", "ticket not found")
-    status = locked[0]
+    status, source = locked
     if status in ("received", "processing"):
         raise ConfirmRefused(
             "ticket_processing", "the agent is working on this ticket; try again when it is done"
@@ -124,6 +135,7 @@ async def require_awaiting_approval(conn: AsyncConnection, ticket_id: UUID) -> N
             "ticket_not_awaiting_approval",
             f"ticket is {status}; fields can only be confirmed while it awaits approval",
         )
+    return source
 
 
 def needs_reprocess(changes: Sequence[Change], *, email_stated_order: bool) -> bool:
@@ -135,17 +147,6 @@ def needs_reprocess(changes: Sequence[Change], *, email_stated_order: bool) -> b
         and change.field.confirmed_value is None
         for change in changes
     )
-
-
-async def email_stated_an_order(conn: AsyncConnection, ticket_id: UUID) -> bool:
-    ticket = await ticket_repository.get_ticket(conn, ticket_id)
-    return ticket is not None and any(
-        is_email_lookup(call) for call in ticket.tool_calls if call.tool == LOOKUP_ORDER_TOOL
-    )
-
-
-def is_email_lookup(call: ToolCall) -> bool:
-    return call.input.get("source") != "document"
 
 
 async def refuse_without_budget(settings: Settings) -> None:
@@ -176,5 +177,5 @@ async def save_changes(
             document_id=document_id,
             field=change.name,
             value=change.value,
-            previous_value=change.field.value,
+            previous_value=change.field.current,
         )

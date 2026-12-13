@@ -43,6 +43,7 @@ from app.documents.checks import (
     usable_facts,
 )
 from app.documents.extraction import DocumentExtractor
+from app.documents.file_reader import FileReader
 from app.documents.models import DocumentRecord
 from app.documents.store import DocumentStore
 from app.llm.chat import MultimodalChat, StructuredChat
@@ -67,6 +68,7 @@ class AgentDeps:
     auto_approve_threshold: float
     documents: DocumentStore | None = None
     document_chat: MultimodalChat | None = None
+    file_reader: FileReader | None = None
 
 
 class AgentNodes:
@@ -78,7 +80,9 @@ class AgentNodes:
         if store is None:
             return AgentState(documents=[], document_injection_signals=[])
         ticket_id = state["ticket"]["ticket_id"]
-        extractor = DocumentExtractor(self.deps.chat, self.deps.document_chat)
+        extractor = DocumentExtractor(
+            self.deps.chat, self.deps.document_chat, self.deps.file_reader
+        )
         stored = await store.load(ticket_id)
         pending = [document for document in stored if document.status == "pending"]
         for document in pending:

@@ -72,7 +72,10 @@ def first_group(pattern: re.Pattern[str], text: str) -> str | None:
 def document_date(text: str) -> date | None:
     iso = first_group(_ISO_DATE, text)
     if iso:
-        return date.fromisoformat(iso)
+        try:
+            return date.fromisoformat(iso)
+        except ValueError:
+            return None
     long = first_group(_LONG_DATE, text)
     if long:
         try:

@@ -30,6 +30,7 @@ class IntakeRunner:
         self._slots = asyncio.Semaphore(max_concurrency)
         self._tasks: set[asyncio.Task[None]] = set()
         self._scheduled: set[UUID] = set()
+        self._again: set[UUID] = set()
         self._closed = False
 
     @property
@@ -37,7 +38,10 @@ class IntakeRunner:
         return self._closed
 
     def schedule(self, ticket_id: UUID) -> bool:
-        if self._closed or ticket_id in self._scheduled:
+        if self._closed:
+            return False
+        if ticket_id in self._scheduled:
+            self._again.add(ticket_id)
             return False
         self._scheduled.add(ticket_id)
         self._start(self._process(ticket_id), name=f"process-ticket-{ticket_id}")
@@ -80,6 +84,20 @@ class IntakeRunner:
             )
         finally:
             self._scheduled.discard(ticket_id)
+            if ticket_id in self._again:
+                self._again.discard(ticket_id)
+                self.schedule(ticket_id)
+
+    async def _sweep_document_bytes(self) -> None:
+        try:
+            deleted = await service.sweep_document_bytes(
+                self._pool, wait_seconds=RECOVERY_POOL_TIMEOUT_SECONDS
+            )
+        except Exception as error:
+            logger.warning("Could not delete old attachment files (%s)", type(error).__name__)
+            return
+        if deleted:
+            logger.info("Deleted %d attachment files older than the retention period", deleted)
 
     async def _recover(self) -> None:
         try:
@@ -93,6 +111,7 @@ class IntakeRunner:
                 type(error).__name__,
             )
             return
+        await self._sweep_document_bytes()
         scheduled = sum(self.schedule(ticket_id) for ticket_id in ticket_ids)
         if scheduled:
             logger.info("Scheduled %d unprocessed tickets left from an earlier run", scheduled)

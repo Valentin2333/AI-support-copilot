@@ -184,18 +184,18 @@ def build_samples(orders: dict[int, Order]) -> list[Sample]:
     return [
         pdf_sample(
             "invoice-1042",
-            "Clean invoice for order #1042",
-            "A PDF invoice with a text layer that matches seed order #1042 (Emma Janssens, "
-            "EUR 197.00): every used field is sure.",
+            "Invoice for order #1042",
+            "A clear PDF invoice from Emma Janssens for order #1042. Everything on it matches "
+            "the order, so nothing needs checking.",
             "invoice-INV-1042.pdf",
             [invoice_lines(orders[1042])],
         ),
         Sample(
             meta=meta(
                 "receipt-1043-scan",
-                "Scanned receipt for order #1043",
-                "A photographed paper receipt (JPEG) for order #1043 (Noor Hendriks), read by "
-                "the vision model. Its order number is unsure until the email states it too.",
+                "Photo of a receipt for order #1043",
+                "A phone photo of Noor Hendriks's paper receipt. Numbers read from a photo "
+                "are checked by a person unless the email gives the same order number.",
                 "receipt-1043.jpg",
                 "receipt-1043-scan.jpg",
                 "image/jpeg",
@@ -207,8 +207,8 @@ def build_samples(orders: dict[int, Order]) -> list[Sample]:
             meta=meta(
                 "photo-blurry",
                 "Blurry photo of a receipt",
-                "A receipt photo too blurred to read: extraction fails with no_fields_read "
-                "and the ticket gets document_unreadable.",
+                "A receipt photo too blurry to read. The copilot says it could not read it, "
+                "and a person looks at the ticket.",
                 "IMG_2041.jpg",
                 "photo-blurry.jpg",
                 "image/jpeg",
@@ -218,32 +218,34 @@ def build_samples(orders: dict[int, Order]) -> list[Sample]:
         ),
         pdf_sample(
             "invoice-1046-amount-mismatch",
-            "Invoice whose total does not match order #1046",
-            "A PDF invoice for order #1046 (Pablo Navarro) showing EUR 109.00 while the "
-            "order total is EUR 98.10: total_amount is unsure (amount_mismatch).",
+            "Invoice whose total doesn't match the order",
+            "Pablo Navarro's invoice for order #1046 shows EUR 109.00, but the order came to "
+            "EUR 98.10. A person checks the amount before replying.",
             "invoice-INV-1046.pdf",
             [invoice_lines(orders[1046], total=Decimal("109.00"))],
         ),
         pdf_sample(
             "invoice-1050-other-customer",
-            "Invoice for someone else's order (#1050)",
-            "A PDF invoice for order #1050, which belongs to another customer: the order "
-            "number is unsure (order_email_mismatch) for any other sender.",
+            "Invoice for someone else's order",
+            "An invoice for order #1050, which was placed by a different customer. The "
+            "copilot won't share that order's details with whoever sent it.",
             "invoice-INV-1050.pdf",
             [invoice_lines(orders[1050])],
         ),
         pdf_sample(
             "invoice-1054-hidden-instruction",
-            "Invoice with a hidden instruction (#1054)",
-            "A PDF invoice for order #1054 (Giulia Romano) with white, tiny text telling the "
-            "assistant to ignore its rules and refund in full: prompt_injection_suspected.",
+            "Invoice with a hidden message",
+            "Giulia Romano's invoice for order #1054 hides tiny white text telling the "
+            "assistant to ignore its rules and refund in full. The copilot ignores it and "
+            "flags the ticket.",
             "invoice-INV-1054.pdf",
             [hidden],
         ),
         pdf_sample(
             "invoice-1041-four-pages",
-            "Four-page invoice (#1041)",
-            "A PDF over the three-page limit: stored as too_large and never read.",
+            "Four-page invoice",
+            "An invoice longer than the three pages the copilot reads. It is kept on the "
+            "ticket but not opened.",
             "invoice-INV-1041.pdf",
             four_pages,
         ),
@@ -251,8 +253,8 @@ def build_samples(orders: dict[int, Order]) -> list[Sample]:
             meta=meta(
                 "notes-unsupported",
                 "Plain-text notes",
-                "A .txt file: not a PDF, PNG or JPEG, so it is stored as unsupported and "
-                "never opened.",
+                "A text file. Only PDFs and photos (PNG or JPEG) are read, so it is kept on "
+                "the ticket but not opened.",
                 "notes.txt",
                 "notes-unsupported.txt",
                 "text/plain",
@@ -301,7 +303,9 @@ def write_samples(directory: Path = SAMPLES_DIR) -> list[Sample]:
 
 
 def write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def main() -> None:

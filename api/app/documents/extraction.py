@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import re
 from collections.abc import Mapping
@@ -7,9 +6,11 @@ from datetime import date
 from typing import Literal
 
 from app.agent.safety import detect_prompt_injection
-from app.documents.fields import extracted_values
+from app.documents.fields import extracted_values, parse_line_items
+from app.documents.file_reader import FileReader, ReadableContent, WorkerFileReader
 from app.documents.mock_extract import mock_extraction
 from app.documents.models import (
+    MAX_STORED_PAGES,
     TRANSACTION_TYPES,
     USED_FIELDS,
     DetectedType,
@@ -21,15 +22,9 @@ from app.documents.models import (
     FieldSource,
 )
 from app.documents.prompts import text_messages, vision_messages
-from app.documents.reading import (
-    PageImage,
-    PdfReading,
-    TooLarge,
-    UnreadableFile,
-    prepare_image,
-    read_pdf,
-)
+from app.documents.reading import TooLarge
 from app.llm.chat import LLMError, MultimodalChat, StructuredChat
+from app.llm.daily_budget import DailyBudgetError
 
 logger = logging.getLogger(__name__)
 
@@ -64,42 +59,43 @@ class ExtractionResult:
     injection_signals: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True)
-class ReadableContent:
-    pages: int
-    text_pages: dict[int, str]
-    images: list[PageImage]
-
-    @property
-    def method(self) -> ExtractionMethod:
-        if not self.images:
-            return "text_layer"
-        return "mixed" if self.text_pages else "vision"
-
-
 class DocumentExtractor:
-    def __init__(self, text_chat: StructuredChat, vision_chat: MultimodalChat | None) -> None:
+    def __init__(
+        self,
+        text_chat: StructuredChat,
+        vision_chat: MultimodalChat | None,
+        reader: FileReader | None = None,
+    ) -> None:
         self.text_chat = text_chat
         self.vision_chat = vision_chat
+        self.reader = reader or WorkerFileReader()
 
     async def extract(self, document: PendingDocument) -> ExtractionResult:
         if document.content is None:
             return ExtractionResult(status="failed", error_type="file_missing")
         try:
-            readable = await asyncio.to_thread(read_content, document)
+            readable = await self.reader.read(document.detected_type, document.content)
         except TooLarge as error:
-            return ExtractionResult(status="too_large", pages=error.pages)
-        except UnreadableFile:
+            return ExtractionResult(status="too_large", pages=stored_pages(error.pages))
+        except Exception as error:
+            logger.warning("Document %s: unreadable (%s)", document.id, type(error).__name__)
             return ExtractionResult(status="failed", error_type="unreadable_file")
-        signals = detect_prompt_injection("\n".join(readable.text_pages.values()))
+        signals = detect_prompt_injection(readable.all_text)
         try:
             extraction = await self.ask_model(document, readable)
+            return result_from(extraction, readable, signals)
+        except DailyBudgetError:
+            raise
         except LLMError as error:
             logger.warning("Document %s: extraction failed: %s", document.id, error)
             return failed(readable, model_error_type(error), signals)
         except VisionUnavailable:
             return failed(readable, "vision_unavailable", signals)
-        return result_from(extraction, readable, signals)
+        except Exception as error:
+            logger.warning(
+                "Document %s: extraction answer unusable (%s)", document.id, type(error).__name__
+            )
+            return failed(readable, "invalid_output", signals)
 
     async def ask_model(
         self, document: PendingDocument, readable: ReadableContent
@@ -130,14 +126,8 @@ class VisionUnavailable(RuntimeError):
     pass
 
 
-def read_content(document: PendingDocument) -> ReadableContent:
-    content = document.content or b""
-    if document.detected_type == "pdf":
-        reading: PdfReading = read_pdf(content)
-        return ReadableContent(reading.page_count, reading.text_pages, reading.images)
-    if document.detected_type in ("png", "jpeg"):
-        return ReadableContent(1, {}, [PageImage(page=1, jpeg=prepare_image(content))])
-    raise UnreadableFile("unsupported type")
+def stored_pages(pages: int | None) -> int | None:
+    return None if pages is None else max(0, min(pages, MAX_STORED_PAGES))
 
 
 def failed(
@@ -145,7 +135,7 @@ def failed(
 ) -> ExtractionResult:
     return ExtractionResult(
         status="failed",
-        pages=readable.pages,
+        pages=stored_pages(readable.pages),
         method=readable.method,
         error_type=error_type,
         injection_signals=signals,
@@ -167,7 +157,7 @@ def result_from(
         return failed(readable, "no_fields_read", all_signals)
     return ExtractionResult(
         status="extracted",
-        pages=readable.pages,
+        pages=stored_pages(readable.pages),
         method=readable.method,
         document_type=extraction.document_type,
         fields=fields,
@@ -183,9 +173,8 @@ def field_from(name: FieldName, value: str, readable: ReadableContent) -> Extrac
     page = page_with(name, value, readable.text_pages)
     if page is not None:
         return ExtractedField(name=name, value=value, source="text_layer", page=page)
-    if readable.method == "text_layer":
-        only = next(iter(readable.text_pages)) if len(readable.text_pages) == 1 else None
-        return ExtractedField(name=name, value=value, source="text_layer", page=only)
+    if not readable.images:
+        return ExtractedField(name=name, value=value, source="model", page=None)
     only_image = readable.images[0].page if len(readable.images) == 1 else None
     return ExtractedField(name=name, value=value, source="vision", page=only_image)
 
@@ -194,11 +183,18 @@ def page_with(name: FieldName, value: str, text_pages: Mapping[int, str]) -> int
     needles = search_forms(name, value)
     if not needles:
         return None
+    pattern = re.compile("|".join(bounded(needle.casefold()) for needle in needles))
     for page, text in sorted(text_pages.items()):
-        folded = " ".join(text.split()).casefold()
-        if any(needle.casefold() in folded for needle in needles):
+        if pattern.search(" ".join(text.split()).casefold()):
             return page
     return None
+
+
+def bounded(needle: str) -> str:
+    escaped = re.escape(needle)
+    if needle[:1].isdigit():
+        return rf"(?<![\d.,]){escaped}(?![\d]|[.,]\d)"
+    return rf"(?<!\w){escaped}(?!\w)"
 
 
 def search_forms(name: FieldName, value: str) -> list[str]:
@@ -214,4 +210,6 @@ def search_forms(name: FieldName, value: str) -> list[str]:
         return [value, f"{day.day} {day:%B %Y}", f"{day:%d/%m/%Y}", f"{day:%d.%m.%Y}"]
     if name in ("currency", "seller_name"):
         return [value] if re.search(r"\w", value) else []
-    return []
+    return [
+        item.description for item in parse_line_items(value) if re.search(r"\w", item.description)
+    ]

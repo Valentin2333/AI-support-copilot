@@ -12,7 +12,9 @@ from fastapi.testclient import TestClient
 from app.agent.factory import create_ticket_agent
 from app.config import Settings
 from app.db import create_pool
+from app.documents import repository as documents_repository
 from app.documents import service as documents_service
+from app.documents.extraction import ExtractedField, ExtractionResult
 from app.documents.intake import sample_documents
 from app.documents.samples import sample_bytes
 from app.llm.daily_budget import DailyBudgetReached
@@ -26,6 +28,7 @@ from app.tickets.seed_demo import DEMO_TICKETS, seed_tickets
 from tests.conftest import scratch_database
 from tests.dashboard import ACTOR_HEADERS, TEST_ACTOR, TEST_DASHBOARD_SECRET, dashboard_client
 from tests.signed import TEST_FORM_SECRET, TEST_OUTBOX_SECRET, TEST_WEBHOOK_SECRET, signed_post
+from tests.test_documents_reading import broken_png, huge_page_count_pdf
 
 pytestmark = pytest.mark.integration
 
@@ -142,6 +145,7 @@ def test_attachments_are_read_checked_and_shown_and_their_bytes_deleted(
         "reasons": [],
         "used": True,
         "blocks_approval": False,
+        "will_reprocess": False,
         "confirmed_value": None,
         "confirmed_by": None,
         "confirmed_at": None,
@@ -340,6 +344,7 @@ def test_approval_is_refused_while_a_used_field_is_unsure(settings: Settings) ->
             headers=ACTOR_HEADERS,
         )
         confirmed = confirm(client, ticket, {"total_amount": "109.00"})
+        reasons_after_confirm = client.get(f"/tickets/{ticket['id']}").json()["approval_reasons"]
         approved = client.post(
             f"/tickets/{ticket['id']}/decision", json={"action": "approve"}, headers=ACTOR_HEADERS
         )
@@ -368,6 +373,8 @@ def test_approval_is_refused_while_a_used_field_is_unsure(settings: Settings) ->
     assert confirmed_total["blocks_approval"] is False
     assert approved.status_code == 200
     assert approved.json()["status"] == "approved"
+    assert "document_needs_review" not in reasons_after_confirm
+    assert "document_amount_mismatch" in reasons_after_confirm
     assert [
         (event["kind"], event["field"], event["value"], event["previous_value"], event["actor"])
         for event in detail["history"]
@@ -440,6 +447,7 @@ def test_confirming_an_unused_order_number_reprocesses_and_keeps_the_mismatch(
 
     number = fields_of(ticket["documents"][0])["order_number"]
     assert number["reasons"] == [{"code": "order_email_mismatch", "expected": None}]
+    assert number["will_reprocess"] is True
     assert ticket["found_by_document"] is False
     assert confirmed.json()["reprocessing"] is True
     assert detail["found_by_document"] is True
@@ -544,3 +552,225 @@ def test_the_demo_seed_includes_tickets_with_documents(settings: Settings) -> No
     assert "document_amount_mismatch" in reasons["My invoice shows a different total"]
     assert "prompt_injection_suspected" in reasons["Invoice for my order"]
     assert all(ticket.status == "awaiting_approval" for ticket in with_documents)
+
+
+def test_bytes_are_deleted_after_failed_and_too_large_reads(settings: Settings) -> None:
+    payload = email(
+        [
+            {"filename": "pages.pdf", "data_base64": b64(huge_page_count_pdf())},
+            {"filename": "broken.png", "data_base64": b64(broken_png())},
+            {"sample_id": "photo-blurry"},
+        ]
+    )
+
+    with dashboard_client(create_app(settings)) as client:
+        ticket = submit(client, payload)
+
+    huge, broken, blurry = ticket["documents"]
+    assert (huge["status"], huge["pages"]) == ("too_large", 9999)
+    assert (broken["status"], broken["error_type"]) == ("failed", "unreadable_file")
+    assert (blurry["status"], blurry["error_type"]) == ("failed", "no_fields_read")
+    assert ticket["status"] == "awaiting_approval"
+    assert "document_unreadable" in ticket["approval_reasons"]
+    assert count_bytes(settings, UUID(ticket["id"])) == 0
+
+
+def b64(content: bytes) -> str:
+    return base64.b64encode(content).decode()
+
+
+def test_a_value_the_database_refuses_still_ends_the_extraction(settings: Settings) -> None:
+    refused = ExtractionResult(
+        status="extracted",
+        pages=1,
+        method="text_layer",
+        document_type="invoice",
+        fields=[
+            ExtractedField(name="seller_name", value="Quill\x00moss", source="text_layer", page=1)
+        ],
+    )
+
+    async def run() -> UUID:
+        pool = create_pool(settings.database_url)
+        await pool.open(wait=True)
+        try:
+            created = await service.create_ticket(
+                pool, new_ticket(), sample_documents(["invoice-1042"])
+            )
+            async with pool.connection() as conn:
+                stored = await documents_repository.load_documents(conn, created.ticket.id)
+                await documents_repository.save_extraction(conn, stored[0].id, refused)
+            return created.ticket.id
+        finally:
+            await pool.close()
+
+    ticket_id = asyncio.run(run())
+
+    rows = query(
+        settings,
+        "SELECT status, error_type FROM ticket_documents WHERE ticket_id = %s",
+        (ticket_id,),
+    )
+    assert rows == [("failed", "invalid_output")]
+    assert count_bytes(settings, ticket_id) == 0
+
+
+def new_ticket(source: str = "eval") -> NewTicket:
+    return NewTicket(
+        message_id=f"docs-{uuid4()}",
+        customer_email=PABLO,
+        subject="Invoice",
+        body="My invoice shows a different total.",
+        source=source,  # type: ignore[arg-type]
+    )
+
+
+def test_old_attachment_bytes_are_swept_whatever_the_status(settings: Settings) -> None:
+    async def run() -> tuple[UUID, int]:
+        pool = create_pool(settings.database_url)
+        await pool.open(wait=True)
+        try:
+            created = await service.create_ticket(
+                pool, new_ticket(), sample_documents(["invoice-1042"])
+            )
+            ticket_id = created.ticket.id
+            query(
+                settings,
+                "UPDATE document_bytes SET created_at = now() - interval '8 days' "
+                "WHERE document_id IN (SELECT id FROM ticket_documents WHERE ticket_id = %s)",
+                (ticket_id,),
+            )
+            deleted = await service.sweep_document_bytes(pool, wait_seconds=5)
+            return ticket_id, deleted
+        finally:
+            await pool.close()
+
+    ticket_id, deleted = asyncio.run(run())
+
+    assert deleted >= 1
+    assert count_bytes(settings, ticket_id) == 0
+
+
+def test_a_requeued_ticket_from_any_source_is_picked_up_by_recovery(settings: Settings) -> None:
+    async def run() -> tuple[UUID, list[UUID]]:
+        pool = create_pool(settings.database_url)
+        await pool.open(wait=True)
+        try:
+            created = await service.create_ticket(pool, new_ticket("demo"))
+            query(
+                settings,
+                "UPDATE tickets SET reprocessed_at = now(), reprocessed_by = 'x' WHERE id = %s",
+                (created.ticket.id,),
+            )
+            return created.ticket.id, await service.unprocessed_webhook_tickets(pool)
+        finally:
+            await pool.close()
+
+    ticket_id, waiting = asyncio.run(run())
+
+    assert ticket_id in waiting
+
+
+def form_ticket(client: TestClient) -> dict[str, Any]:
+    payload = without_source(
+        email(
+            [{"sample_id": "invoice-1046-amount-mismatch"}],
+            sender=PABLO,
+            subject="My invoice shows a different total",
+            text="Hello, the attached invoice shows a different total. Could you check it?",
+        )
+    )
+    response = signed_post(client, "/webhooks/test-form", payload)
+    assert response.status_code == 202, response.text
+    wait_idle(client)
+    detail: dict[str, Any] = client.get(f"/tickets/{response.json()['ticket_id']}").json()
+    return detail
+
+
+def form_runs_last_hour(settings: Settings) -> int:
+    rows = query(
+        settings,
+        "SELECT count(*) FROM test_form_runs WHERE started_at > now() - interval '1 hour'",
+    )
+    return int(rows[0][0])
+
+
+def test_a_correction_on_a_test_form_ticket_counts_against_the_spend_caps(
+    settings: Settings,
+) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = form_ticket(client)
+    capped = settings.model_copy(update={"test_form_max_per_hour": form_runs_last_hour(settings)})
+    turned_off = settings.model_copy(update={"test_form_max_per_hour": 0})
+
+    with dashboard_client(create_app(capped)) as client:
+        limited = confirm(client, ticket, {"total_amount": "98.10"})
+        unchanged = confirm(client, ticket, {"currency": "EUR"})
+    with dashboard_client(create_app(turned_off)) as client:
+        off = confirm(client, ticket, {"total_amount": "98.10"})
+    with dashboard_client(create_app(settings)) as client:
+        allowed = confirm(client, ticket, {"total_amount": "98.10"})
+        wait_idle(client)
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) >= 1
+    assert limited.json()["detail"] == {
+        "code": "test_form_limit_reached",
+        "message": "the test form's limit is reached; try again later",
+        "field": None,
+    }
+    assert unchanged.status_code == 200
+    assert unchanged.json()["reprocessing"] is False
+    assert off.status_code == 503
+    assert off.json()["detail"] == {
+        "code": "test_form_turned_off",
+        "message": "the test form is turned off",
+        "field": None,
+    }
+    assert allowed.json()["reprocessing"] is True
+    assert [event["field"] for event in detail["history"]] == ["currency", "total_amount"]
+    runs = query(
+        settings, "SELECT count(*) FROM test_form_runs WHERE ticket_id = %s", (ticket["id"],)
+    )
+    assert runs == [(2,)]
+
+
+def test_in_demo_mode_every_correction_counts_against_the_spend_caps(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+    demo = settings.model_copy(update={"demo_mode": True, "test_form_max_per_day": 0})
+
+    with dashboard_client(create_app(demo)) as client:
+        refused = confirm(client, ticket, {"total_amount": "98.10"})
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert refused.status_code == 503
+    assert detail["history"] == []
+    assert detail["status"] == "awaiting_approval"
+
+
+def test_the_history_records_the_value_a_correction_replaced(settings: Settings) -> None:
+    with dashboard_client(create_app(settings)) as client:
+        ticket = mismatch_ticket(client)
+        confirm(client, ticket, {"total_amount": "98.10"})
+        wait_idle(client)
+        second = confirm(client, ticket, {"total_amount": "98.20"})
+        wait_idle(client)
+        detail = client.get(f"/tickets/{ticket['id']}").json()
+
+    assert second.json()["reprocessing"] is True
+    assert [(event["value"], event["previous_value"]) for event in detail["history"]] == [
+        ("98.10", "109.00"),
+        ("98.20", "98.10"),
+    ]
+
+
+def test_demo_mode_keeps_the_test_form_body_small(settings: Settings) -> None:
+    demo = settings.model_copy(update={"demo_mode": True})
+    payload = without_source(email([{"sample_id": "invoice-1042"}], text="x" * 300_000))
+
+    with dashboard_client(create_app(demo)) as client:
+        response = signed_post(client, "/webhooks/test-form", payload)
+
+    assert response.status_code == 413

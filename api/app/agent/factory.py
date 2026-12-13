@@ -28,6 +28,9 @@ def create_ticket_agent(
 
 
 def vision_settings(settings: Settings) -> Settings:
-    if not settings.vision_model:
-        return settings
-    return settings.model_copy(update={"llm_model": settings.vision_model})
+    return settings.model_copy(
+        update={
+            "llm_model": settings.vision_model or settings.llm_model,
+            "llm_fallback_model": None,
+        }
+    )

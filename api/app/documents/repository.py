@@ -1,12 +1,16 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+import psycopg
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.agent.schemas import LOOKUP_ORDER_TOOL
 from app.documents.checks import blocks_approval
 from app.documents.extraction import ExtractionResult, PendingDocument
 from app.documents.fields import parse_line_items
@@ -27,6 +31,8 @@ from app.documents.models import (
     TicketDocument,
     TicketEvent,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,15 @@ FROM ticket_documents AS d
 WHERE d.ticket_id = %(id)s
 ORDER BY d.position
 """
+EMAIL_STATED_ORDER_SQL = """
+SELECT EXISTS (
+    SELECT 1
+    FROM tickets AS t, jsonb_array_elements(t.tool_calls) AS call
+    WHERE t.id = %(id)s AND call->>'tool' = %(tool)s
+      AND coalesce(call->'input'->>'source', '') <> 'document'
+)
+"""
+
 FIELDS_SQL = """
 SELECT f.document_id, f.name, f.value, f.source, f.page, f.verdict, f.reasons,
        f.confirmed_value, f.confirmed_by, f.confirmed_at
@@ -208,6 +223,24 @@ def field_record(row: dict[str, Any]) -> FieldRecord:
 async def save_extraction(
     conn: AsyncConnection, document_id: UUID, result: ExtractionResult
 ) -> None:
+    try:
+        await write_extraction(conn, document_id, result)
+    except psycopg.DataError as error:
+        logger.warning(
+            "Document %s: extraction result refused by the database (%s)",
+            document_id,
+            type(error).__name__,
+        )
+        await write_extraction(
+            conn,
+            document_id,
+            ExtractionResult(status="failed", error_type="invalid_output"),
+        )
+
+
+async def write_extraction(
+    conn: AsyncConnection, document_id: UUID, result: ExtractionResult
+) -> None:
     async with conn.transaction():
         await conn.execute(
             """
@@ -268,16 +301,42 @@ async def ticket_documents(conn: AsyncConnection, ticket_id: UUID) -> list[Ticke
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(TICKET_DOCUMENTS_SQL, {"id": ticket_id})
         rows = await cur.fetchall()
+    if not rows:
+        return []
     fields = await fields_by_document(conn, [row["id"] for row in rows])
+    stated = await email_stated_order(conn, ticket_id)
     return [
         TicketDocument.model_validate(
-            {**row, "fields": [api_field(field) for field in fields.get(row["id"], [])]}
+            {
+                **row,
+                "fields": [
+                    api_field(field, email_stated_order=stated)
+                    for field in fields.get(row["id"], [])
+                ],
+            }
         )
         for row in rows
     ]
 
 
-def api_field(row: dict[str, Any]) -> DocumentField:
+async def email_stated_order(conn: AsyncConnection, ticket_id: UUID) -> bool:
+    cursor = await conn.execute(
+        EMAIL_STATED_ORDER_SQL, {"id": ticket_id, "tool": LOOKUP_ORDER_TOOL}
+    )
+    row = await cursor.fetchone()
+    return bool(row and row[0])
+
+
+def confirming_reprocesses(record: FieldRecord, *, email_stated_order: bool) -> bool:
+    return (
+        record["name"] == "order_number"
+        and record["verdict"] == "unsure"
+        and record.get("confirmed_value") is None
+        and not email_stated_order
+    )
+
+
+def api_field(row: dict[str, Any], *, email_stated_order: bool) -> DocumentField:
     record = field_record(row)
     return DocumentField(
         name=row["name"],
@@ -288,6 +347,7 @@ def api_field(row: dict[str, Any]) -> DocumentField:
         reasons=[FieldReason.model_validate(item) for item in record["reasons"]],
         used=row["name"] in USED_FIELDS,
         blocks_approval=blocks_approval(record),
+        will_reprocess=confirming_reprocesses(record, email_stated_order=email_stated_order),
         confirmed_value=row["confirmed_value"],
         confirmed_by=row["confirmed_by"],
         confirmed_at=row["confirmed_at"],
@@ -386,6 +446,24 @@ async def document_exists(conn: AsyncConnection, ticket_id: UUID, document_id: U
         "SELECT 1 FROM ticket_documents WHERE id = %s AND ticket_id = %s", (document_id, ticket_id)
     )
     return await cursor.fetchone() is not None
+
+
+async def clear_needs_review(conn: AsyncConnection, ticket_id: UUID) -> None:
+    await conn.execute(
+        """
+        UPDATE tickets
+        SET approval_reasons = approval_reasons - 'document_needs_review', updated_at = now()
+        WHERE id = %(id)s AND approval_reasons ? 'document_needs_review'
+        """,
+        {"id": ticket_id},
+    )
+
+
+async def delete_stale_bytes(conn: AsyncConnection, older_than: timedelta) -> int:
+    cursor = await conn.execute(
+        "DELETE FROM document_bytes WHERE created_at < now() - %(age)s", {"age": older_than}
+    )
+    return cursor.rowcount
 
 
 async def requeue_ticket(conn: AsyncConnection, ticket_id: UUID, requested_by: str) -> None:

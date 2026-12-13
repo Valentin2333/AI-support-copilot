@@ -126,7 +126,7 @@ flowchart TD
 
 | Node | Kind | What it does |
 |---|---|---|
-| `read_documents` | LLM, structured output | Reads each pending attachment: the PDF text layer first, a vision call for scans and photos (`app/documents/extraction.py`). Saves the fields, deletes the file's bytes, and runs the injection detector on the text. Only visited when the ticket has attachments. |
+| `read_documents` | LLM, structured output | Reads each pending attachment in a separate, time- and memory-limited process (`app/documents/read_worker.py`): the PDF text layer first, a vision call for scans and photos (`app/documents/extraction.py`). Saves the fields, deletes the file's bytes, and runs the injection detector on the text. Only visited when the ticket has attachments. |
 | `classify` | LLM, structured output | Category, confidence, stated order number and a one-line intent. Also runs the prompt-injection detector on the raw ticket. |
 | `lookup_order` | tool | `lookup_order` by the stated number, or by a document's order number when the email states none and that field is sure or confirmed, else `find_orders_by_email` for the sender's latest order. Records "not found" and an email mismatch, and withholds a mismatched order from the draft. Then checks each document's fields against the order in code (`app/documents/checks.py`) and saves a verdict for each. |
 | `search_policies` | tool | Cosine search over `policy_chunks` with pgvector, `k = 4`. |
@@ -180,7 +180,7 @@ stateDiagram-v2
 - A decision locks the row (`SELECT ... FOR UPDATE`) from the status check until the result is saved. A second decision gets 409. Approve and edit also get 409 (`document_fields_unconfirmed`) while a used document field is unsure and unconfirmed.
 - Confirming or correcting document fields (`POST /tickets/{id}/documents/{document_id}/confirm`) locks the ticket the same way. When a value changes, or an unsure document order number is confirmed for an email that stated none, the same transaction sets the ticket back to `received` with `reprocessed_by`, and the runner processes it again with the stored fields (the file itself is gone).
 - `decision_action` records how the ticket ended: `auto`, `approve`, `edit` or `reject`. `decided_by` is `policy_gate` for automatic approvals and the operator's display name otherwise.
-- On startup the API schedules webhook tickets left in `received`. A ticket left in `processing` by a hard kill is reset by hand (see the [intake runbook](runbooks/intake.md)).
+- On startup the API schedules webhook tickets left in `received`, and tickets of any source handed back by a document correction (`received` with `reprocessed_at`). A ticket left in `processing` by a hard kill is reset by hand (see the [intake runbook](runbooks/intake.md)).
 
 ## 5. Reply delivery (the outbox)
 

@@ -15,6 +15,7 @@ from app.agent.schemas import FailureReason, HumanDecision, TicketInput
 from app.config import Settings
 from app.documents import repository as document_repository
 from app.documents.intake import NewDocument
+from app.documents.models import BYTES_RETENTION
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
 from app.tickets.models import (
@@ -97,7 +98,7 @@ async def create_ticket(
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         inserted = await repository.insert_ticket(conn, new)
         if inserted is not None:
-            await document_repository.insert_documents(conn, inserted.id, documents)
+            await store_documents(conn, inserted.id, documents)
             return CreateTicketResult(ticket=inserted, created=True)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
     if existing is None:
@@ -121,13 +122,27 @@ async def create_capped_ticket(
         check_spend_caps(await repository.form_usage(conn), caps)
         inserted = await repository.insert_ticket(conn, new)
         if inserted is not None:
-            await document_repository.insert_documents(conn, inserted.id, documents)
+            await store_documents(conn, inserted.id, documents)
             await repository.record_form_run(conn, inserted.id)
             return CreateTicketResult(ticket=inserted, created=True)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
     if existing is None:
         raise RuntimeError("a ticket with this message_id vanished between two statements")
     return CreateTicketResult(ticket=existing, created=False)
+
+
+async def store_documents(
+    conn: AsyncConnection, ticket_id: UUID, documents: Sequence[NewDocument]
+) -> None:
+    if not documents:
+        return
+    await document_repository.insert_documents(conn, ticket_id, documents)
+    await document_repository.delete_stale_bytes(conn, BYTES_RETENTION)
+
+
+async def sweep_document_bytes(pool: AsyncConnectionPool, wait_seconds: float) -> int:
+    async with pool.connection(timeout=wait_seconds) as conn:
+        return await document_repository.delete_stale_bytes(conn, BYTES_RETENTION)
 
 
 def check_spend_caps(usage: FormUsage, caps: FormSpendCaps) -> None:

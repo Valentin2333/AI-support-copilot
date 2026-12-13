@@ -12,7 +12,7 @@ from app.auth.dashboard import DASHBOARD_ACCESS, DASHBOARD_RESPONSES, Actor
 from app.config import Settings
 from app.documents import service as documents
 from app.documents.models import ConfirmResult, FieldConfirmation
-from app.intake.routes import spend_cap_refusal
+from app.intake.routes import FORM_LIMIT_REACHED, FORM_TURNED_OFF, spend_cap_refusal
 from app.intake.runner import IntakeRunner
 from app.llm.daily_budget import DailyBudgetError
 from app.llm.embeddings import active_embedding_model
@@ -67,9 +67,14 @@ _CONFIRM_ERRORS: Responses = {
     status.HTTP_422_UNPROCESSABLE_CONTENT: {
         "description": "detail.code invalid_value with detail.field, or a malformed body"
     },
+    status.HTTP_429_TOO_MANY_REQUESTS: {
+        "description": "detail.code test_form_limit_reached: the reprocess would pass the "
+        "test form's spend caps (Retry-After says when); nothing was saved"
+    },
     status.HTTP_503_SERVICE_UNAVAILABLE: {
-        "description": "Database unavailable, the API is shutting down, or the daily budget "
-        "could not be checked"
+        "description": "detail.code test_form_turned_off (nothing was saved), or the "
+        "database is unavailable, the API is shutting down, or the daily budget could not "
+        "be checked"
     },
 }
 _CONFIRM_STATUS: dict[documents.RefusalCode, int] = {
@@ -304,8 +309,10 @@ async def reprocess(request: Request, ticket_id: UUID, actor: Actor) -> Ticket:
         "sends the ticket back to the agent once (`reprocessing` true; the ticket is\n"
         "'received' until the run starts, and `reprocessed_by` is set). That run uses the\n"
         "API's model (a real one costs money); if the daily LLM budget is used up, the\n"
-        "answer is 409 llm_budget_reached and nothing is saved. Errors carry\n"
-        "`detail.code`."
+        "answer is 409 llm_budget_reached and nothing is saved. For test-form and demo\n"
+        "tickets, and for every ticket in DEMO_MODE, that run also counts against the test\n"
+        "form's spend caps (429 test_form_limit_reached or 503 test_form_turned_off; nothing\n"
+        "is saved). Errors carry `detail.code`."
     ),
     responses=_CONFIRM_ERRORS,
 )
@@ -336,6 +343,8 @@ async def confirm_document_fields(
             _CONFIRM_STATUS[error.code],
             detail={"code": error.code, "message": error.message, "field": error.field},
         ) from error
+    except (service.FormTurnedOff, service.FormSpendCapReached) as error:
+        raise confirm_cap_refusal(error) from error
     except DailyBudgetError as error:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail="the daily LLM budget could not be checked"
@@ -345,6 +354,22 @@ async def confirm_document_fields(
     if outcome.reprocessing:
         runner.schedule(ticket_id)
     return ConfirmResult(document=outcome.document, reprocessing=outcome.reprocessing)
+
+
+def confirm_cap_refusal(
+    error: service.FormTurnedOff | service.FormSpendCapReached,
+) -> HTTPException:
+    if isinstance(error, service.FormTurnedOff):
+        return HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "test_form_turned_off", "message": FORM_TURNED_OFF, "field": None},
+        )
+    logger.warning("Document confirmation refused: the test form's spend cap is reached")
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        detail={"code": "test_form_limit_reached", "message": FORM_LIMIT_REACHED, "field": None},
+        headers={"Retry-After": str(error.retry_after_s)},
+    )
 
 
 def pool_of(request: Request) -> AsyncConnectionPool:

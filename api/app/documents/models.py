@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, TypedDict
 from uuid import UUID
@@ -17,6 +17,9 @@ MAX_LINE_ITEMS = 20
 MAX_PAGE_TEXT_CHARS = 6000
 DATE_WINDOW_DAYS = 120
 AMOUNT_TOLERANCE = Decimal("0.01")
+MAX_STORED_PAGES = 9999
+MAX_FIELD_VALUE_CHARS = 8000
+BYTES_RETENTION = timedelta(days=7)
 
 DetectedType = Literal["pdf", "png", "jpeg", "unknown"]
 DocumentStatus = Literal["pending", "extracted", "failed", "unsupported", "too_large"]
@@ -26,7 +29,7 @@ FieldName = Literal[
     "order_number", "document_date", "total_amount", "currency", "seller_name", "line_items"
 ]
 UsedField = Literal["order_number", "total_amount", "currency", "document_date"]
-FieldSource = Literal["text_layer", "vision"]
+FieldSource = Literal["text_layer", "vision", "model"]
 Verdict = Literal["sure", "unsure", "not_checked"]
 ReasonCode = Literal[
     "invalid_format",
@@ -34,6 +37,7 @@ ReasonCode = Literal[
     "order_email_mismatch",
     "conflicts_with_email",
     "read_by_vision_only",
+    "not_in_document_text",
     "order_unknown",
     "amount_mismatch",
     "currency_mismatch",
@@ -143,7 +147,8 @@ class FieldReason(BaseModel):
 
     code: ReasonCode = Field(
         description="invalid_format, order_not_found, order_email_mismatch, "
-        "conflicts_with_email, read_by_vision_only, order_unknown (no order known to check "
+        "conflicts_with_email, read_by_vision_only, not_in_document_text (the model gave a "
+        "number that is not in the document's text), order_unknown (no order known to check "
         "against), amount_mismatch, currency_mismatch, currency_missing or date_out_of_range."
     )
     expected: str | None = Field(
@@ -167,7 +172,10 @@ class DocumentField(BaseModel):
         "document_date, two decimals for total_amount, ISO 4217 for currency, a JSON array "
         "for line_items."
     )
-    source: FieldSource = Field(description="How the value was read: text_layer or vision.")
+    source: FieldSource = Field(
+        description="How the value was read: text_layer (found in the PDF's text), vision "
+        "(read from an image) or model (given by the model but not found in the text)."
+    )
     page: int | None = Field(description="1-based page the value was found on, if known.")
     verdict: Verdict = Field(
         description="sure: every deterministic check passed. unsure: a check failed (see "
@@ -181,6 +189,11 @@ class DocumentField(BaseModel):
     blocks_approval: bool = Field(
         description="True for a used field that is unsure and not confirmed. While any "
         "exists, approving the ticket answers 409 document_fields_unconfirmed."
+    )
+    will_reprocess: bool = Field(
+        description="True when confirming this field unchanged would send the ticket back "
+        "to the agent (an unsure order number while the email states none). Correcting a "
+        "used field always does."
     )
     confirmed_value: str | None = Field(
         description="The value a person confirmed or corrected it to; null if unconfirmed."
@@ -207,7 +220,9 @@ class TicketDocument(BaseModel):
     detected_type: DetectedType = Field(description="From the file's magic bytes.")
     size_bytes: int
     sha256: str
-    pages: int | None = Field(description="PDF pages, 1 for an image; null if not opened.")
+    pages: int | None = Field(
+        description="PDF pages (stored up to 9999), 1 for an image; null if not opened."
+    )
     status: DocumentStatus
     method: ExtractionMethod | None = Field(
         description="text_layer (PDF text), vision (image model) or mixed; null if not read."
