@@ -57,7 +57,8 @@ class TraceRows:
 
 
 async def get_trace(pool: AsyncConnectionPool, ticket_id: UUID) -> TicketTrace:
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
+        await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         if not await repository.ticket_exists(conn, ticket_id):
             raise TraceTicketNotFound(str(ticket_id))
         rows = TraceRows(
@@ -137,9 +138,7 @@ def untraced_tools(runs: Sequence[TraceRun], tools: Sequence[str]) -> list[Untra
 
 def totals(runs: Sequence[TraceRun], calls: Sequence[TraceLLMCall]) -> TraceTotals:
     durations = [run.duration_ms for run in runs if run.duration_ms is not None]
-    without_cost = sum(
-        1 for call in calls if call.cost_usd is None and call.prompt_tokens is not None
-    )
+    without_cost = sum(1 for call in calls if unknown_cost(call))
     known_cost = sum(
         (Decimal(str(call.cost_usd)) for call in calls if call.cost_usd is not None), Decimal(0)
     )
@@ -154,5 +153,12 @@ def totals(runs: Sequence[TraceRun], calls: Sequence[TraceLLMCall]) -> TraceTota
         total_tokens=sum(call.total_tokens or 0 for call in calls),
         tokens_estimated=any(call.tokens_estimated for call in calls),
         cost_usd=None if without_cost else float(known_cost),
+        known_cost_usd=float(known_cost),
         calls_without_cost=without_cost,
     )
+
+
+def unknown_cost(call: TraceLLMCall) -> bool:
+    if call.cost_usd is not None:
+        return False
+    return call.prompt_tokens is not None or call.status == "ok"

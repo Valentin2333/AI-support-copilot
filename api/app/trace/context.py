@@ -1,3 +1,4 @@
+import asyncio
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,7 +20,13 @@ StepName = Literal[
 ]
 RunKind = Literal["process", "reprocess", "resume"]
 RunStatus = Literal[
-    "running", "awaiting_approval", "auto_approved", "approved", "rejected", "failed"
+    "running",
+    "awaiting_approval",
+    "auto_approved",
+    "approved",
+    "rejected",
+    "failed",
+    "cancelled",
 ]
 StepStatus = Literal["ok", "error", "interrupted"]
 ToolStatus = Literal["ok", "error"]
@@ -71,16 +78,23 @@ class RunTrace:
     def is_open(self) -> bool:
         return self.status == "running"
 
+    def stop_clock(self) -> None:
+        if self.duration_ms is None:
+            self.duration_ms = elapsed_ms(self.clock_start)
+
     def finish(self, status: RunStatus) -> None:
+        self.stop_clock()
         self.status = status
         self.error_type = None
-        self.duration_ms = elapsed_ms(self.clock_start)
 
     def fail(self, error: BaseException) -> None:
+        self.stop_clock()
+        if isinstance(error, asyncio.CancelledError):
+            self.status, self.error_type = "cancelled", None
+            return
         failed_step = next((step for step in self.steps if step.status == "error"), None)
         self.status = "failed"
         self.error_type = failed_step.error_type if failed_step else error_name(error)
-        self.duration_ms = elapsed_ms(self.clock_start)
 
 
 _current_run: ContextVar[RunTrace | None] = ContextVar("agent_run", default=None)
@@ -129,7 +143,7 @@ def tool_scope(tool: str) -> Iterator[None]:
     error_type: str | None = None
     try:
         yield
-    except Exception as error:
+    except BaseException as error:
         status, error_type = "error", error_name(error)
         raise
     finally:

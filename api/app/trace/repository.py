@@ -1,19 +1,49 @@
 from dataclasses import asdict
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 from uuid import UUID
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.trace.context import RunTrace, StepTrace
+from app.trace.context import RunKind, RunTrace, StepTrace
 
 UPSERT_RUN_SQL = """
 INSERT INTO agent_runs (id, ticket_id, kind, status, error_type, started_at, duration_ms)
-VALUES (%(id)s, %(ticket_id)s, %(kind)s, %(status)s, %(error_type)s, %(started_at)s,
-        %(duration_ms)s)
+VALUES (
+    %(id)s, %(ticket_id)s,
+    CASE
+        WHEN %(kind)s = 'resume' THEN 'resume'
+        WHEN EXISTS (
+            SELECT 1 FROM agent_runs
+            WHERE ticket_id = %(ticket_id)s AND kind <> 'resume' AND started_at < %(started_at)s
+        ) THEN 'reprocess'
+        ELSE 'process'
+    END,
+    %(status)s, %(error_type)s, %(started_at)s, %(duration_ms)s)
 ON CONFLICT (id) DO UPDATE
 SET status = EXCLUDED.status, error_type = EXCLUDED.error_type, duration_ms = EXCLUDED.duration_ms
+RETURNING kind
+"""
+
+CLOSE_ABANDONED_SQL = """
+UPDATE agent_runs AS r
+SET status = 'failed',
+    error_type = 'Abandoned',
+    duration_ms = coalesce(
+        (SELECT greatest(0, round(extract(epoch FROM max(c.created_at) - r.started_at) * 1000))
+         FROM llm_calls AS c WHERE c.run_id = r.id),
+        0)
+WHERE r.ticket_id = %(ticket_id)s AND r.status = 'running'
+"""
+
+RELINK_CALLS_SQL = """
+UPDATE llm_calls
+SET run_id = %(run_id)s
+WHERE ticket_id = %(ticket_id)s
+  AND run_id IS NULL
+  AND step IS NOT NULL
+  AND created_at >= %(started_at)s
 """
 
 INSERT_STEP_SQL = """
@@ -54,16 +84,19 @@ WHERE tickets.id = %(ticket_id)s
 """
 
 
-async def has_runs(conn: AsyncConnection, ticket_id: UUID) -> bool:
-    cursor = await conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM agent_runs WHERE ticket_id = %(id)s)", {"id": ticket_id}
-    )
-    row = await cursor.fetchone()
-    return bool(row and row[0])
+async def close_abandoned_runs(conn: AsyncConnection, ticket_id: UUID) -> None:
+    await conn.execute(CLOSE_ABANDONED_SQL, {"ticket_id": ticket_id})
 
 
-async def upsert_run(conn: AsyncConnection, run: RunTrace) -> None:
+async def relink_calls(conn: AsyncConnection, run: RunTrace) -> None:
     await conn.execute(
+        RELINK_CALLS_SQL,
+        {"run_id": run.id, "ticket_id": run.ticket_id, "started_at": run.started_at},
+    )
+
+
+async def upsert_run(conn: AsyncConnection, run: RunTrace) -> RunKind:
+    cursor = await conn.execute(
         UPSERT_RUN_SQL,
         {
             "id": run.id,
@@ -75,6 +108,8 @@ async def upsert_run(conn: AsyncConnection, run: RunTrace) -> None:
             "duration_ms": run.duration_ms,
         },
     )
+    row = await cursor.fetchone()
+    return cast(RunKind, row[0]) if row else run.kind
 
 
 async def insert_steps(conn: AsyncConnection, run_id: UUID, steps: list[StepTrace]) -> None:

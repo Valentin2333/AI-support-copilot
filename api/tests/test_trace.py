@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -171,13 +172,43 @@ def test_a_tool_outside_a_step_is_not_recorded() -> None:
     assert run.steps == []
 
 
-def test_a_cancelled_run_is_failed_not_left_running() -> None:
-    run = new_run()
+def test_a_cancelled_run_is_cancelled_and_an_interrupted_one_failed() -> None:
+    cancelled, interrupted = new_run(), new_run()
 
-    with pytest.raises(KeyboardInterrupt), run_scope(run):
+    with pytest.raises(asyncio.CancelledError), run_scope(cancelled):
+        raise asyncio.CancelledError
+    with pytest.raises(KeyboardInterrupt), run_scope(interrupted):
         raise KeyboardInterrupt
 
-    assert (run.status, run.error_type) == ("failed", "KeyboardInterrupt")
+    assert (cancelled.status, cancelled.error_type) == ("cancelled", None)
+    assert cancelled.duration_ms is not None
+    assert (interrupted.status, interrupted.error_type) == ("failed", "KeyboardInterrupt")
+
+
+def test_a_cancelled_tool_call_is_not_recorded_as_ok() -> None:
+    run = new_run()
+
+    with (
+        run_scope(run),
+        step_scope("search_policies"),
+        pytest.raises(asyncio.CancelledError),
+        tool_scope("search_policies"),
+    ):
+        raise asyncio.CancelledError
+
+    call = run.steps[0].tool_calls[0]
+    assert (call.status, call.error_type) == ("error", "CancelledError")
+
+
+def test_the_run_duration_is_kept_when_the_status_is_set_later() -> None:
+    run = new_run()
+    run.stop_clock()
+    stopped = run.duration_ms
+
+    run.finish("auto_approved")
+
+    assert run.duration_ms == stopped
+    assert run.status == "auto_approved"
 
 
 def test_litellm_metadata_carries_the_run_and_step() -> None:
@@ -301,6 +332,7 @@ def test_a_ticket_without_recorded_runs_returns_its_calls_by_purpose() -> None:
     ]
     assert trace.totals.wall_time_ms is None
     assert trace.totals.cost_usd is None
+    assert trace.totals.known_cost_usd == pytest.approx(0.0004)
     assert (trace.totals.calls_without_cost, trace.totals.llm_errors) == (1, 1)
 
 
@@ -347,6 +379,7 @@ def test_calls_are_placed_under_their_step_and_totals_add_up() -> None:
     assert trace.totals.runs == 2
     assert trace.totals.wall_time_ms == 215
     assert trace.totals.cost_usd == pytest.approx(0.0004)
+    assert trace.totals.known_cost_usd == pytest.approx(0.0004)
     assert trace.totals.total_tokens == 180
 
 
@@ -368,3 +401,24 @@ def test_a_ticket_without_calls_has_zero_totals_and_no_wall_time() -> None:
     assert trace.totals.cost_usd == 0.0
     assert trace.totals.wall_time_ms is None
     assert trace.untraced_llm_calls == []
+
+
+def test_a_successful_real_call_without_usage_or_price_makes_the_cost_unknown() -> None:
+    unpriced = call_row(
+        "classify",
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        cost_usd=None,
+        cost_source=None,
+    )
+    failed = unpriced | {"id": uuid4(), "status": "error", "error_type": "Timeout"}
+
+    only_failed = build_trace(TICKET_ID, TraceRows([], [], [call_row("draft"), failed], []))
+    with_unpriced = build_trace(TICKET_ID, TraceRows([], [], [call_row("draft"), unpriced], []))
+
+    assert only_failed.totals.cost_usd == pytest.approx(0.0001)
+    assert only_failed.totals.calls_without_cost == 0
+    assert with_unpriced.totals.cost_usd is None
+    assert with_unpriced.totals.known_cost_usd == pytest.approx(0.0001)
+    assert with_unpriced.totals.calls_without_cost == 1

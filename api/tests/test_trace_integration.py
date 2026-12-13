@@ -1,29 +1,34 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 import pytest_asyncio
+from langgraph.types import Command
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
 
 from app.agent.factory import create_ticket_agent
-from app.agent.graph import TicketAgent
+from app.agent.graph import TicketAgent, thread_config
 from app.agent.prompts import CLASSIFY_SYSTEM, UNTRUSTED_DATA_RULES
+from app.agent.schemas import HumanDecision, ResumePayload
 from app.config import Settings
 from app.db import create_pool
 from app.demo.reset import reset_demo
 from app.llm.call_log import LLMCallRecord, PostgresCallLog, llm_call_logging
+from app.llm.chat import ChatMessage
 from app.llm.embeddings import MOCK_EMBEDDING_MODEL, embed_texts
 from app.main import create_app
 from app.orders.provider import SeedOrdersProvider
 from app.rag.ingest import ingest_policies
 from app.tickets import service
 from app.tickets.models import NewTicket, Ticket
+from app.trace import repository as trace_repository
 from app.trace.context import RunTrace
 from app.trace.recording import save_run
 from tests.conftest import scratch_database
@@ -394,3 +399,225 @@ async def test_the_demo_reset_deletes_every_run_and_step(
             "SELECT (SELECT count(*) FROM agent_runs), (SELECT count(*) FROM agent_steps)"
         )
         assert await cursor.fetchone() == (0, 0)
+
+
+async def runs_of(pool: AsyncConnectionPool, ticket_id: UUID) -> list[tuple[Any, ...]]:
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            "SELECT kind, status, error_type, duration_ms FROM agent_runs "
+            "WHERE ticket_id = %s ORDER BY started_at",
+            (ticket_id,),
+        )
+        return await cursor.fetchall()
+
+
+def failing_first(count: int, real: Callable[..., Any]) -> Callable[..., Any]:
+    calls = {"n": 0}
+
+    async def maybe_fail(*args: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] <= count:
+            raise psycopg.OperationalError("simulated trace write failure")
+        return await real(*args)
+
+    return maybe_fail
+
+
+@pytest.mark.asyncio
+async def test_tracing_failures_never_fail_processing_or_a_decision(
+    pool: AsyncConnectionPool, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(trace_repository, "upsert_run", failing_first(1000, lambda *a: None))
+    monkeypatch.setattr(trace_repository, "insert_steps", failing_first(1000, lambda *a: None))
+    agent = mock_agent(pool, database)
+
+    auto = await processed(pool, agent, new_ticket(ORDER_STATUS))
+    paused = await processed(pool, agent, new_ticket(REFUND, email=REFUND_EMAIL))
+    decided = await service.decide_ticket(
+        pool, agent, paused.id, HumanDecision(action="approve"), decided_by="Ana", demo_mode=False
+    )
+
+    assert (auto.status, paused.status, decided.status) == (
+        "auto_approved",
+        "awaiting_approval",
+        "approved",
+    )
+    assert await runs_of(pool, auto.id) == []
+    assert await runs_of(pool, paused.id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_start_insert_is_retried_once(
+    pool: AsyncConnectionPool, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        trace_repository, "upsert_run", failing_first(1, trace_repository.upsert_run)
+    )
+
+    ticket = await processed(pool, mock_agent(pool, database), new_ticket(ORDER_STATUS))
+
+    assert [run[:2] for run in await runs_of(pool, ticket.id)] == [("process", "auto_approved")]
+    trace = await asyncio.to_thread(fetch_trace, database, ticket.id)
+    assert trace["untraced_llm_calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_calls_logged_before_the_run_was_inserted_are_relinked_on_save(
+    pool: AsyncConnectionPool, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = settings_for(database)
+    failing = agent_with(pool, settings, ScriptedChat(fail_on="draft_reply"))
+    failed = await processed(pool, failing, new_ticket(ORDER_STATUS))
+    monkeypatch.setattr(
+        trace_repository, "upsert_run", failing_first(2, trace_repository.upsert_run)
+    )
+
+    await service.process_ticket(pool, mock_agent(pool, database), failed.id, demo_mode=False)
+
+    trace = await asyncio.to_thread(fetch_trace, database, failed.id)
+    second = trace["runs"][1]
+    assert (second["kind"], second["status"]) == ("reprocess", "auto_approved")
+    by_step = {step["step"]: step for step in second["steps"]}
+    assert [c["purpose"] for c in by_step["classify"]["llm_calls"]] == ["classify"]
+    assert [c["purpose"] for c in by_step["draft_reply"]["llm_calls"]] == ["draft"]
+    first_calls = [c for step in trace["runs"][0]["steps"] for c in step["llm_calls"]]
+    assert {c["purpose"] for c in first_calls} == {"classify", "embed"}
+    assert trace["untraced_llm_calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_run_left_running_is_closed_as_abandoned_when_the_ticket_runs_again(
+    pool: AsyncConnectionPool, database: str
+) -> None:
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+    async with pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO agent_runs (id, ticket_id, kind, status, started_at) "
+            "VALUES (%s, %s, 'process', 'running', %s)",
+            (uuid4(), created.ticket.id, datetime.now(UTC) - timedelta(hours=2)),
+        )
+
+    await service.process_ticket(
+        pool, mock_agent(pool, database), created.ticket.id, demo_mode=False
+    )
+
+    abandoned, rerun = await runs_of(pool, created.ticket.id)
+    assert abandoned == ("process", "failed", "Abandoned", 0)
+    assert rerun[:3] == ("reprocess", "auto_approved", None)
+    assert rerun[3] is not None
+
+
+@pytest.mark.asyncio
+async def test_concurrent_tickets_link_each_call_to_its_own_run(
+    pool: AsyncConnectionPool, database: str
+) -> None:
+    agent = mock_agent(pool, database)
+    created = [await service.create_ticket(pool, new_ticket(ORDER_STATUS)) for _ in range(6)]
+
+    await asyncio.gather(
+        *(service.process_ticket(pool, agent, item.ticket.id, demo_mode=False) for item in created)
+    )
+
+    ids = [item.ticket.id for item in created]
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            """
+            SELECT c.ticket_id, c.run_id, r.ticket_id
+            FROM llm_calls AS c LEFT JOIN agent_runs AS r ON r.id = c.run_id
+            WHERE c.ticket_id = ANY(%s)
+            """,
+            (ids,),
+        )
+        rows = await cursor.fetchall()
+        cursor = await conn.execute(
+            "SELECT ticket_id, count(*) FROM agent_runs WHERE ticket_id = ANY(%s) "
+            "GROUP BY ticket_id",
+            (ids,),
+        )
+        runs_per_ticket: dict[UUID, int] = dict(await cursor.fetchall())
+
+    assert len(rows) == 3 * len(ids)
+    assert all(run_id is not None and owner == ticket for ticket, run_id, owner in rows)
+    assert runs_per_ticket == dict.fromkeys(ids, 1)
+
+
+class BlockingChat:
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+
+    async def complete[OutputT: BaseModel](
+        self,
+        *,
+        task: str,
+        messages: Sequence[ChatMessage],
+        output_model: type[OutputT],
+        mock: Callable[[], OutputT],
+    ) -> OutputT:
+        self.started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_is_saved_as_cancelled_and_the_claim_released(
+    pool: AsyncConnectionPool, database: str
+) -> None:
+    chat = BlockingChat()
+    agent = agent_with(pool, settings_for(database), chat)
+    created = await service.create_ticket(pool, new_ticket(ORDER_STATUS))
+
+    task = asyncio.create_task(
+        service.process_ticket(pool, agent, created.ticket.id, demo_mode=False)
+    )
+    await asyncio.wait_for(chat.started.wait(), timeout=10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    async with pool.connection() as conn:
+        cursor = await conn.execute(
+            "SELECT status FROM tickets WHERE id = %s", (created.ticket.id,)
+        )
+        assert await cursor.fetchone() == ("received",)
+    ((kind, status, error_type, duration_ms),) = await runs_of(pool, created.ticket.id)
+    assert (kind, status, error_type) == ("process", "cancelled", None)
+    assert duration_ms is not None
+    trace = await asyncio.to_thread(fetch_trace, database, created.ticket.id)
+    assert steps_of(trace["runs"][0]) == [("classify", "error")]
+    assert trace["runs"][0]["steps"][0]["error_type"] == "CancelledError"
+
+
+@pytest.mark.asyncio
+async def test_the_repair_branch_saves_one_resume_run_with_finalize_and_answers_409(
+    pool: AsyncConnectionPool, database: str
+) -> None:
+    paused = await processed(
+        pool, mock_agent(pool, database), new_ticket(REFUND, email=REFUND_EMAIL)
+    )
+    payload = ResumePayload(
+        decision=HumanDecision(action="edit", reply_text="Edited by staff."),
+        decided_by="staff",
+        decided_at=datetime.now(UTC),
+    )
+    agent = mock_agent(pool, database)
+    await agent.graph.ainvoke(
+        Command(resume=payload.model_dump(mode="json")),
+        thread_config(str(paused.id)),
+        interrupt_after=["human_approval"],
+    )
+
+    def decide_then_trace() -> tuple[int, dict[str, Any]]:
+        with dashboard_client(create_app(settings_for(database))) as client:
+            response = client.post(
+                f"/tickets/{paused.id}/decision", json={"action": "reject"}, headers=ACTOR_HEADERS
+            )
+            body: dict[str, Any] = client.get(f"/tickets/{paused.id}/trace").json()
+            return response.status_code, body
+
+    status_code, trace = await asyncio.to_thread(decide_then_trace)
+
+    assert status_code == 409
+    first, second = trace["runs"]
+    assert (first["kind"], first["status"]) == ("process", "awaiting_approval")
+    assert (second["kind"], second["status"]) == ("resume", "approved")
+    assert steps_of(second) == [("finalize", "ok")]

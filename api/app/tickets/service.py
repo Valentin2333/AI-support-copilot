@@ -168,7 +168,7 @@ async def _run_traced_agent(
     try:
         with ticket_scope(str(ticket_id)), run_scope(run):
             outcome = await agent.start(ticket_input(claimed))
-            run.finish(outcome.status)
+            run.stop_clock()
     except AgentNodeError as error:
         return await asyncio.shield(
             _fail(pool, ticket_id, error.safe_message, error.failure_reason)
@@ -181,7 +181,13 @@ async def _run_traced_agent(
         return await asyncio.shield(_fail(pool, ticket_id, message))
 
     columns = outcome_columns(outcome, claimed.source, demo_mode=demo_mode)
-    return await asyncio.shield(_save(pool, ticket_id, columns))
+    try:
+        saved = await asyncio.shield(_save(pool, ticket_id, columns))
+    except BaseException as error:
+        run.fail(error)
+        raise
+    run.finish(outcome.status)
+    return saved
 
 
 async def unprocessed_webhook_tickets(
@@ -209,6 +215,11 @@ async def decide_ticket(
         return await _decide(
             pool, agent, ticket_id, decision, runs, decided_by=decided_by, demo_mode=demo_mode
         )
+    except BaseException as error:
+        for run in runs:
+            if run.is_open:
+                run.fail(error)
+        raise
     finally:
         for run in runs:
             if run.steps:
@@ -235,23 +246,25 @@ async def _decide(
         try:
             with run_scope(_new_run(runs, ticket_id)) as run:
                 outcome = await agent.resume(str(ticket_id), decision, decided_by)
-                run.finish(outcome.status)
+                run.stop_clock()
+            repaired = False
         except NotAwaitingApproval:
             with run_scope(_new_run(runs, ticket_id)) as run:
                 outcome = await _finished_outcome(agent, ticket_id)
-                run.finish(outcome.status)
-            await repository.update_ticket(
-                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
-            )
+                run.stop_clock()
+            repaired = True
+        await repository.update_ticket(
+            conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
+        )
+        if repaired:
             logger.warning("Ticket %s: row repaired from its finished agent run", ticket_id)
-        else:
-            await repository.update_ticket(
-                conn, ticket_id, decision_columns(outcome, source, demo_mode=demo_mode)
-            )
-            return await _require_ticket(conn, ticket_id)
-    raise TicketNotAwaitingApproval(
-        outcome.status, f"ticket was already decided ({outcome.status})"
-    )
+        ticket = await _require_ticket(conn, ticket_id)
+    run.finish(outcome.status)
+    if repaired:
+        raise TicketNotAwaitingApproval(
+            outcome.status, f"ticket was already decided ({outcome.status})"
+        )
+    return ticket
 
 
 def _new_run(runs: list[RunTrace], ticket_id: UUID) -> RunTrace:

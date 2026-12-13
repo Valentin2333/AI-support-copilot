@@ -4,7 +4,7 @@ CREATE TABLE agent_runs (
     kind        text NOT NULL CHECK (kind IN ('process', 'reprocess', 'resume')),
     status      text NOT NULL CHECK (status IN (
                     'running', 'awaiting_approval', 'auto_approved', 'approved', 'rejected',
-                    'failed')),
+                    'failed', 'cancelled')),
     error_type  text CHECK (length(error_type) <= 100),
     started_at  timestamptz NOT NULL,
     duration_ms integer CHECK (duration_ms >= 0),

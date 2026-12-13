@@ -71,9 +71,9 @@ class TraceRun(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "description": (
-                "One pass of the agent over the ticket: 'process' for the first run, "
-                "'reprocess' for a later run on the same ticket, 'resume' for the run after "
-                "a human decision."
+                "One pass of the agent over the ticket: 'process' for the first recorded run, "
+                "'reprocess' for a later processing run on the same ticket, 'resume' for the "
+                "run after a human decision."
             )
         },
     )
@@ -82,15 +82,24 @@ class TraceRun(BaseModel):
     kind: RunKind
     status: RunStatus = Field(
         description=(
-            "The ticket status this run ended in. 'running' while it runs, or if the API "
-            "stopped before it ended."
+            "How the run ended: the ticket status it produced (awaiting_approval, "
+            "auto_approved, approved, rejected), or 'failed' when a step, saving the result or "
+            "the API failed (error_type says which; 'Abandoned' for a run the API never "
+            "finished, closed when the ticket ran again), or 'cancelled' when the API stopped it "
+            "on shutdown (a processing run's ticket goes back to received; a resume run's "
+            "ticket stays awaiting approval). 'running' while it runs."
         )
     )
     error_type: str | None = Field(
         description="When failed: the failing step's error class, or the run's own."
     )
     started_at: datetime
-    duration_ms: int | None = Field(description="Null while running.")
+    duration_ms: int | None = Field(
+        description=(
+            "Null while running. Agent time only, not the time spent saving the result. For "
+            "an abandoned run: the time until its last logged LLM call, or 0."
+        )
+    )
     steps: list[TraceStep] = Field(description="In the order they ran.")
 
 
@@ -144,9 +153,23 @@ class TraceTotals(BaseModel):
     total_tokens: int
     tokens_estimated: bool = Field(description="True if any count is a mock-mode estimate.")
     cost_usd: float | None = Field(
-        description="Sum of the costs; null if any attempt with tokens has an unknown price."
+        description=(
+            "Sum of the costs; null if any attempt has an unknown price (see "
+            "calls_without_cost), never 0 for an unknown price."
+        )
     )
-    calls_without_cost: int = Field(description="Attempts with tokens but no known price.")
+    known_cost_usd: float = Field(
+        description=(
+            "Sum of the known per-attempt costs (0 when none is known). Equals cost_usd when "
+            "every price is known; a lower bound when cost_usd is null."
+        )
+    )
+    calls_without_cost: int = Field(
+        description=(
+            "Attempts with no known price that may have cost something: those with tokens, "
+            "and successful ones that reported neither usage nor price."
+        )
+    )
 
 
 class TicketTrace(BaseModel):
