@@ -1,28 +1,38 @@
 import csv
 import io
 import json
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
-from evals.calibration_stats import agreement, quadratic_kappa, spearman
-from evals.dataset import load_cases
+from evals.calibration_stats import agreement, kappa_interval, quadratic_kappa, spearman
+from evals.dataset import EvalCase, load_cases
 from evals.judge import CRITERIA, JUDGE_SYSTEM
 from evals.judge_calibration import (
     KEY_JSON,
     SHEET_CSV,
     SHEET_MD,
+    UNSTABLE,
     CalibrationError,
+    Candidate,
+    RecordView,
     judge_rubric,
+    kappa_cell,
     load_key,
     main,
     make_sheet,
+    pick_sample,
     read_sheet,
+    reading,
     store_rules,
 )
+from evals.runner import ticket_digest, ticket_for
 
-CATEGORIES_WANTED = 7
+PER_CATEGORY = 7
+JUDGED_RUN = "main"
 
 
 def secret(case_id: str, criterion: str) -> str:
@@ -38,14 +48,15 @@ def judge_scores(index: int) -> dict[str, int]:
     }
 
 
-def case_entry(case_id: str, category: str, index: int, *, mock: bool = False) -> dict[str, Any]:
+def case_entry(case: EvalCase, index: int, *, mock: bool = False) -> dict[str, Any]:
     scores = judge_scores(index)
-    verdict = {c: {"score": scores[c], "justification": secret(case_id, c)} for c in CRITERIA}
+    verdict = {c: {"score": scores[c], "justification": secret(case.id, c)} for c in CRITERIA}
     return {
         "record": {
-            "case_id": case_id,
+            "case_id": case.id,
             "status": "awaiting_approval",
-            "draft_reply": f"Hello, thanks for writing about {case_id}. A colleague will check.",
+            "ticket_sha256": ticket_digest(ticket_for(case)),
+            "draft_reply": "Hello, thanks for writing. A colleague will check and reply.",
             "final_reply": None,
             "cited_chunks": ["shipping-and-delivery#tracking-your-order"],
             "cited_texts": ["You get an email with a tracking link as soon as your order leaves."],
@@ -57,21 +68,21 @@ def case_entry(case_id: str, category: str, index: int, *, mock: bool = False) -
                 "verdict": verdict,
             },
         },
-        "score": {"expected_category": category},
+        "score": {"expected_category": case.expected_category},
     }
 
 
-def sample_ids() -> list[tuple[str, str]]:
-    picked: dict[str, list[str]] = {}
+def sample_cases() -> list[EvalCase]:
+    picked: dict[str, list[EvalCase]] = {}
     for case in load_cases():
         bucket = picked.setdefault(case.expected_category, [])
-        if len(bucket) < CATEGORIES_WANTED:
-            bucket.append(case.id)
-    return [(case_id, category) for category, ids in picked.items() for case_id in ids]
+        if len(bucket) < PER_CATEGORY:
+            bucket.append(case)
+    return [case for cases in picked.values() for case in cases]
 
 
 def write_report(tmp_path: Path, *, mode: str = "real", **overrides: Any) -> Path:
-    entries = [case_entry(i, c, n, mock=mode == "mock") for n, (i, c) in enumerate(sample_ids())]
+    entries = [case_entry(c, n, mock=mode == "mock") for n, c in enumerate(sample_cases())]
     scripted = {**entries[0], "record": {**entries[0]["record"], "judge": None}}
     report = {
         "meta": {
@@ -80,6 +91,7 @@ def write_report(tmp_path: Path, *, mode: str = "real", **overrides: Any) -> Pat
             "agent_model": "openrouter/test/agent",
             "judge_model": "openrouter/test/judge",
             "judge_mock": mode == "mock",
+            "fallback_model": None,
             "dataset": "evals/dataset/tickets.jsonl",
             "heldout_dataset": "evals/dataset/heldout.jsonl",
             "git_commit": "abc1234",
@@ -95,20 +107,29 @@ def write_report(tmp_path: Path, *, mode: str = "real", **overrides: Any) -> Pat
     return path
 
 
+def edit_report(path: Path, change: Any) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def read_csv(path: Path) -> list[dict[str, str]]:
-    text = path.read_text(encoding="utf-8-sig")
-    sep = ";" if text.startswith('"case_id";') else ","
+    text = path.read_bytes().decode("utf-8-sig")
+    sep = next(
+        s
+        for s in (",", ";", "\t")
+        if text.startswith(f'"sheet_id"{s}') or text.startswith(f"sheet_id{s}")
+    )
     return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=sep))
 
 
 def fill(sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",") -> Path:
     rows = read_csv(sheet)
-    headers = list(rows[0])
     for row in rows:
-        for header in headers:
+        for header in list(row):
             for criterion in CRITERIA:
                 if header.startswith(f"{criterion} (1-5)"):
-                    row[header] = scores[row["case_id"]][criterion]
+                    row[header] = scores[row["sheet_id"]][criterion]
                 if header.startswith(f"{criterion} reason"):
                     row[header] = f"human says {criterion}"
     filled = sheet.with_name("filled.csv")
@@ -127,9 +148,24 @@ def write_rows(path: Path, rows: list[dict[str, str]], *, sep: str = ",") -> Non
 def judge_as_text(key_path: Path, shift: int = 0) -> dict[str, dict[str, str]]:
     key = load_key(key_path)
     return {
-        case.case_id: {c: str(min(5, max(1, case.scores[c] + shift))) for c in CRITERIA}
+        case.sheet_id: {c: str(min(5, max(1, case.scores[c] + shift))) for c in CRITERIA}
         for case in key.cases
     }
+
+
+def candidate(case_id: str, category: str, total: int) -> Candidate:
+    base, extra = divmod(total, 4)
+    scores = {c: base + (1 if i < extra else 0) for i, c in enumerate(CRITERIA)}
+    return Candidate(
+        case_id=case_id,
+        category=category,
+        pass_name=JUDGED_RUN,
+        record=RecordView(case_id=case_id, status="awaiting_approval"),
+        reply="Hello",
+        reply_shown="draft a person would approve",
+        scores=scores,
+        reasons=dict.fromkeys(CRITERIA, "reason"),
+    )
 
 
 def test_quadratic_kappa_matches_scikit_learn() -> None:
@@ -172,6 +208,40 @@ def test_agreement_rejects_scores_off_the_scale() -> None:
         agreement([0, 3], [3, 3])
 
 
+def test_the_bootstrap_interval_is_reproducible_with_a_seed() -> None:
+    human = np.array([1, 2, 3, 4, 5, 3, 4, 2, 5, 4, 3, 1, 2, 5, 4])
+    judge = np.array([2, 2, 3, 5, 4, 3, 4, 3, 5, 5, 2, 1, 3, 4, 4])
+
+    assert kappa_interval(human, judge, seed=7) == kappa_interval(human, judge, seed=7)
+    assert kappa_interval(human, judge, seed=7) != kappa_interval(human, judge, seed=8)
+
+
+def test_the_point_estimate_lies_inside_its_interval() -> None:
+    human = [1, 2, 3, 4, 5, 3, 4, 2, 5, 4, 3, 1, 2, 5, 4, 3, 2, 4, 5, 1]
+    judge = [2, 2, 3, 5, 4, 3, 4, 3, 5, 5, 2, 1, 3, 4, 4, 3, 2, 5, 5, 2]
+
+    result = agreement(human, judge, seed=1)
+
+    assert result.kappa is not None
+    assert result.kappa_low is not None
+    assert result.kappa_high is not None
+    assert result.kappa_low <= result.kappa <= result.kappa_high
+
+
+def test_a_skewed_criterion_has_no_interval_and_is_read_from_exact_agreement() -> None:
+    human = [4] + [5] * 19
+    judge = [5, 4] + [5] * 18
+
+    result = agreement(human, judge)
+
+    assert result.kappa is not None
+    assert result.kappa_low is None
+    assert result.kappa_high is None
+    assert result.exact == 0.9
+    assert kappa_cell(result) == UNSTABLE
+    assert reading(result) == "agrees on most replies (kappa not meaningful here)"
+
+
 def test_the_sheet_rubric_is_the_judge_prompt_rubric() -> None:
     rubric = judge_rubric()
 
@@ -189,17 +259,32 @@ def test_the_sheet_is_blind_and_the_key_holds_the_judge_scores(tmp_path: Path) -
     csv_text = (tmp_path / "sheet" / SHEET_CSV).read_text(encoding="utf-8-sig")
     md_text = (tmp_path / "sheet" / SHEET_MD).read_text(encoding="utf-8")
     key_text = (tmp_path / "sheet" / KEY_JSON).read_text(encoding="utf-8")
-    assert "JUDGE-REASON" not in csv_text
-    assert "JUDGE-REASON" not in md_text
+    assert "JUDGE-REASON" not in csv_text + md_text
     assert "openrouter/test/judge" not in csv_text + md_text
+    assert not any(c.case_id in csv_text + md_text for c in key.cases)
     assert key_text.count("JUDGE-REASON") == 12 * len(CRITERIA)
     rows = read_csv(tmp_path / "sheet" / SHEET_CSV)
-    assert len(rows) == 12
-    assert {row["case_id"] for row in rows} == {c.case_id for c in key.cases}
+    assert [row["sheet_id"] for row in rows] == [f"R{n:02d}" for n in range(1, 13)]
+    assert [c.sheet_id for c in key.cases] == [row["sheet_id"] for row in rows]
     assert all(row["ticket"].startswith("From: ") and "Subject: " in row["ticket"] for row in rows)
     score_headers = [h for h in rows[0] if "(1-5)" in h]
     assert len(score_headers) == len(CRITERIA)
     assert all(row[h] == "" for row in rows for h in score_headers)
+
+
+def test_the_sheet_shows_text_as_the_judge_saw_it(tmp_path: Path) -> None:
+    report = write_report(tmp_path)
+
+    def hide_characters(data: dict[str, Any]) -> None:
+        for case in data["passes"][0]["cases"]:
+            case["record"]["draft_reply"] = "Hel​lo, we will check."
+
+    edit_report(report, hide_characters)
+
+    make_sheet(report, tmp_path / "sheet", size=3)
+
+    rows = read_csv(tmp_path / "sheet" / SHEET_CSV)
+    assert all(row["reply"] == "Hello, we will check." for row in rows)
 
 
 def test_the_sample_covers_every_category_and_both_ends_of_the_judge_scale(
@@ -218,6 +303,19 @@ def test_the_sample_covers_every_category_and_both_ends_of_the_judge_scale(
     picked = [sum(c.scores.values()) for c in key.cases]
     assert min(picked) == min(totals)
     assert max(picked) == max(totals)
+
+
+def test_the_sample_is_balanced_across_categories() -> None:
+    categories = ["a", "b", "c", "d", "e", "f"]
+    pool = [candidate(f"{k}-{n}", k, 12) for k in categories for n in range(6)]
+    pool += [candidate("a-low", "a", 4), candidate("b-high", "b", 20)]
+
+    sample = pick_sample(pool, 9, seed=0)
+
+    counts = Counter(c.category for c in sample)
+    assert set(counts) == set(categories)
+    assert max(counts.values()) - min(counts.values()) <= 1
+    assert {"a-low", "b-high"} <= {c.case_id for c in sample}
 
 
 def test_the_same_seed_gives_the_same_sheet(tmp_path: Path) -> None:
@@ -241,9 +339,7 @@ def test_a_mock_report_is_refused_unless_allowed(tmp_path: Path) -> None:
 
 def test_a_mock_judge_result_inside_a_real_report_is_refused(tmp_path: Path) -> None:
     report = write_report(tmp_path)
-    data = json.loads(report.read_text(encoding="utf-8"))
-    data["passes"][0]["cases"][3]["record"]["judge"]["mock"] = True
-    report.write_text(json.dumps(data), encoding="utf-8")
+    edit_report(report, lambda d: d["passes"][0]["cases"][3]["record"]["judge"].update(mock=True))
 
     with pytest.raises(CalibrationError, match="mock mode"):
         make_sheet(report, tmp_path / "sheet")
@@ -252,6 +348,36 @@ def test_a_mock_judge_result_inside_a_real_report_is_refused(tmp_path: Path) -> 
 def test_a_run_without_a_judge_is_refused(tmp_path: Path) -> None:
     with pytest.raises(CalibrationError, match="no-judge"):
         make_sheet(write_report(tmp_path, judge_model=None), tmp_path / "sheet")
+
+
+def test_a_run_with_a_fallback_model_is_refused(tmp_path: Path) -> None:
+    report = write_report(tmp_path, fallback_model="openrouter/other/model")
+
+    with pytest.raises(CalibrationError, match="fallback model"):
+        make_sheet(report, tmp_path / "sheet")
+
+
+def test_a_ticket_that_changed_since_the_run_is_refused(tmp_path: Path) -> None:
+    report = write_report(tmp_path)
+    edit_report(report, lambda d: d["passes"][0]["cases"][2]["record"].update(ticket_sha256="0"))
+
+    with pytest.raises(CalibrationError, match="differs from what the run used"):
+        make_sheet(report, tmp_path / "sheet")
+
+
+def test_a_report_without_ticket_hashes_is_refused(tmp_path: Path) -> None:
+    report = write_report(tmp_path)
+    edit_report(report, lambda d: d["passes"][0]["cases"][0]["record"].pop("ticket_sha256"))
+
+    with pytest.raises(CalibrationError, match="predates ticket hashes"):
+        make_sheet(report, tmp_path / "sheet")
+
+
+def test_a_missing_dataset_file_is_an_error_not_a_fallback(tmp_path: Path) -> None:
+    report = write_report(tmp_path, dataset="evals/dataset/elsewhere.jsonl")
+
+    with pytest.raises(CalibrationError, match="is not here"):
+        make_sheet(report, tmp_path / "sheet")
 
 
 def test_an_existing_sheet_is_never_overwritten_by_accident(tmp_path: Path) -> None:
@@ -263,17 +389,22 @@ def test_an_existing_sheet_is_never_overwritten_by_accident(tmp_path: Path) -> N
     make_sheet(report, tmp_path / "sheet", size=5, force=True)
 
 
-def test_cells_that_a_spreadsheet_would_run_as_formulas_are_defused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
+def test_cells_that_a_spreadsheet_would_run_as_formulas_are_defused(
+    tmp_path: Path, start: str
+) -> None:
     report = write_report(tmp_path)
-    data = json.loads(report.read_text(encoding="utf-8"))
-    for case in data["passes"][0]["cases"]:
-        case["record"]["draft_reply"] = '=HYPERLINK("https://evil.example","click")'
-    report.write_text(json.dumps(data), encoding="utf-8")
+
+    def formula(data: dict[str, Any]) -> None:
+        for case in data["passes"][0]["cases"]:
+            case["record"]["draft_reply"] = f'{start}HYPERLINK("https://evil.example","x")'
+
+    edit_report(report, formula)
 
     make_sheet(report, tmp_path / "sheet", size=3)
 
     rows = read_csv(tmp_path / "sheet" / SHEET_CSV)
-    assert all(row["reply"].startswith("'=HYPERLINK") for row in rows)
+    assert all(row["reply"].startswith(f"'{start}HYPERLINK") for row in rows)
 
 
 def test_matching_scores_give_perfect_agreement_and_a_report(tmp_path: Path) -> None:
@@ -292,10 +423,13 @@ def test_matching_scores_give_perfect_agreement_and_a_report(tmp_path: Path) -> 
     assert "None: the judge and the person gave the same score everywhere." in doc
 
 
-def test_a_generous_judge_shows_a_positive_difference_and_both_reasons(tmp_path: Path) -> None:
-    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
+@pytest.mark.parametrize("sep", [";", "\t"])
+def test_a_generous_judge_shows_a_positive_difference_and_both_reasons(
+    tmp_path: Path, sep: str
+) -> None:
+    key = make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
     key_path = tmp_path / "sheet" / KEY_JSON
-    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path, shift=-2), sep=";")
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path, shift=-2), sep=sep)
     out = tmp_path / "calibration.md"
 
     assert main(["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]) == 0
@@ -305,19 +439,20 @@ def test_a_generous_judge_shows_a_positive_difference_and_both_reasons(tmp_path:
     assert "| +2.00 |" in doc
     assert "judge more generous" in doc
     assert "human says tone" in doc
-    assert "JUDGE-REASON-tone-" in doc
+    tone = key.cases[0]
+    assert f"`{secret(tone.case_id, 'tone')}`" in doc
 
 
 def test_the_sheet_is_validated_before_anything_is_computed(tmp_path: Path) -> None:
     key = make_sheet(write_report(tmp_path), tmp_path / "sheet", size=4)
-    ids = [c.case_id for c in key.cases]
+    ids = [c.sheet_id for c in key.cases]
     scores = judge_as_text(tmp_path / "sheet" / KEY_JSON)
     scores[ids[0]]["grounded"] = ""
     scores[ids[1]]["tone"] = "6"
     scores[ids[2]]["answers_question"] = "good"
     filled = fill(tmp_path / "sheet" / SHEET_CSV, scores)
-    rows = [row for row in read_csv(filled) if row["case_id"] != ids[3]]
-    rows.append({**rows[0], "case_id": "not-a-case"})
+    rows = [row for row in read_csv(filled) if row["sheet_id"] != ids[3]]
+    rows.append({**rows[0], "sheet_id": "R99"})
     write_rows(filled, rows)
 
     with pytest.raises(CalibrationError) as raised:
@@ -327,7 +462,7 @@ def test_the_sheet_is_validated_before_anything_is_computed(tmp_path: Path) -> N
     assert f"{ids[0]}: grounded must be a whole number 1-5 (empty)" in message
     assert f"{ids[1]}: tone must be a whole number 1-5 ('6')" in message
     assert f"{ids[2]}: answers_question must be a whole number 1-5 ('good')" in message
-    assert "'not-a-case' is not in the key" in message
+    assert "'R99' is not in the key" in message
     assert f"{ids[3]}: missing from the sheet" in message
 
 
@@ -344,9 +479,9 @@ def test_duplicate_rows_are_rejected(tmp_path: Path) -> None:
 def test_spreadsheet_number_formats_and_a_non_utf8_save_are_accepted(tmp_path: Path) -> None:
     key = make_sheet(write_report(tmp_path), tmp_path / "sheet", size=3)
     scores: dict[str, dict[str, str]] = {
-        c.case_id: dict.fromkeys(CRITERIA, " 4.0 ") for c in key.cases
+        c.sheet_id: dict.fromkeys(CRITERIA, " 4.0 ") for c in key.cases
     }
-    scores[key.cases[0].case_id]["tone"] = "4,0"
+    scores[key.cases[0].sheet_id]["tone"] = "4,0"
     filled = fill(tmp_path / "sheet" / SHEET_CSV, scores)
     text = filled.read_text(encoding="utf-8-sig").replace("human says tone", "très bien")
     filled.write_bytes(text.encode("cp1252", errors="replace"))
@@ -378,6 +513,6 @@ def test_the_cli_builds_a_sheet_without_printing_judge_scores(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "Sheet with 6 cases" in out
+    assert "Sheet with 6 replies" in out
     assert "JUDGE-REASON" not in out
     assert (tmp_path / "sheet" / SHEET_CSV).exists()

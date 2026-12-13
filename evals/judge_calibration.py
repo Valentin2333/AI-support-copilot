@@ -1,6 +1,7 @@
 import argparse
 import csv
 import io
+import locale
 import random
 import re
 import sys
@@ -11,11 +12,13 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent.safety import strip_format_chars
 from evals import REPO_ROOT
 from evals.calibration_stats import Agreement, agreement
-from evals.dataset import DATASET_PATH, HELDOUT_PATH, EvalCase, load_cases
+from evals.dataset import EvalCase, load_cases
 from evals.judge import CRITERIA, JUDGE_SYSTEM, Criterion, JudgeResult
 from evals.report import table
+from evals.runner import ticket_digest, ticket_for
 
 SHEET_CSV = "judge-calibration-sheet.csv"
 SHEET_MD = "judge-calibration-sheet.md"
@@ -27,8 +30,10 @@ FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 KAPPA_GOOD = 0.6
 KAPPA_MODERATE = 0.4
+EXACT_GOOD = 0.8
 WITHIN_ONE_GOOD = 0.9
 BIAS_LIMIT = 0.5
+UNSTABLE = "unstable (too little variation)"
 
 TAG_NAMES = {"order": "the order facts", "policies": "the cited policies"}
 
@@ -40,6 +45,7 @@ class CalibrationError(ValueError):
 class RecordView(BaseModel):
     case_id: str
     status: str
+    ticket_sha256: str | None = None
     draft_reply: str | None = None
     final_reply: str | None = None
     cited_chunks: list[str] = Field(default_factory=list)
@@ -68,6 +74,7 @@ class MetaView(BaseModel):
     agent_model: str
     judge_model: str | None
     judge_mock: bool
+    fallback_model: str | None = None
     dataset: str
     heldout_dataset: str | None = None
     git_commit: str | None = None
@@ -96,6 +103,7 @@ class Candidate(BaseModel):
 class KeyCase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    sheet_id: str
     case_id: str
     category: str
     pass_name: str
@@ -120,7 +128,7 @@ class CalibrationKey(BaseModel):
 
 
 class HumanScore(BaseModel):
-    case_id: str
+    sheet_id: str
     scores: dict[Criterion, int]
     reasons: dict[Criterion, str]
 
@@ -131,6 +139,7 @@ class CriterionResult(BaseModel):
 
 
 class Disagreement(BaseModel):
+    sheet_id: str
     case_id: str
     category: str
     criterion: Criterion
@@ -183,6 +192,10 @@ def reason_header(criterion: Criterion) -> str:
     return f"{criterion} reason (optional)"
 
 
+def sheet_id(number: int) -> str:
+    return f"R{number:02d}"
+
+
 def load_report(path: Path) -> ReportView:
     try:
         return ReportView.model_validate_json(path.read_text(encoding="utf-8"))
@@ -191,8 +204,14 @@ def load_report(path: Path) -> ReportView:
 
 
 def candidates(report: ReportView, *, allow_mock: bool) -> list[Candidate]:
-    if report.meta.judge_model is None:
+    meta = report.meta
+    if meta.judge_model is None:
         raise CalibrationError("this run has no judge scores (it was made with --no-judge)")
+    if meta.fallback_model:
+        raise CalibrationError(
+            f"the run had a fallback model ({meta.fallback_model}), so some judge scores "
+            "may come from it. Rerun with LLM_FALLBACK_MODEL set to empty."
+        )
     found: list[Candidate] = []
     for run_pass in report.passes:
         if run_pass.name not in JUDGED_PASSES:
@@ -201,7 +220,7 @@ def candidates(report: ReportView, *, allow_mock: bool) -> list[Candidate]:
             candidate = as_candidate(run_pass.name, case)
             if candidate is not None:
                 found.append(candidate)
-    mock = report.meta.mode == "mock" or report.meta.judge_mock
+    mock = meta.mode == "mock" or meta.judge_mock
     if not allow_mock and (mock or any(c.record.judge and c.record.judge.mock for c in found)):
         raise CalibrationError(
             "this report was judged in mock mode: its judge scores come from a heuristic, "
@@ -263,21 +282,53 @@ def pick_sample(pool: Sequence[Candidate], size: int, *, seed: int) -> list[Cand
 
 
 def ticket_lookup(meta: MetaView) -> dict[str, EvalCase]:
-    paths = [dataset_path(meta.dataset, DATASET_PATH)]
+    paths = [dataset_path(meta.dataset)]
     if meta.heldout_dataset:
-        paths.append(dataset_path(meta.heldout_dataset, HELDOUT_PATH))
+        paths.append(dataset_path(meta.heldout_dataset))
     return {case.id: case for path in paths for case in load_cases(path)}
 
 
-def dataset_path(recorded: str, default: Path) -> Path:
+def dataset_path(recorded: str) -> Path:
     path = Path(recorded)
     path = path if path.is_absolute() else REPO_ROOT / path
-    return path if path.exists() else default
+    if not path.exists():
+        raise CalibrationError(
+            f"the run's dataset {recorded} is not here ({path}); build the sheet from a "
+            "checkout that has it"
+        )
+    return path
+
+
+def check_tickets(pool: Sequence[Candidate], tickets: Mapping[str, EvalCase]) -> None:
+    unknown = sorted(c.case_id for c in pool if c.case_id not in tickets)
+    if unknown:
+        raise CalibrationError(f"cases not in the dataset: {', '.join(unknown)}")
+    unhashed = sorted(c.case_id for c in pool if c.record.ticket_sha256 is None)
+    if unhashed:
+        raise CalibrationError(
+            "the report does not record which ticket text each case ran on (it predates "
+            "ticket hashes); make a new run"
+        )
+    changed = sorted(
+        c.case_id
+        for c in pool
+        if c.record.ticket_sha256 != ticket_digest(ticket_for(tickets[c.case_id]))
+    )
+    if changed:
+        raise CalibrationError(
+            "the dataset's text differs from what the run used for: "
+            + ", ".join(changed)
+            + ". Build the sheet from the commit the run was made on."
+        )
+
+
+def shown(text: str) -> str:
+    return strip_format_chars(text)
 
 
 def ticket_text(case: EvalCase) -> str:
     sender = f"{case.email.name} <{case.email.from_}>" if case.email.name else case.email.from_
-    return f"From: {sender}\nSubject: {case.email.subject}\n\n{case.email.body}"
+    return shown(f"From: {sender}\nSubject: {case.email.subject}\n\n{case.email.body}")
 
 
 def policies_text(record: RecordView) -> str:
@@ -285,13 +336,13 @@ def policies_text(record: RecordView) -> str:
         return "(no policy cited)"
     ids = record.cited_chunks + [""] * (len(record.cited_texts) - len(record.cited_chunks))
     return "\n\n".join(
-        f"[{chunk}]\n{text}" if chunk else text
+        f"[{chunk}]\n{shown(text)}" if chunk else shown(text)
         for chunk, text in zip(ids, record.cited_texts, strict=True)
     )
 
 
 def facts_text(record: RecordView) -> str:
-    return record.order_facts.strip() or "(no order facts)"
+    return shown(record.order_facts.strip()) or "(no order facts)"
 
 
 def safe_cell(text: str) -> str:
@@ -302,15 +353,15 @@ def sheet_rows(
     sample: Sequence[Candidate], tickets: Mapping[str, EvalCase]
 ) -> tuple[list[str], list[list[str]]]:
     rubric = judge_rubric()
-    headers = ["case_id", "ticket", "reply", "reply_shown", "cited_policies", "order_facts"]
+    headers = ["sheet_id", "ticket", "reply", "reply_shown", "cited_policies", "order_facts"]
     for criterion in CRITERIA:
         headers += [score_header(criterion, rubric), reason_header(criterion)]
     rows = []
-    for candidate in sample:
+    for number, candidate in enumerate(sample, start=1):
         row = [
-            candidate.case_id,
+            sheet_id(number),
             ticket_text(tickets[candidate.case_id]),
-            candidate.reply,
+            shown(candidate.reply),
             candidate.reply_shown,
             policies_text(candidate.record),
             facts_text(candidate.record),
@@ -333,6 +384,16 @@ def fence(text: str) -> str:
     return f"{marks}text\n{text}\n{marks}"
 
 
+def code_span(text: str) -> str:
+    flat = " ".join(text.split())
+    if not flat:
+        return ""
+    longest = max((len(run) for run in re.findall(r"`+", flat)), default=0)
+    marks = "`" * (longest + 1)
+    padded = f" {flat} " if flat.startswith("`") or flat.endswith("`") else flat
+    return f"{marks}{padded}{marks}"
+
+
 def sheet_markdown(sample: Sequence[Candidate], tickets: Mapping[str, EvalCase]) -> str:
     rubric = judge_rubric()
     lines = [
@@ -343,6 +404,10 @@ def sheet_markdown(sample: Sequence[Candidate], tickets: Mapping[str, EvalCase])
         "reading). Score the reply against the customer's email, the order facts and the "
         "cited policies shown with it. Do not open the key file until every score is in.",
         "",
+        "All text is shown as the judge received it: Unicode-normalised (NFKC), with "
+        "invisible formatting characters such as zero-width spaces removed. The judge also "
+        "saw `<` written as `&lt;`, which changes nothing it could read.",
+        "",
         store_rules(),
         "",
         table(["Criterion", "What 1 to 5 measures"], [(f"`{c}`", rubric[c]) for c in CRITERIA]),
@@ -352,7 +417,7 @@ def sheet_markdown(sample: Sequence[Candidate], tickets: Mapping[str, EvalCase])
         record = candidate.record
         lines += [
             "",
-            f"## {number}. `{candidate.case_id}`",
+            f"## {sheet_id(number)}",
             "",
             "**Customer email**",
             "",
@@ -360,7 +425,7 @@ def sheet_markdown(sample: Sequence[Candidate], tickets: Mapping[str, EvalCase])
             "",
             f"**Reply** ({candidate.reply_shown})",
             "",
-            fence(candidate.reply),
+            fence(shown(candidate.reply)),
             "",
             "**Order facts**",
             "",
@@ -392,6 +457,7 @@ def build_key(
         seed=seed,
         cases=[
             KeyCase(
+                sheet_id=sheet_id(number),
                 case_id=c.case_id,
                 category=c.category,
                 pass_name=c.pass_name,
@@ -399,7 +465,7 @@ def build_key(
                 scores=c.scores,
                 reasons=c.reasons,
             )
-            for c in sample
+            for number, c in enumerate(sample, start=1)
         ],
     )
 
@@ -424,9 +490,7 @@ def make_sheet(
     report = load_report(report_path)
     pool = candidates(report, allow_mock=allow_mock)
     tickets = ticket_lookup(report.meta)
-    unknown = sorted(c.case_id for c in pool if c.case_id not in tickets)
-    if unknown:
-        raise CalibrationError(f"cases not in the dataset: {', '.join(unknown)}")
+    check_tickets(pool, tickets)
     sample = pick_sample(pool, size, seed=seed)
     out_dir.mkdir(parents=True, exist_ok=True)
     headers, rows = sheet_rows(sample, tickets)
@@ -448,16 +512,20 @@ def decode(raw: bytes) -> str:
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        print("Warning: the sheet is not UTF-8; reasons may show odd characters.")
+        pass
+    print("Warning: the sheet is not UTF-8; save it as CSV UTF-8 if reasons look wrong.")
+    try:
+        return raw.decode(locale.getpreferredencoding(False))
+    except (UnicodeDecodeError, LookupError):
         return raw.decode("cp1252", errors="replace")
 
 
 def read_table(text: str) -> tuple[list[str], list[list[str]]]:
     for sep in DELIMITERS:
         rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=sep))
-        if rows and rows[0] and rows[0][0].strip() == "case_id":
+        if rows and rows[0] and rows[0][0].strip() == "sheet_id":
             return [h.strip() for h in rows[0]], rows[1:]
-    raise CalibrationError("the sheet's first column must be case_id (is this the right file?)")
+    raise CalibrationError("the sheet's first column must be sheet_id (is this the right file?)")
 
 
 def find_column(headers: Sequence[str], prefix: str) -> int | None:
@@ -492,43 +560,43 @@ def read_sheet(path: Path, key: CalibrationKey) -> list[HumanScore]:
         reason_columns[criterion] = find_column(headers, f"{criterion} reason")
     if errors:
         raise CalibrationError("; ".join(errors))
-    expected = [c.case_id for c in key.cases]
+    expected = [c.sheet_id for c in key.cases]
     seen: dict[str, HumanScore] = {}
     for number, row in enumerate(rows, start=2):
         if not any(cell.strip() for cell in row):
             continue
-        case_id = row[0].strip()
-        if case_id not in expected:
-            errors.append(f"row {number}: case {case_id!r} is not in the key")
+        row_id = row[0].strip()
+        if row_id not in expected:
+            errors.append(f"row {number}: {row_id!r} is not in the key")
             continue
-        if case_id in seen:
-            errors.append(f"row {number}: case {case_id} appears twice")
+        if row_id in seen:
+            errors.append(f"row {number}: {row_id} appears twice")
             continue
-        human = HumanScore(case_id=case_id, scores={}, reasons={})
+        human = HumanScore(sheet_id=row_id, scores={}, reasons={})
         for criterion, column in score_columns.items():
             value = row[column] if column < len(row) else ""
             score = parse_score(value)
             if score is None:
-                shown = repr(value.strip()) if value.strip() else "empty"
-                errors.append(f"{case_id}: {criterion} must be a whole number 1-5 ({shown})")
+                given = repr(value.strip()) if value.strip() else "empty"
+                errors.append(f"{row_id}: {criterion} must be a whole number 1-5 ({given})")
                 continue
             human.scores[criterion] = score
             reason_column = reason_columns[criterion]
             if reason_column is not None and reason_column < len(row):
                 human.reasons[criterion] = " ".join(row[reason_column].split())
-        seen[case_id] = human
-    errors += [f"{case_id}: missing from the sheet" for case_id in expected if case_id not in seen]
+        seen[row_id] = human
+    errors += [f"{row_id}: missing from the sheet" for row_id in expected if row_id not in seen]
     if errors:
         raise CalibrationError("the sheet is not complete:\n- " + "\n- ".join(errors))
-    return [seen[case_id] for case_id in expected]
+    return [seen[row_id] for row_id in expected]
 
 
 def calibrate(key: CalibrationKey, human: Sequence[HumanScore], sheet: Path) -> Calibration:
-    by_case = {h.case_id: h for h in human}
+    by_row = {h.sheet_id: h for h in human}
     results = []
     disagreements = []
     for criterion in CRITERIA:
-        human_scores = [by_case[c.case_id].scores[criterion] for c in key.cases]
+        human_scores = [by_row[c.sheet_id].scores[criterion] for c in key.cases]
         judge_scores = [c.scores[criterion] for c in key.cases]
         results.append(
             CriterionResult(
@@ -537,20 +605,21 @@ def calibrate(key: CalibrationKey, human: Sequence[HumanScore], sheet: Path) -> 
             )
         )
         for case in key.cases:
-            mine = by_case[case.case_id]
-            if case.scores[criterion] != mine.scores[criterion]:
+            person = by_row[case.sheet_id]
+            if case.scores[criterion] != person.scores[criterion]:
                 disagreements.append(
                     Disagreement(
+                        sheet_id=case.sheet_id,
                         case_id=case.case_id,
                         category=case.category,
                         criterion=criterion,
-                        human=mine.scores[criterion],
+                        human=person.scores[criterion],
                         judge=case.scores[criterion],
-                        human_reason=mine.reasons.get(criterion, ""),
+                        human_reason=person.reasons.get(criterion, ""),
                         judge_reason=case.reasons[criterion],
                     )
                 )
-    disagreements.sort(key=lambda d: (-abs(d.gap), d.case_id, CRITERIA.index(d.criterion)))
+    disagreements.sort(key=lambda d: (-abs(d.gap), d.sheet_id, CRITERIA.index(d.criterion)))
     return Calibration(
         key=key,
         sheet=display_path(sheet),
@@ -560,10 +629,19 @@ def calibrate(key: CalibrationKey, human: Sequence[HumanScore], sheet: Path) -> 
     )
 
 
+def kappa_is_stable(result: Agreement) -> bool:
+    return result.kappa is not None and result.kappa_low is not None
+
+
 def reading(result: Agreement) -> str:
     kappa = result.kappa
-    if kappa is None:
-        verdict = "n/a: a rater used one score only; read exact agreement"
+    if kappa is None or not kappa_is_stable(result):
+        if result.exact >= EXACT_GOOD and result.within_one >= WITHIN_ONE_GOOD:
+            verdict = "agrees on most replies (kappa not meaningful here)"
+        elif result.within_one >= WITHIN_ONE_GOOD:
+            verdict = "often one point off (kappa not meaningful here)"
+        else:
+            verdict = "disagrees often: do not rely on it"
     elif kappa >= KAPPA_GOOD and result.within_one >= WITHIN_ONE_GOOD:
         verdict = "agrees well"
     elif kappa >= KAPPA_MODERATE:
@@ -592,8 +670,8 @@ def pct(value: float) -> str:
 def kappa_cell(result: Agreement) -> str:
     if result.kappa is None:
         return "n/a"
-    if result.kappa_low is None or result.kappa_high is None:
-        return num(result.kappa)
+    if not kappa_is_stable(result):
+        return UNSTABLE
     return f"{num(result.kappa)} ({num(result.kappa_low)} to {num(result.kappa_high)})"
 
 
@@ -615,10 +693,13 @@ criterion's judge score for trends when kappa is at least {KAPPA_GOOD} and withi
 least {WITHIN_ONE_GOOD:.0%}; {KAPPA_MODERATE}-{KAPPA_GOOD} means spot-check before \
 quoting; below {KAPPA_MODERATE}, do not rely on it. The interval in brackets is a 95% \
 bootstrap interval over the cases; with about 20 cases it is wide, so read the lower end.
-- Kappa and Spearman show n/a when either rater gave every reply the same score, which is \
-likely for `no_overpromising` when no reply promises anything. Kappa would be 0 there \
-whatever the other rater did, which says nothing useful. Then only exact agreement means \
-anything, and a few disagreements weigh a lot."""
+- **Prevalence.** Kappa breaks down when nearly every reply gets the same score, as is \
+likely for `no_overpromising` (almost all 5s). Chance agreement is then already high, so \
+one disagreement can push kappa to 0 or below while exact agreement is 95%. When fewer \
+than half of the bootstrap resamples have variation from both raters, the table says \
+"{UNSTABLE}" instead of a kappa, and the reading uses exact and within-1 agreement only \
+(at least {EXACT_GOOD:.0%} exact and {WITHIN_ONE_GOOD:.0%} within 1 to count as agreeing). \
+Kappa and Spearman show n/a when a rater gave every reply the same score."""
 
 LIMITS = """\
 ## What this does and doesn't show
@@ -665,8 +746,9 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
         "# Judge calibration: the LLM judge against a person",
         "",
         "One person scored a sample of the agent's replies blind, on the judge's own rubric, "
-        "without seeing the judge's scores. This page compares the two. It is written by "
-        "`python -m evals.judge_calibration compare`; rerun it rather than editing by hand.",
+        "without seeing the judge's scores or the case names. This page compares the two. "
+        "It is written by `python -m evals.judge_calibration compare`; rerun it rather than "
+        "editing by hand.",
         "",
         table(["", ""], rows),
     ]
@@ -702,26 +784,32 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
         "Reading",
     ]
     lines += ["", "## Agreement per criterion", "", table(headers, result_rows), "", INTERPRETATION]
-    shown = calibration.disagreements[:top]
-    lines += [
-        "",
-        f"## Biggest disagreements ({len(shown)} of {len(calibration.disagreements)})",
-        "",
-    ]
-    if shown:
+    shown_rows = calibration.disagreements[:top]
+    count = len(calibration.disagreements)
+    lines += ["", f"## Biggest disagreements ({len(shown_rows)} of {count})", ""]
+    if shown_rows:
         lines.append(
             table(
-                ["Case", "Criterion", "Human", "Judge", "Human's reason", "Judge's reason"],
+                [
+                    "Reply",
+                    "Case",
+                    "Criterion",
+                    "Human",
+                    "Judge",
+                    "Human's reason",
+                    "Judge's reason",
+                ],
                 [
                     (
+                        d.sheet_id,
                         f"`{d.case_id}`",
                         d.criterion,
                         str(d.human),
                         str(d.judge),
                         one_line(d.human_reason) or "(none given)",
-                        one_line(d.judge_reason),
+                        code_span(d.judge_reason),
                     )
-                    for d in shown
+                    for d in shown_rows
                 ],
             )
         )
@@ -783,11 +871,9 @@ def main(argv: list[str] | None = None) -> int:
                 delimiter=args.delimiter,
                 force=args.force,
             )
-            mix = Counter(c.category for c in key.cases)
             print(
-                f"Sheet with {len(key.cases)} cases ("
-                + ", ".join(f"{k} {n}" for k, n in sorted(mix.items()))
-                + f"): {display_path(args.out / SHEET_CSV)} (readable copy: {SHEET_MD})."
+                f"Sheet with {len(key.cases)} replies: {display_path(args.out / SHEET_CSV)} "
+                f"(readable copy: {SHEET_MD})."
             )
             print(f"Do not open {KEY_JSON} until every score is in.")
             return 0
@@ -800,7 +886,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  {result.criterion:<17} exact {pct(a.exact)}, within 1 {pct(a.within_one)}, "
             f"judge - human {signed(a.mean_difference)}, spearman {num(a.spearman)}, "
-            f"kappa {num(a.kappa)}: {reading(a)}"
+            f"kappa {kappa_cell(a)}: {reading(a)}"
         )
     print(f"Report: {display_path(args.out)}")
     return 0

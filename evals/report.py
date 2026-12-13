@@ -60,6 +60,7 @@ class RunMeta(BaseModel):
     agent_model: str
     judge_model: str | None
     judge_mock: bool
+    fallback_model: str | None = None
     embedding_model: str
     auto_approve_threshold: float
     dataset: str
@@ -213,6 +214,7 @@ def header(report: RunReport) -> str:
         ("Mode", meta.mode),
         ("Agent model", meta.agent_model),
         ("Judge", judge),
+        ("Fallback model", meta.fallback_model or "none"),
         ("Embeddings", meta.embedding_model),
         ("Auto-approve threshold", f"{meta.auto_approve_threshold}"),
         ("Dataset", f"{meta.dataset} ({meta.dataset_size} cases)"),
