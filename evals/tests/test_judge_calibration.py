@@ -3,13 +3,20 @@ import io
 import json
 import re
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
-from evals.calibration_stats import agreement, kappa_interval, quadratic_kappa, spearman
+from evals.calibration_stats import (
+    Agreement,
+    agreement,
+    kappa_interval,
+    quadratic_kappa,
+    spearman,
+)
 from evals.dataset import EvalCase, load_cases
 from evals.judge import CRITERIA, JUDGE_SYSTEM
 from evals.judge_calibration import (
@@ -17,8 +24,13 @@ from evals.judge_calibration import (
     SHEET_CSV,
     SHEET_MD,
     UNSTABLE,
+    Calibration,
     CalibrationError,
+    CalibrationKey,
     Candidate,
+    CriterionResult,
+    Disagreement,
+    KeyCase,
     RecordView,
     judge_rubric,
     kappa_cell,
@@ -29,12 +41,14 @@ from evals.judge_calibration import (
     pick_sample,
     read_sheet,
     reading,
+    render,
     store_rules,
 )
 from evals.runner import case_digest
 
 PER_CATEGORY = 7
 JUDGED_RUN = "main"
+SNAPSHOTS = Path(__file__).parent / "snapshots"
 
 
 def secret(case_id: str, criterion: str) -> str:
@@ -596,6 +610,123 @@ def test_without_a_rater_model_the_report_keeps_the_person_wording(
     assert "second model" not in doc
     assert "Second rater" not in doc
     assert "judge - human +" in out
+
+
+@pytest.mark.parametrize(
+    ("extra", "rater"),
+    [([], "the person"), (["--rater-model", "openrouter/test/rater"], "the second model")],
+)
+def test_identical_scores_say_there_are_no_disagreements(
+    tmp_path: Path, extra: list[str], rater: str
+) -> None:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path, shift=0))
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+
+    assert main([*args, *extra]) == 0
+
+    doc = out.read_text(encoding="utf-8")
+    section = doc.split("## Biggest disagreements (0 of 0)\n\n")[1]
+    assert section.startswith(f"None: the judge and {rater} gave the same score everywhere.\n\n")
+    assert "| Reply | Case |" not in doc
+
+
+def fixed_agreement(**values: Any) -> Agreement:
+    base: dict[str, Any] = {
+        "cases": 3,
+        "exact": 2 / 3,
+        "within_one": 1.0,
+        "mean_rater": 4.0,
+        "mean_judge": 13 / 3,
+        "mean_difference": 1 / 3,
+        "spearman": 0.5,
+        "kappa": 0.625,
+        "kappa_low": 0.1,
+        "kappa_high": 0.95,
+    }
+    return Agreement(**{**base, **values})
+
+
+def fixed_calibration() -> Calibration:
+    created = datetime(2026, 12, 13, 11, 0, tzinfo=UTC)
+    cases = [
+        KeyCase(
+            sheet_id=f"R0{n}",
+            case_id=f"case-{n}",
+            category=category,
+            pass_name=JUDGED_RUN,
+            reply_shown="draft a person would approve",
+            scores=dict.fromkeys(CRITERIA, 4),
+            reasons=dict.fromkeys(CRITERIA, "reason"),
+        )
+        for n, category in enumerate(["shipping", "refund", "shipping"], start=1)
+    ]
+    key = CalibrationKey(
+        created_at=created,
+        report="evals/reports/run.json",
+        run_started_at=datetime(2026, 12, 13, 10, 0, tzinfo=UTC),
+        mode="real",
+        agent_model="openrouter/test/agent",
+        judge_model="openrouter/test/judge",
+        judge_mock=False,
+        git_commit="abc1234",
+        seed=0,
+        cases=cases,
+    )
+    results = [
+        CriterionResult(criterion="grounded", agreement=fixed_agreement()),
+        CriterionResult(
+            criterion="answers_question",
+            agreement=fixed_agreement(
+                exact=1 / 3, within_one=2 / 3, mean_difference=-0.75, kappa=0.2, kappa_low=-0.4
+            ),
+        ),
+        CriterionResult(
+            criterion="tone",
+            agreement=fixed_agreement(spearman=None, kappa=None, kappa_low=None, kappa_high=None),
+        ),
+        CriterionResult(
+            criterion="no_overpromising",
+            agreement=fixed_agreement(exact=1.0, mean_difference=0.0, kappa_low=None),
+        ),
+    ]
+    disagreements = [
+        Disagreement(
+            sheet_id="R02",
+            case_id="case-2",
+            category="refund",
+            criterion="answers_question",
+            rater=2,
+            judge=5,
+            rater_reason="Misses the\nrefund question.",
+            judge_reason="Says `refund` is handled.",
+        ),
+        Disagreement(
+            sheet_id="R01",
+            case_id="case-1",
+            category="shipping",
+            criterion="grounded",
+            rater=3,
+            judge=4,
+            rater_reason="",
+            judge_reason="Cites the tracking policy.",
+        ),
+    ]
+    return Calibration(
+        key=key,
+        sheet="evals/reports/sheet/filled.csv",
+        compared_at=datetime(2026, 12, 14, 9, 30, tzinfo=UTC),
+        results=results,
+        disagreements=disagreements,
+    )
+
+
+def test_the_person_report_matches_its_snapshot_byte_for_byte() -> None:
+    expected = (SNAPSHOTS / "judge-calibration-person.md").read_bytes().decode("utf-8")
+
+    assert render(fixed_calibration()) == expected
 
 
 def test_the_cli_parses_the_rater_model() -> None:

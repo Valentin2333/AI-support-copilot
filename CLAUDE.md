@@ -66,7 +66,7 @@ Eval suite (from the repository root; runs in the API's environment; needs the d
 - Compare two runs: `uv run --project api python -m evals.compare OLD.json NEW.json`
 - Lint, format and type check: `uv run --project api ruff check evals`, `uv run --project api ruff format --check evals` and `uv run --project api mypy --config-file evals/mypy.ini evals`
 - Baseline classifier vs the agent's classifier: `uv run --project api python -m evals.compare_classifiers` (mock mode; results in `docs/evals/classifier-comparison.md`)
-- Judge calibration (checks the LLM judge against a person's blind scores; see `evals/README.md`): `uv run --project api python -m evals.judge_calibration sheet --report RUN.json --out DIR`, then `... compare --sheet DIR/judge-calibration-sheet.csv --key DIR/judge-calibration-key.json` (writes `docs/evals/judge-calibration.md`)
+- Judge calibration (checks the LLM judge against blind scores from a person or, with `--rater-model NAME`, a second model; see `evals/README.md`): `uv run --project api python -m evals.judge_calibration sheet --report RUN.json --out DIR`, then `... compare --sheet DIR/judge-calibration-sheet.csv --key DIR/judge-calibration-key.json` (writes `docs/evals/judge-calibration.md`)
 - Unit tests of the suite (no database): `uv run --project api pytest evals`
 
 ## Engineering rules

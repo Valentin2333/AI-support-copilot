@@ -13,7 +13,7 @@ class Agreement(BaseModel):
     cases: int
     exact: float
     within_one: float
-    mean_human: float
+    mean_rater: float
     mean_judge: float
     mean_difference: float
     spearman: float | None
@@ -33,7 +33,7 @@ def agreement(human: Sequence[int], judge: Sequence[int], *, seed: int = 0) -> A
         cases=len(h),
         exact=float(np.mean(gap == 0)),
         within_one=float(np.mean(gap <= 1)),
-        mean_human=float(np.mean(h)),
+        mean_rater=float(np.mean(h)),
         mean_judge=float(np.mean(j)),
         mean_difference=float(np.mean(j - h)),
         spearman=spearman(h, j),
