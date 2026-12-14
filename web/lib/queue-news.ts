@@ -1,26 +1,20 @@
-type Polled = { id: string; received_at: string };
-
 export type PollState = {
   listed: Iterable<string>;
-  seen: ReadonlySet<string>;
   touched: ReadonlySet<string>;
-  loadedAt: number;
 };
 
-export function sortPolled<T extends Polled>(
-  page: T[],
-  state: PollState,
-): { fresh: T[]; quiet: T[] } {
+export type PollResult<T> = { fresh: T[]; quiet: T[]; reset: boolean };
+
+export function sortPolled<T extends { id: string }>(page: T[], state: PollState): PollResult<T> {
   const listed = new Set(state.listed);
-  const fresh: T[] = [];
-  const quiet: T[] = [];
-  for (const item of page) {
-    if (listed.has(item.id)) continue;
-    if (state.touched.has(item.id)) quiet.push(item);
-    else if (!state.seen.has(item.id) && Date.parse(item.received_at) > state.loadedAt)
-      fresh.push(item);
-  }
-  return { fresh, quiet };
+  const unlisted = page.filter((item) => !listed.has(item.id));
+  const reset = page.length > 0 && unlisted.length === page.length && listed.size > 0;
+  if (reset) return { fresh: unlisted, quiet: [], reset };
+  return {
+    fresh: unlisted.filter((item) => !state.touched.has(item.id)),
+    quiet: unlisted.filter((item) => state.touched.has(item.id)),
+    reset,
+  };
 }
 
 export function insertInPageOrder<T extends { id: string }>(
@@ -28,25 +22,19 @@ export function insertInPageOrder<T extends { id: string }>(
   page: T[],
   extra: T[],
 ): T[] {
-  if (extra.length === 0) return current;
   const rank = new Map(page.map((item, index) => [item.id, index]));
   const result = [...current];
   for (const item of extra) {
-    if (result.some((other) => other.id === item.id)) continue;
-    const at = rank.get(item.id) ?? Number.POSITIVE_INFINITY;
-    const after = result.findIndex((other) => (rank.get(other.id) ?? -1) > at);
-    if (after !== -1) {
-      result.splice(after, 0, item);
-      continue;
-    }
-    result.push(item);
+    const at = rank.get(item.id);
+    if (at === undefined || result.some((other) => other.id === item.id)) continue;
+    let position = 0;
+    result.forEach((other, index) => {
+      const otherRank = rank.get(other.id);
+      if (otherRank !== undefined && otherRank < at) position = index + 1;
+    });
+    result.splice(position, 0, item);
   }
   return result;
-}
-
-export function servedAt(dateHeader: string | null, fallback: number): number {
-  const parsed = dateHeader ? Date.parse(dateHeader) : Number.NaN;
-  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 export function newTicketsSentence(count: number): string {

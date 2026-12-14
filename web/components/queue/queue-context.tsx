@@ -14,7 +14,7 @@ import {
 import { TICKETS_CHANGED_EVENT } from "@/components/shell/events";
 import { useAnnounce } from "@/components/shell/status-region";
 import type { LoadErrorKind } from "@/lib/error-copy";
-import { insertInPageOrder, newTicketsSentence, servedAt, sortPolled } from "@/lib/queue-news";
+import { insertInPageOrder, newTicketsSentence, sortPolled } from "@/lib/queue-news";
 import type { TicketSummary } from "@/lib/schemas";
 import { filtersToQuery, parseFilters, type QueueFilters } from "@/lib/views";
 
@@ -51,7 +51,7 @@ const QueueContext = createContext<QueueState | null>(null);
 const COLLAPSE_KEY = "support-copilot:queue-collapsed";
 const POLL_MS = 30_000;
 
-type PageResponse = { items: TicketSummary[]; next_cursor: string | null; servedAt: number };
+type PageResponse = { items: TicketSummary[]; next_cursor: string | null };
 
 async function fetchPage(query: string, cursor?: string | null): Promise<PageResponse> {
   const params = new URLSearchParams(query.replace(/^\?/, ""));
@@ -67,8 +67,7 @@ async function fetchPage(query: string, cursor?: string | null): Promise<PageRes
     const body = (await response.json().catch(() => ({}))) as { error?: LoadErrorKind };
     throw new QueueError(body.error ?? "unknown");
   }
-  const body = (await response.json()) as Omit<PageResponse, "servedAt">;
-  return { ...body, servedAt: servedAt(response.headers.get("date"), Date.now()) };
+  return (await response.json()) as PageResponse;
 }
 
 class QueueError extends Error {
@@ -99,9 +98,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   itemsRef.current = items;
   const newCountRef = useRef(newCount);
   newCountRef.current = newCount;
-  const seenRef = useRef(new Set<string>());
   const touchedRef = useRef(new Set<string>());
-  const loadedAtRef = useRef(Number.POSITIVE_INFINITY);
 
   useEffect(() => {
     setCollapsedState(window.localStorage.getItem(COLLAPSE_KEY) === "true");
@@ -126,12 +123,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     setError(null);
     setPending(null);
     setNewCount(0);
-    seenRef.current = new Set();
+    touchedRef.current = new Set();
     fetchPage(query)
       .then((page) => {
         if (cancelled) return;
-        loadedAtRef.current = page.servedAt;
-        for (const item of page.items) seenRef.current.add(item.id);
         setItems(page.items);
         setNextCursor(page.next_cursor);
         setStatus("ready");
@@ -154,16 +149,12 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       try {
         const page = await fetchPage(query);
         if (cancelled) return;
-        const { fresh, quiet } = sortPolled(page.items, {
+        const { fresh, quiet, reset } = sortPolled(page.items, {
           listed: itemsRef.current.map((item) => item.id),
-          seen: seenRef.current,
           touched: touchedRef.current,
-          loadedAt: loadedAtRef.current,
         });
-        for (const item of quiet) {
-          seenRef.current.add(item.id);
-          touchedRef.current.delete(item.id);
-        }
+        if (reset) touchedRef.current = new Set();
+        for (const item of quiet) touchedRef.current.delete(item.id);
         const byId = new Map(page.items.map((item) => [item.id, item]));
         setItems((current) =>
           insertInPageOrder(
@@ -195,7 +186,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   const showNew = useCallback(() => {
     if (!pending) return;
-    for (const item of pending.items) seenRef.current.add(item.id);
+    for (const item of pending.items) touchedRef.current.delete(item.id);
     setItems(pending.items);
     setNextCursor(pending.next_cursor);
     setPending(null);
@@ -209,7 +200,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       const page = await fetchPage(query, nextCursor);
       const known = new Set(itemsRef.current.map((item) => item.id));
       const added = page.items.filter((item) => !known.has(item.id));
-      for (const item of added) seenRef.current.add(item.id);
+      for (const item of added) touchedRef.current.delete(item.id);
       setItems((current) => [...current, ...added]);
       setNextCursor(page.next_cursor);
       announce(`${added.length} more ${added.length === 1 ? "ticket" : "tickets"} loaded.`);
@@ -223,8 +214,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, [nextCursor, loadingMore, query, announce]);
 
   const updateItem = useCallback((patch: Partial<TicketSummary> & { id: string }) => {
-    if (itemsRef.current.some((item) => item.id === patch.id)) seenRef.current.add(patch.id);
-    else touchedRef.current.add(patch.id);
+    if (!itemsRef.current.some((item) => item.id === patch.id)) touchedRef.current.add(patch.id);
     setItems((current) =>
       current.map((item) => (item.id === patch.id ? { ...item, ...patch } : item)),
     );
