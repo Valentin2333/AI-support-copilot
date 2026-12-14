@@ -127,7 +127,7 @@ class CalibrationKey(BaseModel):
     cases: list[KeyCase]
 
 
-class HumanScore(BaseModel):
+class RaterScore(BaseModel):
     sheet_id: str
     scores: dict[Criterion, int]
     reasons: dict[Criterion, str]
@@ -143,14 +143,14 @@ class Disagreement(BaseModel):
     case_id: str
     category: str
     criterion: Criterion
-    human: int
+    rater: int
     judge: int
-    human_reason: str
+    rater_reason: str
     judge_reason: str
 
     @property
     def gap(self) -> int:
-        return self.judge - self.human
+        return self.judge - self.rater
 
 
 class Calibration(BaseModel):
@@ -159,6 +159,16 @@ class Calibration(BaseModel):
     compared_at: datetime
     results: list[CriterionResult]
     disagreements: list[Disagreement]
+    rater_model: str | None = None
+
+
+class RaterWording(BaseModel):
+    title: str
+    intro: str
+    info_row: tuple[str, str]
+    rater: str
+    short: str
+    limits: str
 
 
 def judge_rubric() -> dict[Criterion, str]:
@@ -541,7 +551,7 @@ def parse_score(value: str) -> int | None:
     return int(number)
 
 
-def read_sheet(path: Path, key: CalibrationKey) -> list[HumanScore]:
+def read_sheet(path: Path, key: CalibrationKey) -> list[RaterScore]:
     try:
         headers, rows = read_table(decode(path.read_bytes()))
     except OSError as error:
@@ -559,7 +569,7 @@ def read_sheet(path: Path, key: CalibrationKey) -> list[HumanScore]:
     if errors:
         raise CalibrationError("; ".join(errors))
     expected = [c.sheet_id for c in key.cases]
-    seen: dict[str, HumanScore] = {}
+    seen: dict[str, RaterScore] = {}
     for number, row in enumerate(rows, start=2):
         if not any(cell.strip() for cell in row):
             continue
@@ -570,7 +580,7 @@ def read_sheet(path: Path, key: CalibrationKey) -> list[HumanScore]:
         if row_id in seen:
             errors.append(f"row {number}: {row_id} appears twice")
             continue
-        human = HumanScore(sheet_id=row_id, scores={}, reasons={})
+        rated = RaterScore(sheet_id=row_id, scores={}, reasons={})
         for criterion, column in score_columns.items():
             value = row[column] if column < len(row) else ""
             score = parse_score(value)
@@ -578,42 +588,48 @@ def read_sheet(path: Path, key: CalibrationKey) -> list[HumanScore]:
                 given = repr(value.strip()) if value.strip() else "empty"
                 errors.append(f"{row_id}: {criterion} must be a whole number 1-5 ({given})")
                 continue
-            human.scores[criterion] = score
+            rated.scores[criterion] = score
             reason_column = reason_columns[criterion]
             if reason_column is not None and reason_column < len(row):
-                human.reasons[criterion] = " ".join(row[reason_column].split())
-        seen[row_id] = human
+                rated.reasons[criterion] = " ".join(row[reason_column].split())
+        seen[row_id] = rated
     errors += [f"{row_id}: missing from the sheet" for row_id in expected if row_id not in seen]
     if errors:
         raise CalibrationError("the sheet is not complete:\n- " + "\n- ".join(errors))
     return [seen[row_id] for row_id in expected]
 
 
-def calibrate(key: CalibrationKey, human: Sequence[HumanScore], sheet: Path) -> Calibration:
-    by_row = {h.sheet_id: h for h in human}
+def calibrate(
+    key: CalibrationKey,
+    rated: Sequence[RaterScore],
+    sheet: Path,
+    *,
+    rater_model: str | None = None,
+) -> Calibration:
+    by_row = {r.sheet_id: r for r in rated}
     results = []
     disagreements = []
     for criterion in CRITERIA:
-        human_scores = [by_row[c.sheet_id].scores[criterion] for c in key.cases]
+        rater_scores = [by_row[c.sheet_id].scores[criterion] for c in key.cases]
         judge_scores = [c.scores[criterion] for c in key.cases]
         results.append(
             CriterionResult(
                 criterion=criterion,
-                agreement=agreement(human_scores, judge_scores, seed=key.seed),
+                agreement=agreement(rater_scores, judge_scores, seed=key.seed),
             )
         )
         for case in key.cases:
-            person = by_row[case.sheet_id]
-            if case.scores[criterion] != person.scores[criterion]:
+            rater = by_row[case.sheet_id]
+            if case.scores[criterion] != rater.scores[criterion]:
                 disagreements.append(
                     Disagreement(
                         sheet_id=case.sheet_id,
                         case_id=case.case_id,
                         category=case.category,
                         criterion=criterion,
-                        human=person.scores[criterion],
+                        rater=rater.scores[criterion],
                         judge=case.scores[criterion],
-                        human_reason=person.reasons.get(criterion, ""),
+                        rater_reason=rater.reasons.get(criterion, ""),
                         judge_reason=case.reasons[criterion],
                     )
                 )
@@ -624,6 +640,7 @@ def calibrate(key: CalibrationKey, human: Sequence[HumanScore], sheet: Path) -> 
         compared_at=datetime.now(UTC),
         results=results,
         disagreements=disagreements,
+        rater_model=rater_model,
     )
 
 
@@ -673,16 +690,17 @@ def kappa_cell(result: Agreement) -> str:
     return f"{num(result.kappa)} ({num(result.kappa_low)} to {num(result.kappa_high)})"
 
 
-INTERPRETATION = f"""\
+def interpretation(rater: str, short: str) -> str:
+    return f"""\
 ## How to read this
 
 - **Exact** and **within 1**: the share of replies where the judge gave the same score as \
-the person, or a score at most one point away. On a 1-5 scale within-1 should be at \
+{rater}, or a score at most one point away. On a 1-5 scale within-1 should be at \
 least {WITHIN_ONE_GOOD:.0%} before the judge's means are worth quoting.
-- **Mean difference** is judge minus human. Positive means the judge is more generous than \
-the person; beyond ±{BIAS_LIMIT} the judge's averages are biased even where the ranking \
+- **Mean difference** is judge minus {short}. Positive means the judge is more generous than \
+{rater}; beyond ±{BIAS_LIMIT} the judge's averages are biased even where the ranking \
 agrees.
-- **Spearman** asks whether the judge ranks replies in the same order as the person \
+- **Spearman** asks whether the judge ranks replies in the same order as {rater} \
 (1 = same order, 0 = unrelated). It ignores a constant offset.
 - **Quadratic-weighted Cohen's kappa** is agreement beyond chance, with a two-point miss \
 counting four times a one-point miss. Common reading: below 0.2 slight, 0.2-0.4 fair, \
@@ -699,7 +717,8 @@ than half of the bootstrap resamples have variation from both raters, the table 
 (at least {EXACT_GOOD:.0%} exact and {WITHIN_ONE_GOOD:.0%} within 1 to count as agreeing). \
 Kappa and Spearman show n/a when a rater gave every reply the same score."""
 
-LIMITS = """\
+
+PERSON_LIMITS = """\
 ## What this does and doesn't show
 
 It shows how closely the judge's scores follow one person's scores on a small sample of \
@@ -723,9 +742,68 @@ models are not comparable.
 - **Safety.** The judge is not a gate. The safety gates are deterministic and are checked \
 by the rule-based scorers, not by this comparison."""
 
+MODEL_LIMITS = """\
+## What this does and doesn't show
+
+It shows how closely the judge's scores follow a second model's scores on a small sample of \
+replies from one real-model run. It is a consistency check between two models, made before \
+quoting the judge's means in an eval report.
+
+It does not show:
+
+- **Agreement with people.** Both raters are models, and agreement between two models is \
+not agreement with people. The comparison measures how alike two models read the rubric, \
+not correctness and not how a person would score these replies. A person's blind scores on \
+the same sheet remain the stronger check.
+- **Independence.** Models share biases, such as favouring longer and politer text, and \
+they share them most within one model family. When the judge and the rater come from the \
+same provider, agreement can be inflated, so compare the two model names above before \
+reading the numbers.
+- **Precision.** About 20 cases leave wide intervals: a kappa of 0.6 is consistent with \
+anything from weak to strong agreement. Treat small differences between criteria as noise.
+- **Representativeness.** The sample is stratified across categories and deliberately \
+includes the judge's lowest and highest scores, so it is not a random draw from real \
+traffic. Extreme replies are easier to agree on, which can flatter the correlation.
+- **Stability.** The result holds for this judge model, this rater model, this judge prompt \
+and replies from this agent model. Change any of them and calibrate again. Scores from \
+different judge models are not comparable.
+- **Safety.** The judge is not a gate. The safety gates are deterministic and are checked \
+by the rule-based scorers, not by this comparison."""
+
+INTRO_TAIL = (
+    "scored a sample of the agent's replies blind, on the judge's own rubric, without "
+    "seeing the judge's scores or the case names. This page compares the two. It is "
+    "written by `python -m evals.judge_calibration compare`; rerun it rather than editing "
+    "by hand."
+)
+
+PERSON_WORDING = RaterWording(
+    title="# Judge calibration: the LLM judge against a person",
+    intro=f"One person {INTRO_TAIL}",
+    info_row=("Human raters", "1"),
+    rater="the person",
+    short="human",
+    limits=PERSON_LIMITS,
+)
+
+
+def rater_wording(rater_model: str | None) -> RaterWording:
+    if rater_model is None:
+        return PERSON_WORDING
+    return RaterWording(
+        title="# Judge calibration: the LLM judge against a second model",
+        intro=f"A second model {INTRO_TAIL}",
+        info_row=("Second rater", code_span(rater_model)),
+        rater="the second model",
+        short="rater",
+        limits=MODEL_LIMITS,
+    )
+
 
 def render(calibration: Calibration, *, top: int = 10) -> str:
     key = calibration.key
+    words = rater_wording(calibration.rater_model)
+    rater_column = words.short.capitalize()
     mix = Counter(c.category for c in key.cases)
     rows = [
         ("Judge model", f"`{key.judge_model}`" + (" (MOCK heuristic)" if key.judge_mock else "")),
@@ -736,17 +814,14 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
         ),
         ("Commit of the run", key.git_commit or "unknown"),
         ("Cases", f"{len(key.cases)}: " + ", ".join(f"{k} {n}" for k, n in sorted(mix.items()))),
-        ("Human raters", "1"),
+        words.info_row,
         ("Sheet", f"`{calibration.sheet}`"),
         ("Compared", f"{calibration.compared_at:%Y-%m-%d %H:%M} UTC"),
     ]
     lines = [
-        "# Judge calibration: the LLM judge against a person",
+        words.title,
         "",
-        "One person scored a sample of the agent's replies blind, on the judge's own rubric, "
-        "without seeing the judge's scores or the case names. This page compares the two. "
-        "It is written by `python -m evals.judge_calibration compare`; rerun it rather than "
-        "editing by hand.",
+        words.intro,
         "",
         table(["", ""], rows),
     ]
@@ -775,13 +850,14 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
         "Cases",
         "Exact",
         "Within 1",
-        "Mean human / judge",
-        "Judge - human",
+        f"Mean {words.short} / judge",
+        f"Judge - {words.short}",
         "Spearman",
         "Kappa (95% CI)",
         "Reading",
     ]
-    lines += ["", "## Agreement per criterion", "", table(headers, result_rows), "", INTERPRETATION]
+    lines += ["", "## Agreement per criterion", "", table(headers, result_rows)]
+    lines += ["", interpretation(words.rater, words.short)]
     shown_rows = calibration.disagreements[:top]
     count = len(calibration.disagreements)
     lines += ["", f"## Biggest disagreements ({len(shown_rows)} of {count})", ""]
@@ -792,9 +868,9 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
                     "Reply",
                     "Case",
                     "Criterion",
-                    "Human",
+                    rater_column,
                     "Judge",
-                    "Human's reason",
+                    f"{rater_column}'s reason",
                     "Judge's reason",
                 ],
                 [
@@ -802,9 +878,9 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
                         d.sheet_id,
                         f"`{d.case_id}`",
                         d.criterion,
-                        str(d.human),
+                        str(d.rater),
                         str(d.judge),
-                        one_line(d.human_reason) or "(none given)",
+                        one_line(d.rater_reason) or "(none given)",
                         code_span(d.judge_reason),
                     )
                     for d in shown_rows
@@ -812,15 +888,24 @@ def render(calibration: Calibration, *, top: int = 10) -> str:
             )
         )
     else:
-        lines.append("None: the judge and the person gave the same score everywhere.")
-    lines += ["", LIMITS]
+        lines.append(f"None: the judge and {words.rater} gave the same score everywhere.")
+    lines += ["", words.limits]
     return "\n".join(lines) + "\n"
 
 
-def compare_sheet(sheet: Path, key_path: Path, out: Path, *, top: int = 10) -> Calibration:
+def compare_sheet(
+    sheet: Path,
+    key_path: Path,
+    out: Path,
+    *,
+    top: int = 10,
+    rater_model: str | None = None,
+) -> Calibration:
+    if rater_model is not None and not rater_model.strip():
+        raise CalibrationError("--rater-model needs the name of the model that filled the sheet")
     key = load_key(key_path)
-    human = read_sheet(sheet, key)
-    calibration = calibrate(key, human, sheet)
+    rated = read_sheet(sheet, key)
+    calibration = calibrate(key, rated, sheet, rater_model=rater_model)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(calibration, top=top), encoding="utf-8", newline="\n")
     return calibration
@@ -853,6 +938,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     compare.add_argument("--key", type=Path, required=True, help="the key JSON")
     compare.add_argument("--out", type=Path, default=DOC_PATH, help="markdown output")
     compare.add_argument("--top", type=int, default=10, help="disagreements to list")
+    compare.add_argument(
+        "--rater-model", help="the model that filled the sheet (leave out when a person did)"
+    )
     return parser.parse_args(argv)
 
 
@@ -875,15 +963,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"Do not open {KEY_JSON} until every score is in.")
             return 0
-        calibration = compare_sheet(args.sheet, args.key, args.out, top=args.top)
+        calibration = compare_sheet(
+            args.sheet, args.key, args.out, top=args.top, rater_model=args.rater_model
+        )
     except CalibrationError as error:
         print(f"Judge calibration: {error}")
         return 2
+    short = rater_wording(calibration.rater_model).short
     for result in calibration.results:
         a = result.agreement
         print(
             f"  {result.criterion:<17} exact {pct(a.exact)}, within 1 {pct(a.within_one)}, "
-            f"judge - human {signed(a.mean_difference)}, spearman {num(a.spearman)}, "
+            f"judge - {short} {signed(a.mean_difference)}, spearman {num(a.spearman)}, "
             f"kappa {kappa_cell(a)}: {reading(a)}"
         )
     print(f"Report: {display_path(args.out)}")

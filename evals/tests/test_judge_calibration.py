@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from evals.judge_calibration import (
     load_key,
     main,
     make_sheet,
+    parse_args,
     pick_sample,
     read_sheet,
     reading,
@@ -123,7 +125,9 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=sep))
 
 
-def fill(sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",") -> Path:
+def fill(
+    sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",", says: str = "human says"
+) -> Path:
     rows = read_csv(sheet)
     for row in rows:
         for header in list(row):
@@ -131,7 +135,7 @@ def fill(sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",") -> P
                 if header.startswith(f"{criterion} (1-5)"):
                     row[header] = scores[row["sheet_id"]][criterion]
                 if header.startswith(f"{criterion} reason"):
-                    row[header] = f"human says {criterion}"
+                    row[header] = f"{says} {criterion}"
     filled = sheet.with_name("filled.csv")
     write_rows(filled, rows, sep=sep)
     return filled
@@ -516,3 +520,98 @@ def test_the_cli_builds_a_sheet_without_printing_judge_scores(
     assert "Sheet with 6 replies" in out
     assert "JUDGE-REASON" not in out
     assert (tmp_path / "sheet" / SHEET_CSV).exists()
+
+
+def compare_shifted(tmp_path: Path, *extra: str, says: str = "human says") -> str:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    scores = judge_as_text(key_path, shift=-1)
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, scores, says=says)
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+    assert main([*args, *extra]) == 0
+    return out.read_text(encoding="utf-8")
+
+
+def test_a_model_rater_is_named_and_the_report_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater", says="rater says")
+
+    out = capsys.readouterr().out
+    assert doc.startswith("# Judge calibration: the LLM judge against a second model\n")
+    assert "A second model scored a sample of the agent's replies blind" in doc
+    assert "without seeing the judge's scores or the case names" in doc
+    assert "| Second rater | `openrouter/test/rater` |" in doc
+    assert "Mean rater / judge" in doc
+    assert "| Judge - rater |" in doc
+    assert "| Rater | Judge | Rater's reason | Judge's reason |" in doc
+    assert "rater says tone" in doc
+    assert "judge minus rater" in doc
+    assert "judge - rater +" in out
+    assert "judge - human" not in out
+
+
+def test_the_model_rater_limits_say_two_models_are_not_people(tmp_path: Path) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater")
+
+    limits = doc.split("## What this does and doesn't show")[1]
+    assert "agreement between two models is not agreement with people" in limits
+    assert "Models share biases" in limits
+    assert "within one model family" in limits
+    assert "same provider, agreement can be inflated" in limits
+    assert "A person's blind scores on the same sheet remain the stronger check" in limits
+    for point in ("Precision", "Representativeness", "Stability", "Safety"):
+        assert f"- **{point}.**" in limits
+    assert "this rater model" in limits
+    assert "one human rater" not in limits
+
+
+def test_no_person_wording_leaks_into_a_model_rater_report(tmp_path: Path) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater", says="rater says")
+
+    people_lines = [
+        line for line in doc.splitlines() if re.search(r"\b(human|person|people)", line, re.I)
+    ]
+    assert len(people_lines) == 1
+    assert people_lines[0].startswith("- **Agreement with people.**")
+    assert "Human raters" not in doc
+    assert "the person" not in doc
+
+
+def test_without_a_rater_model_the_report_keeps_the_person_wording(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = compare_shifted(tmp_path)
+
+    out = capsys.readouterr().out
+    assert doc.startswith("# Judge calibration: the LLM judge against a person\n")
+    assert "One person scored a sample of the agent's replies blind" in doc
+    assert "| Human raters | 1 |" in doc
+    assert "Mean human / judge" in doc
+    assert "| Judge - human |" in doc
+    assert "| Human | Judge | Human's reason | Judge's reason |" in doc
+    assert "judge minus human" in doc
+    assert "There is one human rater" in doc
+    assert "second model" not in doc
+    assert "Second rater" not in doc
+    assert "judge - human +" in out
+
+
+def test_the_cli_parses_the_rater_model() -> None:
+    base = ["compare", "--sheet", "filled.csv", "--key", "key.json"]
+
+    assert parse_args(base).rater_model is None
+    assert parse_args([*base, "--rater-model", "openrouter/x/y"]).rater_model == "openrouter/x/y"
+
+
+def test_a_blank_rater_model_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=3)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path))
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+
+    assert main([*args, "--rater-model", " "]) == 2
+    assert "--rater-model needs" in capsys.readouterr().out
+    assert not out.exists()

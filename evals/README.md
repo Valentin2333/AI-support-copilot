@@ -194,6 +194,12 @@ uv run --project api python -m evals.judge_calibration compare --sheet evals/rep
 
 It checks the sheet first (every reply once, every score a whole number from 1 to 5) and lists every problem; it accepts `,`, `;` or tab as separator and `4`, `4.0` or `4,0`. A file that is not UTF-8 is read with the system's encoding, with a warning, so save as CSV UTF-8. Then it writes `docs/evals/judge-calibration.md` (`--out` to change). Commit that page; the sheet and key stay in the git-ignored `evals/reports/`.
 
+**A second model as the rater.** If a second model, not a person, fills the sheet, name it with `--rater-model`. The page then compares the judge against a second model, names that model, and its limits say that two models agreeing is not agreement with people, that models from the same provider can inflate agreement, and that a person's scores remain the stronger check. Give the rater only the blind sheet, never the key, and prefer a different provider than the judge's. Without the flag the page says a person scored the sheet, so always pass it when a model did.
+
+```bash
+uv run --project api python -m evals.judge_calibration compare --sheet evals/reports/calibration-sheet/judge-calibration-sheet.csv --key evals/reports/calibration-sheet/judge-calibration-key.json --rater-model openrouter/<provider>/<model>
+```
+
 **Cost.** The run always covers the whole set (120 cases, `--no-scripted-pass`), because the sheet needs it for a stratified sample. From the per-case estimates in Real-model runs (agent ~1,850 input and ~310 output tokens, judge ~950 and ~250, plus 14 document extraction calls; Haiku 5.5 at $0.10 / $0.50 and Sonnet 5.5 at $2 / $10 per million), that is about **$0.07** with Haiku 5.5 as agent and judge and about **$0.57** with a Sonnet 5.5 judge (the judge is ~$0.53 of that). The three-case smoke run and ingesting the policies into the new database each add well under a cent. These are estimates; the report prints the measured cost.
 
 ## Adding a case
