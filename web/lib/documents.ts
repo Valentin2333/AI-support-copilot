@@ -831,6 +831,8 @@ export const NOTHING_BLOCKS = "Nothing blocks approval any more.";
 export function ticketStatusSentence(status: TicketStatus): string {
   if (status === "received" || status === "processing")
     return "The agent is working on this ticket.";
+  if (status === "approved" || status === "auto_approved") return "This ticket was approved.";
+  if (status === "rejected") return "This ticket was rejected.";
   const meta = Object.hasOwn(TICKET_STATUS, status) ? TICKET_STATUS[status] : null;
   return `Ticket processed: ${(meta?.label ?? status).toLowerCase()}.`;
 }
@@ -915,10 +917,8 @@ function hasReason(field: DocumentField, code: string): boolean {
   return field.reasons.some((reason) => reason.code === code);
 }
 
-function emailOrderNumber(field: DocumentField): string | null {
-  const expected = field.reasons.find((reason) => reason.code === "conflicts_with_email")?.expected;
-  return expected && /^\d+$/.test(expected) ? `#${expected}` : null;
-}
+const RECORDS_DOCUMENT_NUMBER =
+  "Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.";
 
 export function orderNumberGuidance(
   unit: CheckUnit,
@@ -929,30 +929,20 @@ export function orderNumberGuidance(
     return NO_GUIDANCE;
   const mismatch = hasReason(field, "order_email_mismatch");
   const conflict = hasReason(field, "conflicts_with_email");
-  const emailNumber = emailOrderNumber(field);
   if (mismatch && field.will_reprocess)
     return {
       above:
-        "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+        "Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
       below: null,
     };
-  if (mismatch && conflict)
-    return {
-      above: `This number belongs to another customer, and the email names a different order${emailNumber ? `, ${emailNumber}` : ""}. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.`,
-      below: null,
-    };
+  if (conflict) return { above: RECORDS_DOCUMENT_NUMBER, below: null };
   if (mismatch) {
     const ticketHasReason = ticket.approval_reasons.includes("order_email_mismatch");
     return {
-      above: `This order belongs to another customer${ticketHasReason ? ", as the email's order number does" : ""}. Confirming only records that the number was read correctly: the order stays out of the reply.`,
+      above: `Confirming only records that the number was read correctly.${ticketHasReason ? " The email names the same order, so it already stays out of the reply." : ""}`,
       below: null,
     };
   }
-  if (conflict)
-    return {
-      above: `The email names ${emailNumber ? `order ${emailNumber}` : "a different order"}. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.`,
-      below: null,
-    };
   if (field.will_reprocess)
     return {
       above: null,

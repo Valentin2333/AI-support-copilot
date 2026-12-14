@@ -242,7 +242,7 @@ test.describe("documents", () => {
     const section = documentsSection(page);
     await expect(section).toContainText("Total and currency are checked together.");
     await expect(section.getByTestId("order-number-guidance")).toHaveText(
-      "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+      "Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
     );
     await expect(section).not.toContainText("Confirming looks up this order");
 
@@ -425,6 +425,13 @@ test.describe("documents", () => {
       await expect(
         row.getByRole(error.action === "Reload" ? "button" : "link", { name: error.action }),
       ).toBeFocused();
+      if (error.name === "field_changed") {
+        await row.getByRole("button", { name: "Reload" }).click();
+        await expect(fieldRow(page, "total_amount").locator("dt")).toBeFocused();
+        await expect(statusRegion(page)).toHaveText("Reloaded. Check the new value of the total.");
+        await expect(page.getByTestId("row-error")).toHaveCount(0);
+        await expect(fieldRow(page, "total_amount")).toContainText("€98.10");
+      }
       if (error.name === "ticket_processing") {
         runSql(`UPDATE tickets SET status = 'awaiting_approval' WHERE id = '${id}'`);
         expect((await apiField(id, "total_amount"))?.confirmed_value).toBeNull();
@@ -593,6 +600,9 @@ test.describe("documents", () => {
     await expect(page.getByRole("button", { name: /^Confirm total and currency/ })).toHaveCount(0);
     const label = fieldRow(page, "total_amount").locator("dt");
     await expect(label).toBeFocused();
+    await expect(statusRegion(page)).toHaveText(
+      "Nothing was saved: someone else changed the total. Check the new value.",
+    );
     await expect(page.locator("body")).not.toBeFocused();
     expect(await apiField(id, "currency")).toMatchObject({ confirmed_value: null });
   });
@@ -620,7 +630,7 @@ test.describe("documents", () => {
     await openTicket(page, id);
     const guidance = fieldRow(page, "order_number").getByTestId("order-number-guidance");
     await expect(guidance).toHaveText(
-      "This number belongs to another customer, and the email names a different order, #1042. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+      "Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
     );
     await expect(
       page.getByRole("button", { name: "Confirm anyway order number #1050" }),
@@ -631,7 +641,7 @@ test.describe("documents", () => {
     setReasons('[{"code":"conflicts_with_email","expected":"1042"}]');
     await openTicket(page, id);
     await expect(guidance).toHaveText(
-      "The email names order #1042. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+      "Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
     );
     await expect(page.getByRole("button", { name: "Confirm order number #1050" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Confirm anyway/ })).toHaveCount(0);

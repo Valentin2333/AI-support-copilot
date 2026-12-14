@@ -2,7 +2,7 @@
 
 import { ArrowClockwise, PencilSimple } from "@phosphor-icons/react/ssr";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import {
   type ConfirmFieldsResult,
   confirmDocumentFields,
@@ -24,6 +24,8 @@ import {
   type ConfirmErrorView,
   confirmErrorView,
   FIELD_CHANGED,
+  reloadedText,
+  splitByChangeText,
 } from "@/lib/document-errors";
 import {
   anotherCustomersOrder,
@@ -41,6 +43,7 @@ import {
   isCorrection,
   isUncheckedUnsure,
   isUsedField,
+  lowerLabel,
   missingFieldNames,
   orderNumberGuidance,
   type ReasonContext,
@@ -86,7 +89,12 @@ type PendingFocus =
   | { kind: "element"; id: string }
   | null;
 
-type LabelFallback = { key: string; labelId: string } | null;
+type AfterRefresh = {
+  key: string;
+  labelId: string;
+  label: string;
+  kind: "refused" | "reloaded";
+} | null;
 
 const MAX_FOCUS_MISSES = 2;
 
@@ -111,6 +119,12 @@ export function focusFirstBlockingControl(ticket: Ticket): boolean {
 }
 
 const dtId = (attachment: TicketDocument, name: string) => `doc-${attachment.id}-${name}-label`;
+
+function changedTarget(unit: CheckUnit, attachment: TicketDocument, field: string | null) {
+  const named = unit.fields.find((item) => item.name === field) ?? unit.fields[0];
+  if (!named) return null;
+  return { key: unit.key, labelId: dtId(attachment, named.name), label: lowerLabel(named.name) };
+}
 const reasonsId = (attachment: TicketDocument, name: string) =>
   `doc-${attachment.id}-${name}-reasons`;
 
@@ -144,7 +158,9 @@ export function DocumentsSection({
   const [formError, setFormError] = useState<FormError>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [pendingFocus, setPendingFocus] = useState<PendingFocus>(null);
-  const [labelFallback, setLabelFallback] = useState<LabelFallback>(null);
+  const [afterRefresh, setAfterRefresh] = useState<AfterRefresh>(null);
+  const [refreshing, startRefresh] = useTransition();
+  const sawRefresh = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
   const focusMisses = useRef(0);
   const status = ticket.status;
@@ -169,17 +185,34 @@ export function DocumentsSection({
   });
 
   useEffect(() => {
-    if (!labelFallback) return;
+    if (!afterRefresh) return;
+    if (refreshing) {
+      sawRefresh.current = true;
+      return;
+    }
+    if (!sawRefresh.current) return;
+    sawRefresh.current = false;
+    setAfterRefresh(null);
     const root = sectionRef.current;
-    if (!root || root.querySelector(unitSelector(labelFallback.key))) return;
+    if (!root) return;
     const page = root.ownerDocument;
-    const label = page.getElementById(labelFallback.labelId);
-    if (label && (!page.activeElement || page.activeElement === page.body)) label.focus();
-    setLabelFallback(null);
+    const unitPresent = root.querySelector(unitSelector(afterRefresh.key)) !== null;
+    if (afterRefresh.kind === "refused" && unitPresent) return;
+    const active = page.activeElement;
+    const free =
+      !active ||
+      active === page.body ||
+      (active instanceof HTMLElement && active.closest(unitSelector(afterRefresh.key)) !== null);
+    if (free) page.getElementById(afterRefresh.labelId)?.focus();
+    announce(
+      afterRefresh.kind === "reloaded"
+        ? reloadedText(afterRefresh.label)
+        : splitByChangeText(afterRefresh.label),
+    );
     setRowErrors((current) => {
-      if (!(labelFallback.key in current)) return current;
+      if (!(afterRefresh.key in current)) return current;
       const next = { ...current };
-      delete next[labelFallback.key];
+      delete next[afterRefresh.key];
       return next;
     });
   });
@@ -197,7 +230,7 @@ export function DocumentsSection({
   const budgetUntil = budgetReachedUntil(budget, now);
 
   const clearRowError = (key: string) => {
-    setLabelFallback((current) => (current?.key === key ? null : current));
+    setAfterRefresh((current) => (current?.key === key ? null : current));
     setRowErrors((current) => {
       if (!(key in current)) return current;
       const next = { ...current };
@@ -317,9 +350,9 @@ export function DocumentsSection({
     setRowErrors((current) => ({ ...current, [unit.key]: view }));
     if (view.type === "notice" && view.action) focusInUnit(unit.key, "[data-row-action]");
     if (result.code === FIELD_CHANGED) {
-      const named = unit.fields.find((field) => field.name === result.field) ?? unit.fields[0];
-      if (named) setLabelFallback({ key: unit.key, labelId: dtId(attachment, named.name) });
-      router.refresh();
+      const changed = changedTarget(unit, attachment, result.field);
+      if (changed) setAfterRefresh({ ...changed, kind: "refused" });
+      startRefresh(() => router.refresh());
     }
   }
 
@@ -334,9 +367,20 @@ export function DocumentsSection({
     onOpen: openCorrection,
     onCancel: closeCorrection,
     onSave: save,
-    onReload: (unit: CheckUnit) => {
-      clearRowError(unit.key);
-      router.refresh();
+    reloadingKey: refreshing && afterRefresh?.kind === "reloaded" ? afterRefresh.key : null,
+    onReload: (unit: CheckUnit, attachment: TicketDocument) => {
+      const view = rowErrors[unit.key];
+      const changed =
+        view?.type === "notice" && view.changedField !== undefined
+          ? changedTarget(unit, attachment, view.changedField)
+          : null;
+      if (!changed) {
+        clearRowError(unit.key);
+        router.refresh();
+        return;
+      }
+      setAfterRefresh({ ...changed, kind: "reloaded" });
+      startRefresh(() => router.refresh());
     },
     onFormInput: () => setFormError(null),
   };
@@ -429,7 +473,8 @@ type Controls = {
     values: FieldValues,
     which: "confirm" | "save",
   ) => void;
-  onReload: (unit: CheckUnit) => void;
+  reloadingKey: string | null;
+  onReload: (unit: CheckUnit, attachment: TicketDocument) => void;
   onFormInput: () => void;
 };
 
@@ -781,7 +826,9 @@ function UnitControls({
           onSubmit={(values) => controls.onSave(unit, attachment, values, "save")}
         />
       ) : null}
-      {error ? <RowError view={error} unit={unit} controls={controls} /> : null}
+      {error ? (
+        <RowError view={error} unit={unit} attachment={attachment} controls={controls} />
+      ) : null}
     </div>
   );
 }
@@ -789,10 +836,12 @@ function UnitControls({
 function RowError({
   view,
   unit,
+  attachment,
   controls,
 }: {
   view: ConfirmErrorView;
   unit: CheckUnit;
+  attachment: TicketDocument;
   controls: Controls;
 }) {
   if (view.type === "field")
@@ -810,8 +859,9 @@ function RowError({
         <Button
           size="sm"
           data-row-action=""
+          loading={controls.reloadingKey === unit.key}
           icon={<ArrowClockwise size={16} aria-hidden="true" />}
-          onClick={() => controls.onReload(unit)}
+          onClick={() => controls.onReload(unit, attachment)}
         >
           Reload
         </Button>

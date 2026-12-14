@@ -621,49 +621,49 @@ describe("order number guidance before Confirm", () => {
   it("another customer's number while the email states none promises the security reason", () => {
     const guidance = orderNumberGuidance(orderUnit([mismatch], true), ticketWith([]));
     expect(guidance.above).toBe(
-      "This order belongs to another customer. Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
+      "Confirming sends the ticket back to the agent with this number: the agent keeps the order out of the reply and the ticket gets the security reason “Order belongs to another email”. The total, currency and date then can't be checked against an order, so you confirm them yourself.",
     );
     expect(guidance.below).toBeNull();
   });
 
-  it("another customer's number while the email names a different order", () => {
-    const guidance = orderNumberGuidance(
-      orderUnit([mismatch, conflict("1041")], false),
-      ticketWith([]),
-    );
-    expect(guidance.above).toBe(
-      "This number belongs to another customer, and the email names a different order, #1041. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
-    );
-    expect(guidance.above).not.toContain("security reason");
-    expect(
-      orderNumberGuidance(orderUnit([mismatch, conflict(null)], false), ticketWith([])).above,
-    ).toBe(
-      "This number belongs to another customer, and the email names a different order. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
-    );
+  it("a number the email contradicts only records what the document shows", () => {
+    for (const reasons of [
+      [mismatch, conflict("1041")],
+      [mismatch, conflict(null)],
+      [conflict("1041")],
+    ])
+      expect(orderNumberGuidance(orderUnit(reasons, false), ticketWith([]))).toEqual({
+        above:
+          "Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
+        below: null,
+      });
   });
 
   it("another customer's number that the email also states", () => {
     expect(
       orderNumberGuidance(orderUnit([mismatch], false), ticketWith(["order_email_mismatch"])).above,
     ).toBe(
-      "This order belongs to another customer, as the email's order number does. Confirming only records that the number was read correctly: the order stays out of the reply.",
+      "Confirming only records that the number was read correctly. The email names the same order, so it already stays out of the reply.",
     );
     expect(orderNumberGuidance(orderUnit([mismatch], false), ticketWith([])).above).toBe(
-      "This order belongs to another customer. Confirming only records that the number was read correctly: the order stays out of the reply.",
+      "Confirming only records that the number was read correctly.",
     );
   });
 
-  it("a number that differs from the email's, with no other customer involved", () => {
-    const guidance = orderNumberGuidance(orderUnit([conflict("1041")], false), ticketWith([]));
-    expect(guidance).toEqual({
-      above:
-        "The email names order #1041. Confirming only records that the document shows this number: the agent keeps working with the order from the email, and the reply is not rewritten.",
-      below: null,
-    });
-    expect(guidance.above).not.toContain("another customer");
-    expect(orderNumberGuidance(orderUnit([conflict(null)], false), ticketWith([])).above).toMatch(
-      /^The email names a different order\. /,
-    );
+  it("every sentence starts at Confirming", () => {
+    const cases = [
+      [[mismatch], true],
+      [[mismatch, conflict("1041")], false],
+      [[mismatch], false],
+      [[conflict("1041")], false],
+    ] as const;
+    for (const [reasons, reprocess] of cases)
+      expect(
+        orderNumberGuidance(
+          orderUnit([...reasons], reprocess),
+          ticketWith(["order_email_mismatch"]),
+        ).above,
+      ).toMatch(/^Confirming /);
   });
 
   it("a confirmation that looks the order up says so under the buttons", () => {
@@ -725,6 +725,8 @@ describe("focus after reloading a refused approval", () => {
       sentence: ticketStatusSentence("approved"),
     });
     expect(ticketStatusSentence("processing")).toBe("The agent is working on this ticket.");
-    expect(ticketStatusSentence("rejected")).toMatch(/^Ticket processed: .+\.$/);
+    expect(ticketStatusSentence("approved")).toBe("This ticket was approved.");
+    expect(ticketStatusSentence("auto_approved")).toBe("This ticket was approved.");
+    expect(ticketStatusSentence("rejected")).toBe("This ticket was rejected.");
   });
 });

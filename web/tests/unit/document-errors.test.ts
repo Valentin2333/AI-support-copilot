@@ -5,6 +5,8 @@ import {
   CONFIRM_FAILED,
   type ConfirmFailure,
   confirmErrorView,
+  reloadedText,
+  splitByChangeText,
   TEST_FORM_OFF,
   testFormLimitText,
 } from "@/lib/document-errors";
@@ -66,6 +68,16 @@ describe("confirm error mapping by detail.code", () => {
       action: "reload",
       text: `Someone else changed the ${words} on this attachment while you were checking it. Nothing was saved. Reload to see the new value, then check it again.`,
     });
+  });
+
+  it("field_changed keeps the field for the Reload that follows", () => {
+    expect(
+      confirmErrorView(failure({ code: "field_changed", field: "currency" }), context),
+    ).toMatchObject({ changedField: "currency" });
+    expect(reloadedText("total")).toBe("Reloaded. Check the new value of the total.");
+    expect(splitByChangeText("currency")).toBe(
+      "Nothing was saved: someone else changed the currency. Check the new value.",
+    );
   });
 
   it("field_changed without a known field says a value", () => {

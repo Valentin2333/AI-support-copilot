@@ -16,6 +16,7 @@ export type ConfirmErrorView =
       tone: "attention" | "danger";
       text: string;
       action: "reload" | "inbox" | null;
+      changedField?: string | null;
     };
 
 export const FIELD_CHANGED = "field_changed";
@@ -34,6 +35,14 @@ export function tooManyChangesText(retryAfterS: number | null): string {
       ? Math.ceil(retryAfterS)
       : 60;
   return `Too many changes in a short time. Nothing was saved. Wait ${seconds} seconds, then try again.`;
+}
+
+export function reloadedText(label: string): string {
+  return `Reloaded. Check the new value of the ${label}.`;
+}
+
+export function splitByChangeText(label: string): string {
+  return `Nothing was saved: someone else changed the ${label}. Check the new value.`;
 }
 
 export const CONFIRM_FAILED = "Your check could not be saved. Nothing changed. Try again.";
@@ -85,7 +94,13 @@ export function confirmErrorView(
     case "ticket_not_awaiting_approval":
       return danger(CHANGED_WHILE_CHECKING, "reload");
     case FIELD_CHANGED:
-      return attention(fieldChangedText(failure.field), "reload");
+      return {
+        type: "notice",
+        tone: "attention",
+        text: fieldChangedText(failure.field),
+        action: "reload",
+        changedField: failure.field,
+      };
     case "llm_budget_reached":
       return attention(budgetRefusal(context.budget));
     case "document_not_found":
