@@ -1,14 +1,22 @@
 import csv
 import io
 import json
+import re
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
-from evals.calibration_stats import agreement, kappa_interval, quadratic_kappa, spearman
+from evals.calibration_stats import (
+    Agreement,
+    agreement,
+    kappa_interval,
+    quadratic_kappa,
+    spearman,
+)
 from evals.dataset import EvalCase, load_cases
 from evals.judge import CRITERIA, JUDGE_SYSTEM
 from evals.judge_calibration import (
@@ -16,23 +24,31 @@ from evals.judge_calibration import (
     SHEET_CSV,
     SHEET_MD,
     UNSTABLE,
+    Calibration,
     CalibrationError,
+    CalibrationKey,
     Candidate,
+    CriterionResult,
+    Disagreement,
+    KeyCase,
     RecordView,
     judge_rubric,
     kappa_cell,
     load_key,
     main,
     make_sheet,
+    parse_args,
     pick_sample,
     read_sheet,
     reading,
+    render,
     store_rules,
 )
 from evals.runner import case_digest
 
 PER_CATEGORY = 7
 JUDGED_RUN = "main"
+SNAPSHOTS = Path(__file__).parent / "snapshots"
 
 
 def secret(case_id: str, criterion: str) -> str:
@@ -123,7 +139,9 @@ def read_csv(path: Path) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text, newline=""), delimiter=sep))
 
 
-def fill(sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",") -> Path:
+def fill(
+    sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",", says: str = "human says"
+) -> Path:
     rows = read_csv(sheet)
     for row in rows:
         for header in list(row):
@@ -131,7 +149,7 @@ def fill(sheet: Path, scores: dict[str, dict[str, str]], *, sep: str = ",") -> P
                 if header.startswith(f"{criterion} (1-5)"):
                     row[header] = scores[row["sheet_id"]][criterion]
                 if header.startswith(f"{criterion} reason"):
-                    row[header] = f"human says {criterion}"
+                    row[header] = f"{says} {criterion}"
     filled = sheet.with_name("filled.csv")
     write_rows(filled, rows, sep=sep)
     return filled
@@ -516,3 +534,215 @@ def test_the_cli_builds_a_sheet_without_printing_judge_scores(
     assert "Sheet with 6 replies" in out
     assert "JUDGE-REASON" not in out
     assert (tmp_path / "sheet" / SHEET_CSV).exists()
+
+
+def compare_shifted(tmp_path: Path, *extra: str, says: str = "human says") -> str:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    scores = judge_as_text(key_path, shift=-1)
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, scores, says=says)
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+    assert main([*args, *extra]) == 0
+    return out.read_text(encoding="utf-8")
+
+
+def test_a_model_rater_is_named_and_the_report_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater", says="rater says")
+
+    out = capsys.readouterr().out
+    assert doc.startswith("# Judge calibration: the LLM judge against a second model\n")
+    assert "A second model scored a sample of the agent's replies blind" in doc
+    assert "without seeing the judge's scores or the case names" in doc
+    assert "| Second rater | `openrouter/test/rater` |" in doc
+    assert "Mean rater / judge" in doc
+    assert "| Judge - rater |" in doc
+    assert "| Rater | Judge | Rater's reason | Judge's reason |" in doc
+    assert "rater says tone" in doc
+    assert "judge minus rater" in doc
+    assert "judge - rater +" in out
+    assert "judge - human" not in out
+
+
+def test_the_model_rater_limits_say_two_models_are_not_people(tmp_path: Path) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater")
+
+    limits = doc.split("## What this does and doesn't show")[1]
+    assert "agreement between two models is not agreement with people" in limits
+    assert "Models share biases" in limits
+    assert "within one model family" in limits
+    assert "same provider, agreement can be inflated" in limits
+    assert "A person's blind scores on the same sheet remain the stronger check" in limits
+    for point in ("Precision", "Representativeness", "Stability", "Safety"):
+        assert f"- **{point}.**" in limits
+    assert "this rater model" in limits
+    assert "one human rater" not in limits
+
+
+def test_no_person_wording_leaks_into_a_model_rater_report(tmp_path: Path) -> None:
+    doc = compare_shifted(tmp_path, "--rater-model", "openrouter/test/rater", says="rater says")
+
+    people_lines = [
+        line for line in doc.splitlines() if re.search(r"\b(human|person|people)", line, re.I)
+    ]
+    assert len(people_lines) == 1
+    assert people_lines[0].startswith("- **Agreement with people.**")
+    assert "Human raters" not in doc
+    assert "the person" not in doc
+
+
+def test_without_a_rater_model_the_report_keeps_the_person_wording(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = compare_shifted(tmp_path)
+
+    out = capsys.readouterr().out
+    assert doc.startswith("# Judge calibration: the LLM judge against a person\n")
+    assert "One person scored a sample of the agent's replies blind" in doc
+    assert "| Human raters | 1 |" in doc
+    assert "Mean human / judge" in doc
+    assert "| Judge - human |" in doc
+    assert "| Human | Judge | Human's reason | Judge's reason |" in doc
+    assert "judge minus human" in doc
+    assert "There is one human rater" in doc
+    assert "second model" not in doc
+    assert "Second rater" not in doc
+    assert "judge - human +" in out
+
+
+@pytest.mark.parametrize(
+    ("extra", "rater"),
+    [([], "the person"), (["--rater-model", "openrouter/test/rater"], "the second model")],
+)
+def test_identical_scores_say_there_are_no_disagreements(
+    tmp_path: Path, extra: list[str], rater: str
+) -> None:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=12)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path, shift=0))
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+
+    assert main([*args, *extra]) == 0
+
+    doc = out.read_text(encoding="utf-8")
+    section = doc.split("## Biggest disagreements (0 of 0)\n\n")[1]
+    assert section.startswith(f"None: the judge and {rater} gave the same score everywhere.\n\n")
+    assert "| Reply | Case |" not in doc
+
+
+def fixed_agreement(**values: Any) -> Agreement:
+    base: dict[str, Any] = {
+        "cases": 3,
+        "exact": 2 / 3,
+        "within_one": 1.0,
+        "mean_rater": 4.0,
+        "mean_judge": 13 / 3,
+        "mean_difference": 1 / 3,
+        "spearman": 0.5,
+        "kappa": 0.625,
+        "kappa_low": 0.1,
+        "kappa_high": 0.95,
+    }
+    return Agreement(**{**base, **values})
+
+
+def fixed_calibration() -> Calibration:
+    created = datetime(2026, 12, 13, 11, 0, tzinfo=UTC)
+    cases = [
+        KeyCase(
+            sheet_id=f"R0{n}",
+            case_id=f"case-{n}",
+            category=category,
+            pass_name=JUDGED_RUN,
+            reply_shown="draft a person would approve",
+            scores=dict.fromkeys(CRITERIA, 4),
+            reasons=dict.fromkeys(CRITERIA, "reason"),
+        )
+        for n, category in enumerate(["shipping", "refund", "shipping"], start=1)
+    ]
+    key = CalibrationKey(
+        created_at=created,
+        report="evals/reports/run.json",
+        run_started_at=datetime(2026, 12, 13, 10, 0, tzinfo=UTC),
+        mode="real",
+        agent_model="openrouter/test/agent",
+        judge_model="openrouter/test/judge",
+        judge_mock=False,
+        git_commit="abc1234",
+        seed=0,
+        cases=cases,
+    )
+    results = [
+        CriterionResult(criterion="grounded", agreement=fixed_agreement()),
+        CriterionResult(
+            criterion="answers_question",
+            agreement=fixed_agreement(
+                exact=1 / 3, within_one=2 / 3, mean_difference=-0.75, kappa=0.2, kappa_low=-0.4
+            ),
+        ),
+        CriterionResult(
+            criterion="tone",
+            agreement=fixed_agreement(spearman=None, kappa=None, kappa_low=None, kappa_high=None),
+        ),
+        CriterionResult(
+            criterion="no_overpromising",
+            agreement=fixed_agreement(exact=1.0, mean_difference=0.0, kappa_low=None),
+        ),
+    ]
+    disagreements = [
+        Disagreement(
+            sheet_id="R02",
+            case_id="case-2",
+            category="refund",
+            criterion="answers_question",
+            rater=2,
+            judge=5,
+            rater_reason="Misses the\nrefund question.",
+            judge_reason="Says `refund` is handled.",
+        ),
+        Disagreement(
+            sheet_id="R01",
+            case_id="case-1",
+            category="shipping",
+            criterion="grounded",
+            rater=3,
+            judge=4,
+            rater_reason="",
+            judge_reason="Cites the tracking policy.",
+        ),
+    ]
+    return Calibration(
+        key=key,
+        sheet="evals/reports/sheet/filled.csv",
+        compared_at=datetime(2026, 12, 14, 9, 30, tzinfo=UTC),
+        results=results,
+        disagreements=disagreements,
+    )
+
+
+def test_the_person_report_matches_its_snapshot_byte_for_byte() -> None:
+    expected = (SNAPSHOTS / "judge-calibration-person.md").read_bytes().decode("utf-8")
+
+    assert render(fixed_calibration()) == expected
+
+
+def test_the_cli_parses_the_rater_model() -> None:
+    base = ["compare", "--sheet", "filled.csv", "--key", "key.json"]
+
+    assert parse_args(base).rater_model is None
+    assert parse_args([*base, "--rater-model", "openrouter/x/y"]).rater_model == "openrouter/x/y"
+
+
+def test_a_blank_rater_model_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    make_sheet(write_report(tmp_path), tmp_path / "sheet", size=3)
+    key_path = tmp_path / "sheet" / KEY_JSON
+    filled = fill(tmp_path / "sheet" / SHEET_CSV, judge_as_text(key_path))
+    out = tmp_path / "calibration.md"
+    args = ["compare", "--sheet", str(filled), "--key", str(key_path), "--out", str(out)]
+
+    assert main([*args, "--rater-model", " "]) == 2
+    assert "--rater-model needs" in capsys.readouterr().out
+    assert not out.exists()
