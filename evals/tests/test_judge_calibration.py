@@ -29,7 +29,7 @@ from evals.judge_calibration import (
     reading,
     store_rules,
 )
-from evals.runner import ticket_digest, ticket_for
+from evals.runner import case_digest
 
 PER_CATEGORY = 7
 JUDGED_RUN = "main"
@@ -55,7 +55,7 @@ def case_entry(case: EvalCase, index: int, *, mock: bool = False) -> dict[str, A
         "record": {
             "case_id": case.id,
             "status": "awaiting_approval",
-            "ticket_sha256": ticket_digest(ticket_for(case)),
+            "ticket_sha256": case_digest(case),
             "draft_reply": "Hello, thanks for writing. A colleague will check and reply.",
             "final_reply": None,
             "cited_chunks": ["shipping-and-delivery#tracking-your-order"],

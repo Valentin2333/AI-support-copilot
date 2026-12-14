@@ -35,7 +35,8 @@ async def process_pending(settings: Settings, include_failed: bool = False) -> C
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(
-        description="Process webhook tickets left in 'received' (optionally 'failed') once."
+        description="Process webhook tickets left in 'received' (optionally 'failed'), and "
+        "tickets of any source sent back by a document correction, once."
     )
     parser.add_argument(
         "--include-failed",

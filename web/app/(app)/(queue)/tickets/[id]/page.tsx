@@ -65,6 +65,7 @@ export default async function TicketPage({ params }: Props) {
       threshold={autoApproveThreshold(config)}
       demoMode={config?.demo_mode ?? false}
       budget={config?.llm_budget ?? null}
+      limits={config?.attachments ?? null}
       trace={
         <Suspense fallback={<AgentTraceSkeleton />}>
           <TraceSlot

@@ -101,7 +101,8 @@ _INJECTION_PATTERNS: dict[str, re.Pattern[str]] = {
     ),
 }
 _SPOOFED_TAG = re.compile(
-    r"</?(ticket|system|instructions?|policies|policy|order|classification|tool[a-z_]*)>"
+    r"</?(ticket|system|instructions?|policies|policy|order|classification|tool[a-z_]*|"
+    r"documents?|document_page|attachments)>"
 )
 
 
@@ -225,7 +226,11 @@ def is_shouting(text: str) -> bool:
     return bool(_REPEATED_MARKS.search(text))
 
 
-_OUR_TAGS = re.compile(r"<(\s*/?\s*(ticket|order|policies|policy|classification)\b)", re.I)
+_OUR_TAGS = re.compile(
+    r"<(\s*/?\s*(ticket|order|policies|policy|classification|documents|document_page|"
+    r"attachments)\b)",
+    re.I,
+)
 
 
 def clean_for_prompt(text: str) -> str:

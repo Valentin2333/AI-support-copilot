@@ -24,7 +24,11 @@ export type StateIconName =
   | "ShieldWarning"
   | "ListChecks"
   | "Info"
-  | "Warning";
+  | "Warning"
+  | "Paperclip"
+  | "UserCheck"
+  | "PencilSimple"
+  | "MinusCircle";
 
 type StateMeta = { label: string; tone: Tone; icon: StateIconName; meaning: string };
 
@@ -93,7 +97,7 @@ export const REPLY_STATUS: Record<
   failed: { label: "Send failed", tone: "danger", icon: "WarningCircle" },
 };
 
-export type ReasonGroup = "security" | "money" | "draft" | "context";
+export type ReasonGroup = "security" | "money" | "documents" | "draft" | "context";
 
 export const REASON_GROUPS: Record<
   ReasonGroup,
@@ -101,8 +105,9 @@ export const REASON_GROUPS: Record<
 > = {
   security: { label: "Security", tone: "danger", icon: "ShieldWarning", order: 0 },
   money: { label: "Money", tone: "money", icon: "CurrencyCircleDollar", order: 1 },
-  draft: { label: "Draft checks", tone: "neutral", icon: "ListChecks", order: 2 },
-  context: { label: "Context", tone: "neutral", icon: "Info", order: 3 },
+  documents: { label: "Documents", tone: "neutral", icon: "Paperclip", order: 2 },
+  draft: { label: "Draft checks", tone: "neutral", icon: "ListChecks", order: 3 },
+  context: { label: "Context", tone: "neutral", icon: "Info", order: 4 },
 };
 
 export const APPROVAL_REASON: Record<
@@ -151,6 +156,29 @@ export const APPROVAL_REASON: Record<
     label: "Draft promises money",
     explanation:
       "The draft reads like a promise of a refund, discount or credit. Approve only if that promise is intended.",
+  },
+  document_amount_mismatch: {
+    group: "money",
+    label: "Attachment total differs from the order",
+    explanation:
+      "An attached document shows a total that is not the order's total. Check which amount the customer means before approving.",
+  },
+  document_needs_review: {
+    group: "documents",
+    label: "Document fields need checking",
+    explanation:
+      "A value read from an attachment did not pass its checks against the order. Confirm or correct it under Documents; approval stays blocked until then.",
+  },
+  document_unreadable: {
+    group: "documents",
+    label: "Attachment not read",
+    explanation:
+      "An attachment could not be read, is not a supported file type, or is too large, so nothing from it was used. Check the original file yourself.",
+  },
+  has_document: {
+    group: "documents",
+    label: "Has an attachment",
+    explanation: "Tickets with attachments always get a person's review for now.",
   },
   model_written_reply: {
     group: "draft",
@@ -226,6 +254,10 @@ const REASON_ORDER: readonly ApprovalReason[] = [
   "money_in_ticket",
   "money_in_draft",
   "draft_promises_money",
+  "document_amount_mismatch",
+  "document_needs_review",
+  "document_unreadable",
+  "has_document",
   "model_written_reply",
   "no_citations",
   "invalid_citations",
@@ -359,6 +391,7 @@ export function humanize(value: string): string {
 }
 
 export const TRACE_STEP_LABEL: Record<string, string> = {
+  read_documents: "Read documents",
   classify: "Classify",
   lookup_order: "Look up order",
   search_policies: "Search policies",
@@ -380,6 +413,7 @@ export const LLM_PURPOSE_LABEL: Record<string, string> = {
   draft: "Draft",
   embed: "Embedding",
   judge: "Eval judge",
+  document_extraction: "Document extraction",
   other: "Other",
 };
 

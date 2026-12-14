@@ -17,6 +17,7 @@ TIMESTAMP_HEADER = "X-Copilot-Timestamp"
 SIGNATURE_HEADER = "X-Copilot-Signature"
 SIGNATURE_VERSION = "v1"
 MIN_SECRET_CHARS = 32
+SMALL_MAX_BODY_BYTES = 256 * 1024
 
 _TIMESTAMP_SHAPE = re.compile(r"[0-9]{1,12}")
 _SIGNATURE_SHAPE = re.compile(r"v1=([0-9a-f]{64})")
@@ -166,7 +167,7 @@ async def verified_body(request: Request, key: SigningKey) -> bytes:
     if secret is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=not_configured_message(key))
 
-    body = await read_capped_body(request, settings.webhook_max_body_bytes)
+    body = await read_capped_body(request, max_body_bytes(settings, key))
     try:
         verify_signature(
             secret,
@@ -182,6 +183,12 @@ async def verified_body(request: Request, key: SigningKey) -> bytes:
         rejections.record(route_template(request))
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=INVALID_SIGNATURE) from None
     return body
+
+
+def max_body_bytes(settings: Settings, key: SigningKey) -> int:
+    if key == "outbox" or settings.demo_mode:
+        return min(settings.webhook_max_body_bytes, SMALL_MAX_BODY_BYTES)
+    return settings.webhook_max_body_bytes
 
 
 def route_template(request: Request) -> str:

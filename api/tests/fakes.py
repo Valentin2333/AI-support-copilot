@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 from pydantic import BaseModel
 
 from app.config import Settings
-from app.llm.chat import ChatClient, ChatMessage, LLMError
+from app.llm.chat import AnyMessage, ChatClient, LLMError
 from app.rag.search import PolicyHit
 
 POLICY_HITS = [
@@ -47,7 +47,7 @@ class ScriptedChat:
         self,
         *,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:

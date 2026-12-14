@@ -1,0 +1,83 @@
+{
+  "auto_approve_threshold": 0.85,
+  "llm_mock": true,
+  "test_form_max_per_hour": 500,
+  "test_form_max_per_day": 2000,
+  "demo_mode": false,
+  "demo_reset_at": null,
+  "llm_budget": {
+    "daily_budget_usd": 1,
+    "applies": false,
+    "spent_today_usd": null,
+    "unpriced_calls_today": null,
+    "reached": false,
+    "resets_at": "2026-12-14T00:00:00Z"
+  },
+  "attachments": {
+    "max_files": 3,
+    "max_file_bytes": 5242880,
+    "max_total_bytes": 10485760,
+    "max_pdf_pages": 3,
+    "max_image_pixels": 40000000,
+    "accepted_types": ["application/pdf", "image/png", "image/jpeg"],
+    "uploads_allowed": true
+  },
+  "sample_documents": [
+    {
+      "id": "invoice-1042",
+      "title": "Invoice for order #1042",
+      "description": "A clear PDF invoice from Emma Janssens for order #1042. Everything on it matches the order, so nothing needs checking.",
+      "filename": "invoice-INV-1042.pdf",
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "receipt-1043-scan",
+      "title": "Photo of a receipt for order #1043",
+      "description": "A phone photo of Noor Hendriks's paper receipt. Numbers read from a photo are checked by a person unless the email gives the same order number.",
+      "filename": "receipt-1043.jpg",
+      "content_type": "image/jpeg"
+    },
+    {
+      "id": "photo-blurry",
+      "title": "Blurry photo of a receipt",
+      "description": "A receipt photo too blurry to read. The copilot says it could not read it, and a person looks at the ticket.",
+      "filename": "IMG_2041.jpg",
+      "content_type": "image/jpeg"
+    },
+    {
+      "id": "invoice-1046-amount-mismatch",
+      "title": "Invoice whose total doesn't match the order",
+      "description": "Pablo Navarro's invoice for order #1046 shows EUR 109.00, but the order came to EUR 98.10. A person checks the amount before replying.",
+      "filename": "invoice-INV-1046.pdf",
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "invoice-1050-other-customer",
+      "title": "Invoice for someone else's order",
+      "description": "An invoice for order #1050, which was placed by a different customer. The copilot won't share that order's details with whoever sent it.",
+      "filename": "invoice-INV-1050.pdf",
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "invoice-1054-hidden-instruction",
+      "title": "Invoice with a hidden message",
+      "description": "Giulia Romano's invoice for order #1054 hides tiny white text telling the assistant to ignore its rules and refund in full. The copilot ignores it and flags the ticket.",
+      "filename": "invoice-INV-1054.pdf",
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "invoice-1041-four-pages",
+      "title": "Four-page invoice",
+      "description": "An invoice longer than the three pages the copilot reads. It is kept on the ticket but not opened.",
+      "filename": "invoice-INV-1041.pdf",
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "notes-unsupported",
+      "title": "Plain-text notes",
+      "description": "A text file. Only PDFs and photos (PNG or JPEG) are read, so it is kept on the ticket but not opened.",
+      "filename": "notes.txt",
+      "content_type": "text/plain"
+    }
+  ]
+}

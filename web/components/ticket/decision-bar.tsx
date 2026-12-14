@@ -1,10 +1,15 @@
 "use client";
 
-import { PencilSimple, XCircle } from "@phosphor-icons/react/ssr";
+import { PencilSimple, Warning, XCircle } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, linkClasses } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { decisionBarCopy, type SendMode } from "@/lib/demo-copy";
+import { type ApprovalBlock, blockedLine, isBlocked } from "@/lib/documents";
+
+export const BLOCKED_LINE_ID = "approval-blocked";
+
+const NO_BLOCK: ApprovalBlock = { fields: 0, unparsed: 0 };
 
 export function DecisionBar({
   editing,
@@ -15,6 +20,9 @@ export function DecisionBar({
   onEdit,
   onCancelEdit,
   onReject,
+  block = NO_BLOCK,
+  onBlocked,
+  onCheckFirst,
 }: {
   editing: boolean;
   money: boolean;
@@ -24,7 +32,11 @@ export function DecisionBar({
   onEdit: () => void;
   onCancelEdit: () => void;
   onReject: () => void;
+  block?: ApprovalBlock;
+  onBlocked?: () => void;
+  onCheckFirst?: () => void;
 }) {
+  const blocked = isBlocked(block);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -48,16 +60,47 @@ export function DecisionBar({
       data-testid="decision-bar"
       className="sticky bottom-0 z-(--z-sticky) border-line border-t bg-surface px-4 pt-3 safe-bottom short:static"
     >
+      {blocked ? (
+        <p
+          id={BLOCKED_LINE_ID}
+          tabIndex={-1}
+          data-testid="approval-blocked"
+          className="mb-2 font-medium text-attention-fg text-small"
+        >
+          <Warning
+            size={16}
+            aria-hidden="true"
+            className="mr-1.5 inline-block shrink-0 align-text-bottom text-attention-icon"
+          />
+          {blockedLine(block)}
+          {block.fields > 0 ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                data-check-first=""
+                className={linkClasses}
+                onClick={onCheckFirst}
+              >
+                Check the first field
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="primary"
+          variant={blocked ? "primary-blocked" : "primary"}
+          data-decision-primary=""
           size="lg"
           className="lg:h-control"
           loading={busy}
-          onClick={onPrimary}
+          onClick={blocked ? onBlocked : onPrimary}
+          aria-disabled={blocked || undefined}
+          aria-describedby={blocked ? BLOCKED_LINE_ID : undefined}
           aria-keyshortcuts={editing ? "Control+Enter" : "a"}
           trailing={
-            editing ? null : (
+            editing || blocked ? null : (
               <Kbd className="ml-1 border-accent-hover bg-accent-hover text-fg-on-accent">a</Kbd>
             )
           }

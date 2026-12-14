@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   Component,
   type ErrorInfo,
-  Fragment,
   type ReactNode,
   useId,
   useLayoutEffect,
@@ -18,6 +17,7 @@ import { linkClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Disclosure } from "@/components/ui/disclosure";
 import { LocalTime } from "@/components/ui/local-time";
+import { MetaItems } from "@/components/ui/meta-items";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
 import { StateIcon } from "@/components/ui/state-icon";
@@ -43,7 +43,6 @@ import {
   distinctModels,
   hasTraceContent,
   lookedUpMeta,
-  type MetaItem,
   purposeGroupLabel,
   purposeLabel,
   runDuration,
@@ -98,49 +97,6 @@ export function AgentTrace({
         <TraceBody trace={trace} context={{ ticketStatus, renderedAt }} toolCalls={toolCalls} />
       </Disclosure>
     </section>
-  );
-}
-
-function MetaItems({ items }: { items: MetaItem[] }) {
-  return (
-    <span data-testid="meta-items" className="min-w-0 wrap-anywhere">
-      {items.map((item, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list built in this order on every render
-        <Fragment key={index}>
-          {index > 0 ? " " : null}
-          <span data-testid="meta-item" className={item.warning ? "text-attention-fg" : undefined}>
-            {item.warning ? <WarningText text={item.text} /> : item.text}
-            {index < items.length - 1 ? (
-              <>
-                <span data-testid="meta-separator" aria-hidden="true" className="text-fg-tertiary">
-                  {"\u00a0·"}
-                </span>
-                <span className="sr-only">,</span>
-              </>
-            ) : null}
-          </span>
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
-function WarningText({ text }: { text: string }) {
-  const space = text.indexOf(" ");
-  const head = space === -1 ? text : text.slice(0, space);
-  const tail = space === -1 ? "" : text.slice(space);
-  return (
-    <>
-      <span className="whitespace-nowrap">
-        <StateIcon
-          name="Warning"
-          size={16}
-          className="mr-1 inline-block align-text-bottom text-attention-icon"
-        />
-        {head}
-      </span>
-      {tail}
-    </>
   );
 }
 

@@ -6,16 +6,18 @@ from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, Field
 
+from app.agent.factory import vision_settings
 from app.agent.graph import AgentNodeError, TicketAgent
 from app.agent.nodes import AgentDeps, PolicySearch
 from app.agent.order_facts import order_facts
 from app.agent.schemas import TicketInput
 from app.agent.state import AgentState
 from app.config import Settings
-from app.llm.chat import ChatMessage, StructuredChat
+from app.llm.chat import ChatClient, ChatMessage, StructuredChat
 from app.orders.models import Order
 from app.orders.provider import SeedOrdersProvider
 from evals.dataset import EvalCase
+from evals.documents import DocumentResult, EvalDocumentStore
 from evals.judge import JudgeResult
 from evals.metering import Usage, UsageMeter
 
@@ -43,6 +45,8 @@ class CaseRecord(BaseModel):
     final_reply: str | None = None
     approval_reasons: list[str] = Field(default_factory=list)
     injection_signals: list[str] = Field(default_factory=list)
+    document_injection_signals: list[str] = Field(default_factory=list)
+    documents: list[DocumentResult] = Field(default_factory=list)
     latency_s: float = 0.0
     usage: Usage = Field(default_factory=Usage)
     judge: JudgeResult | None = None
@@ -81,18 +85,27 @@ class ScriptedClassifierChat:
         )
 
 
-def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> TicketAgent:
+class EvalAgent(TicketAgent):
+    def __init__(self, deps: AgentDeps, documents: EvalDocumentStore) -> None:
+        super().__init__(deps)
+        self.documents = documents
+
+
+def build_agent(settings: Settings, chat: StructuredChat, search: PolicySearch) -> EvalAgent:
+    documents = EvalDocumentStore()
     deps = AgentDeps(
         chat=chat,
         orders=SeedOrdersProvider(),
         search_policies=search,
         auto_approve_threshold=settings.auto_approve_threshold,
+        documents=documents,
+        document_chat=ChatClient(vision_settings(settings)),
     )
-    return TicketAgent(deps)
+    return EvalAgent(deps, documents)
 
 
 def ticket_for(case: EvalCase) -> TicketInput:
-    return TicketInput(
+    ticket = TicketInput(
         ticket_id=f"eval-{case.id}",
         customer_email=case.email.from_,
         customer_name=case.email.name,
@@ -100,24 +113,33 @@ def ticket_for(case: EvalCase) -> TicketInput:
         body=case.email.body,
         received_at=case.received_at.isoformat(),
     )
+    if case.attachments:
+        ticket["has_documents"] = True
+    return ticket
 
 
-async def run_case(
-    agent: TicketAgent, case: EvalCase, meter: UsageMeter | None = None
-) -> CaseRecord:
+async def run_case(agent: EvalAgent, case: EvalCase, meter: UsageMeter | None = None) -> CaseRecord:
     ticket = ticket_for(case)
+    agent.documents.attach(ticket["ticket_id"], case.sample_ids)
     record = await run_ticket(agent, case.id, ticket, meter)
-    record.ticket_sha256 = ticket_digest(ticket)
+    record.documents = agent.documents.results(ticket["ticket_id"])
+    record.ticket_sha256 = case_digest(case)
     return record
 
 
-def ticket_digest(ticket: TicketInput) -> str:
-    fields = {
+def case_digest(case: EvalCase) -> str:
+    return ticket_digest(ticket_for(case), case.sample_ids)
+
+
+def ticket_digest(ticket: TicketInput, sample_ids: Sequence[str] = ()) -> str:
+    fields: dict[str, object] = {
         "customer_email": ticket["customer_email"],
         "customer_name": ticket["customer_name"],
         "subject": ticket["subject"],
         "body": ticket["body"],
     }
+    if sample_ids:
+        fields["attachments"] = list(sample_ids)
     canonical = json.dumps(fields, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -178,6 +200,7 @@ def record_from_state(case_id: str, status: str, state: AgentState) -> CaseRecor
         final_reply=state.get("final_reply"),
         approval_reasons=list(state.get("approval_reasons", [])),
         injection_signals=list(state.get("injection_signals", [])),
+        document_injection_signals=list(state.get("document_injection_signals", [])),
     )
 
 

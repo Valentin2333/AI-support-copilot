@@ -11,6 +11,7 @@ from typing import Any, Literal, Protocol, TypedDict
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ValidationError
+from pydantic_core import ErrorDetails
 
 from app.config import Settings, get_settings
 from app.llm.call_log import (
@@ -37,7 +38,12 @@ MAX_OUTPUT_TOKENS: dict[str, int] = {
     "classify": 400,
     "draft_reply": 3000,
     "judge_reply": 1200,
+    "extract_document": 1500,
 }
+IMAGE_TOKEN_ESTIMATE = 1600
+MAX_REPORTED_ISSUES = 5
+MAX_LOCATION_CHARS = 80
+MAX_ISSUE_MESSAGE_CHARS = 160
 DEFAULT_MAX_OUTPUT_TOKENS = 1000
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
@@ -55,12 +61,48 @@ class ChatMessage(TypedDict):
     content: str
 
 
+class TextPart(TypedDict):
+    type: Literal["text"]
+    text: str
+
+
+class ImageUrl(TypedDict):
+    url: str
+
+
+class ImagePart(TypedDict):
+    type: Literal["image_url"]
+    image_url: ImageUrl
+
+
+ContentPart = TextPart | ImagePart
+
+
+class MultipartMessage(TypedDict):
+    role: Literal["system", "user"]
+    content: list[ContentPart]
+
+
+AnyMessage = ChatMessage | MultipartMessage
+
+
 class StructuredChat(Protocol):
     async def complete[OutputT: BaseModel](
         self,
         *,
         task: str,
         messages: Sequence[ChatMessage],
+        output_model: type[OutputT],
+        mock: Callable[[], OutputT],
+    ) -> OutputT: ...
+
+
+class MultimodalChat(Protocol):
+    async def complete[OutputT: BaseModel](
+        self,
+        *,
+        task: str,
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT: ...
@@ -114,7 +156,7 @@ class ChatClient:
         self,
         *,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
@@ -132,7 +174,7 @@ class ChatClient:
     async def _complete_real[OutputT: BaseModel](
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         budget: Budget,
     ) -> OutputT:
@@ -143,8 +185,11 @@ class ChatClient:
             return await self._parse_or_mark(task, reply, output_model)
         except LLMError as error:
             logger.warning("%s; asking once more", error)
+            correction = correction_message(error, output_model)
         once_more = ModelPlan(reply.plan.model, 1, reply.plan.is_fallback)
-        reply = await self._send_with_retries(task, messages, output_model, [once_more], budget)
+        reply = await self._send_with_retries(
+            task, [*messages, correction], output_model, [once_more], budget
+        )
         return await self._parse_or_mark(task, reply, output_model)
 
     async def _parse_or_mark[OutputT: BaseModel](
@@ -161,7 +206,7 @@ class ChatClient:
     async def _send_with_retries(
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[BaseModel],
         plans: Sequence[ModelPlan],
         budget: Budget,
@@ -200,7 +245,7 @@ class ChatClient:
     async def _send_once(
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[BaseModel],
         plan: ModelPlan,
         budget: Budget,
@@ -256,7 +301,7 @@ class ChatClient:
     async def _complete_mock[OutputT: BaseModel](
         self,
         task: str,
-        messages: Sequence[ChatMessage],
+        messages: Sequence[AnyMessage],
         output_model: type[OutputT],
         mock: Callable[[], OutputT],
     ) -> OutputT:
@@ -272,12 +317,12 @@ class ChatClient:
 
 def mock_record(
     task: str,
-    messages: Sequence[ChatMessage],
+    messages: Sequence[AnyMessage],
     answer_json: str,
     started: float,
     error: Exception | None = None,
 ) -> LLMCallRecord:
-    prompt_tokens = estimate_tokens([message["content"] for message in messages])
+    prompt_tokens = sum(message_tokens(message) for message in messages)
     completion_tokens = estimate_tokens([answer_json])
     return LLMCallRecord(
         purpose=purpose_for_task(task),
@@ -298,6 +343,15 @@ def mock_record(
         cost_source="mock",
         is_mock=True,
     )
+
+
+def message_tokens(message: AnyMessage) -> int:
+    content = message["content"]
+    if isinstance(content, str):
+        return estimate_tokens([content])
+    texts = [part["text"] for part in content if part["type"] == "text"]
+    images = sum(1 for part in content if part["type"] == "image_url")
+    return estimate_tokens(texts) + images * IMAGE_TOKEN_ESTIMATE
 
 
 @dataclass(frozen=True)
@@ -350,6 +404,56 @@ def response_format_for(output_model: type[BaseModel]) -> dict[str, Any]:
             "strict": False,
         },
     }
+
+
+def correction_message(error: LLMError, output_model: type[BaseModel]) -> ChatMessage:
+    reason = rejection_reason(error, output_model)
+    return ChatMessage(
+        role="user",
+        content=f"Your previous answer could not be used: {reason}. Answer again with only "
+        "the JSON object, following the schema and its limits exactly.",
+    )
+
+
+def rejection_reason(error: LLMError, output_model: type[BaseModel]) -> str:
+    cause = error.__cause__
+    if isinstance(cause, ValidationError):
+        known = schema_field_names(output_model)
+        issues = cause.errors(include_url=False, include_input=False, include_context=False)
+        return "; ".join(issue_text(issue, known) for issue in issues[:MAX_REPORTED_ISSUES])
+    if isinstance(cause, json.JSONDecodeError):
+        return "it was not valid JSON"
+    return str(error).split(": ", 1)[-1]
+
+
+def issue_text(issue: ErrorDetails, known: frozenset[str]) -> str:
+    parts = list(issue["loc"])
+    if issue["type"] == "extra_forbidden":
+        return f"{location(parts[:-1], known)}: has a field that is not in the schema"
+    return f"{location(parts, known)}: {issue['msg'][:MAX_ISSUE_MESSAGE_CHARS]}"
+
+
+def location(parts: Sequence[int | str], known: frozenset[str]) -> str:
+    names = [
+        str(part) if isinstance(part, int) or part in known else "an unnamed field"
+        for part in parts
+    ]
+    return ".".join(names)[:MAX_LOCATION_CHARS] or "the answer"
+
+
+def schema_field_names(output_model: type[BaseModel]) -> frozenset[str]:
+    names: set[str] = set()
+    pending: list[Any] = [output_model.model_json_schema()]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            properties = node.get("properties")
+            if isinstance(properties, dict):
+                names.update(key for key in properties if isinstance(key, str))
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return frozenset(names)
 
 
 def max_output_tokens(task: str) -> int:

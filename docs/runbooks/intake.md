@@ -22,7 +22,7 @@ The dashboard endpoints (`/tickets`, `/stats`, `/reports/weekly`, `/policies`, `
 | `OUTBOX_SECRET` | unset | Signs `POST /outbox/claim` and `POST /outbox/{ticket_id}/result`. Held by n8n only. Same rules; must differ from `WEBHOOK_SECRET`. |
 | `TEST_FORM_SECRET` | unset | Signs `POST /webhooks/test-form`. Held by the dashboard's server only. At least 32 characters and different from `WEBHOOK_SECRET`, `OUTBOX_SECRET` and `DASHBOARD_API_TOKEN`; otherwise the test-form route answers 503. |
 | `WEBHOOK_TOLERANCE_S` | 300 | How far (seconds, either direction) a signed request's timestamp may be from the API's clock. |
-| `WEBHOOK_MAX_BODY_BYTES` | 262144 | Larger bodies on any signed endpoint get 413 before anything else is checked. |
+| `WEBHOOK_MAX_BODY_BYTES` | 14680064 (14 MiB) | Larger bodies on any signed endpoint get 413 before anything else is checked. Sized for 10 MiB of attachments in base64 plus the text; n8n keeps every body under about 14.1 MB, so do not set it lower while n8n forwards attachments. |
 | `INTAKE_MAX_CONCURRENCY` | 2 | Tickets the API processes with the agent at the same time. |
 | `DASHBOARD_API_TOKEN` | unset | Bearer token of the dashboard's server, for the dashboard endpoints. At least 32 characters and different from every signing secret; otherwise those endpoints answer 503. |
 | `TEST_FORM_MAX_PER_HOUR` | 20 | Agent runs for test-form tickets in any rolling hour: each new test-form ticket and each reprocess of one counts. More get 429 with `Retry-After`. 0 turns the test form off (503, also for reprocessing a test-form ticket). n8n is never capped. |
@@ -81,12 +81,39 @@ Responses to expect from every signed endpoint:
 | Status | Meaning |
 |---|---|
 | 401 `invalid signature` | Missing or malformed headers, the wrong secret (each route has its own: the webhook, test-form and outbox secrets never open each other's routes), a body or path that differs from what was signed, or a timestamp more than `WEBHOOK_TOLERANCE_S` away. Check the clocks first, then that the exact bytes were signed with the right secret. |
-| 413 | Body larger than `WEBHOOK_MAX_BODY_BYTES`. |
+| 413 | Body larger than `WEBHOOK_MAX_BODY_BYTES` (default 14 MiB). |
 | 429 (test form only) | `TEST_FORM_MAX_PER_HOUR` or `TEST_FORM_MAX_PER_DAY` is reached. Nothing was created; `Retry-After` says in how many seconds the oldest counted run leaves the window. A repeated `message_id` still gets its existing ticket (200). |
-| 422 | Signed correctly, but the JSON does not fit the payload: unknown fields (such as `reply_to`, or any `source` on `/webhooks/test-form`), a `source` other than `n8n` on `/webhooks/email`, a `message_id` with spaces, `<`, `>` or non-ASCII characters, control characters other than tab and newlines in the text fields, or data the database cannot store. Do not retry a 422: the same email will fail the same way. |
+| 422 | Signed correctly, but the JSON does not fit the payload: unknown fields (such as `reply_to`, or any `source` on `/webhooks/test-form`), a `source` other than `n8n` on `/webhooks/email`, a `message_id` with spaces, `<`, `>` or non-ASCII characters, control characters other than tab and newlines in the text fields, an attachment outside the [limits](#attachments) (more than 3, over 5 MiB, over 10 MiB in total, empty, not standard base64, a file name with `/`, `\` or unprintable characters, an unknown `sample_id`), a `data_base64` upload while `DEMO_MODE=true` (`demo_mode_upload`), or data the database cannot store. Do not retry a 422: the same email will fail the same way. |
 | 503 `webhook signing is not configured` / `test_form signing is not configured` / `outbox signing is not configured` | The corresponding secret is unset, too short, or (for the test form) equal to another credential on the API. |
 | 503 `the test form is turned off` (test form only) | A test-form cap is 0. No `Retry-After`: it stays off until the configuration changes. |
 | 503 `... database error` | The database is unreachable; retrying later is right. |
+
+## Attachments
+
+Both intake endpoints take an optional `attachments` list ([design](../design/document-extraction.md#intake)). Each entry has a `filename` (display only, 1-255 printable characters, no `/` or `\`), an informational `content_type`, and exactly one of `data_base64` (the file in standard base64) or `sample_id` (a built-in sample from `api/seed/documents/manifest.json`). The API accepts at most 3 files, 5 MiB each and 10 MiB in total (decoded). It decides the type from the file's bytes: PDF, PNG and JPEG are read; anything else is stored as an `unsupported` document and never opened. With `DEMO_MODE=true` only `sample_id` is accepted. The signature covers the whole body, files included.
+
+n8n turns an email's attachments into this list and skips what the API would refuse or what is not worth reading: images under 10 KB (signatures, logos), empty files, files over 5 MiB, files beyond the first 3 and files that would take the total over 10 MiB. Skipped files are listed in the run's `skipped_attachments`, not sent. The rules and how to see them are in [n8n/README.md, How the workflows behave](../../n8n/README.md#how-the-workflows-behave).
+
+To test by hand, add attachments to the payload of the [signing script](#sign-a-request-by-hand). A built-in sample needs no file:
+
+```python
+response = signed_post("/webhooks/test-form", {
+    "message_id": "<manual-test-2@mail.example.com>",
+    "from_email": "emma.janssens@example.com",
+    "subject": "Invoice for order #1042",
+    "text": "Invoice attached.",
+    "attachments": [{"sample_id": "invoice-1042"}],
+})
+```
+
+To send a file the way n8n does, read it and encode it (add `import base64` at the top; the path is an example):
+
+```python
+data = base64.b64encode(open("seed/documents/invoice-1042.pdf", "rb").read()).decode()
+attachment = {"filename": "invoice-INV-1042.pdf", "content_type": "application/pdf", "data_base64": data}
+```
+
+Expected: `202` as before, then the ticket's `documents` in `GET /tickets/{id}` list the file with its extracted fields, and the ticket waits for approval with `has_document` among its reasons. n8n's own sample does the same from the n8n side: see [Run the manual paths](../../n8n/README.md#run-the-manual-paths).
 
 ## An email n8n could not deliver
 

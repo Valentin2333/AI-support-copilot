@@ -14,6 +14,7 @@ from app.agent.schemas import (
     Category,
     FailureReason,
 )
+from app.documents.models import TicketDocument, TicketEvent
 
 TicketStatus = Literal[
     "received",
@@ -199,6 +200,16 @@ class Ticket(TicketSummary):
     llm_usage: LLMUsage | None = Field(
         default=None, description="Filled in by the detail endpoint."
     )
+    documents: list[TicketDocument] | None = Field(
+        default=None,
+        description="The email's attachments with their fields and verdicts, in order. "
+        "Filled in by the detail endpoint (an empty list when there are none).",
+    )
+    history: list[TicketEvent] | None = Field(
+        default=None,
+        description="Confirmations and corrections of document fields, oldest first. "
+        "Filled in by the detail endpoint.",
+    )
 
     @computed_field(  # type: ignore[prop-decorator]
         description="What the order lookup found; null until the agent has run. Read from "
@@ -207,6 +218,17 @@ class Ticket(TicketSummary):
     @property
     def order_lookup(self) -> OrderLookupResult | None:
         return order_lookup_result(self.status, self.tool_calls, self.approval_reasons)
+
+    @computed_field(  # type: ignore[prop-decorator]
+        description="True when the order was looked up by an order number read from an "
+        "attachment (sure or confirmed) because the email stated none."
+    )
+    @property
+    def found_by_document(self) -> bool:
+        return any(
+            call.tool == LOOKUP_ORDER_TOOL and call.input.get("source") == "document"
+            for call in self.tool_calls
+        )
 
 
 class TicketPage(BaseModel):

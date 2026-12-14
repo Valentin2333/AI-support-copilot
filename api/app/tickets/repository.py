@@ -239,7 +239,9 @@ async def ticket_ids_to_process(
     conn: AsyncConnection, sources: Sequence[str], statuses: Sequence[str]
 ) -> list[UUID]:
     cursor = await conn.execute(
-        "SELECT id FROM tickets WHERE source = ANY(%(sources)s) AND status = ANY(%(statuses)s) "
+        "SELECT id FROM tickets "
+        "WHERE (source = ANY(%(sources)s) AND status = ANY(%(statuses)s)) "
+        "OR (status = 'received' AND reprocessed_at IS NOT NULL) "
         "ORDER BY received_at, id",
         {"sources": list(sources), "statuses": list(statuses)},
     )

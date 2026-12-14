@@ -10,10 +10,13 @@ from app.agent.schemas import (
     TicketInput,
     ToolCallRecord,
 )
+from app.documents.models import DocumentRecord
 
 
 class AgentState(TypedDict, total=False):
     ticket: TicketInput
+    documents: list[DocumentRecord]
+    document_injection_signals: list[str]
     category: Category
     confidence: float
     intent: str
@@ -40,6 +43,8 @@ class AgentState(TypedDict, total=False):
 def initial_state(ticket: TicketInput) -> AgentState:
     return AgentState(
         ticket=ticket,
+        documents=[],
+        document_injection_signals=[],
         order_number=None,
         injection_signals=[],
         order_lookup="not_needed",

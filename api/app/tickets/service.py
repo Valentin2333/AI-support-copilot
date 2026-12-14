@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
@@ -13,6 +13,9 @@ from psycopg_pool import AsyncConnectionPool
 from app.agent.graph import AgentNodeError, AgentOutcome, NotAwaitingApproval, TicketAgent
 from app.agent.schemas import FailureReason, HumanDecision, TicketInput
 from app.config import Settings
+from app.documents import repository as document_repository
+from app.documents.intake import NewDocument
+from app.documents.models import BYTES_RETENTION
 from app.llm.call_log import ticket_scope
 from app.tickets import repository
 from app.tickets.models import (
@@ -59,6 +62,12 @@ class ReprocessNotAllowed(RuntimeError):
     pass
 
 
+class DocumentFieldsUnconfirmed(RuntimeError):
+    def __init__(self, fields: list[document_repository.UnconfirmedField]) -> None:
+        super().__init__("confirm or correct every unsure document field before approving")
+        self.fields = fields
+
+
 class FormTurnedOff(RuntimeError):
     pass
 
@@ -83,10 +92,13 @@ class FormSpendCaps:
         return self.per_hour == 0 or self.per_day == 0
 
 
-async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTicketResult:
-    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
+async def create_ticket(
+    pool: AsyncConnectionPool, new: NewTicket, documents: Sequence[NewDocument] = ()
+) -> CreateTicketResult:
+    async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn, conn.transaction():
         inserted = await repository.insert_ticket(conn, new)
         if inserted is not None:
+            await store_documents(conn, inserted.id, documents)
             return CreateTicketResult(ticket=inserted, created=True)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
     if existing is None:
@@ -95,7 +107,10 @@ async def create_ticket(pool: AsyncConnectionPool, new: NewTicket) -> CreateTick
 
 
 async def create_capped_ticket(
-    pool: AsyncConnectionPool, new: NewTicket, caps: FormSpendCaps
+    pool: AsyncConnectionPool,
+    new: NewTicket,
+    caps: FormSpendCaps,
+    documents: Sequence[NewDocument] = (),
 ) -> CreateTicketResult:
     if caps.turned_off:
         raise FormTurnedOff
@@ -107,12 +122,27 @@ async def create_capped_ticket(
         check_spend_caps(await repository.form_usage(conn), caps)
         inserted = await repository.insert_ticket(conn, new)
         if inserted is not None:
+            await store_documents(conn, inserted.id, documents)
             await repository.record_form_run(conn, inserted.id)
             return CreateTicketResult(ticket=inserted, created=True)
         existing = await repository.get_ticket_by_message_id(conn, new.message_id)
     if existing is None:
         raise RuntimeError("a ticket with this message_id vanished between two statements")
     return CreateTicketResult(ticket=existing, created=False)
+
+
+async def store_documents(
+    conn: AsyncConnection, ticket_id: UUID, documents: Sequence[NewDocument]
+) -> None:
+    if not documents:
+        return
+    await document_repository.insert_documents(conn, ticket_id, documents)
+    await document_repository.delete_stale_bytes(conn, BYTES_RETENTION)
+
+
+async def sweep_document_bytes(pool: AsyncConnectionPool, wait_seconds: float) -> int:
+    async with pool.connection(timeout=wait_seconds) as conn:
+        return await document_repository.delete_stale_bytes(conn, BYTES_RETENTION)
 
 
 def check_spend_caps(usage: FormUsage, caps: FormSpendCaps) -> None:
@@ -140,7 +170,9 @@ async def process_ticket(
             claimed = await repository.claim_for_processing(conn, ticket_id)
             if claimed is None:
                 return await _require_ticket(conn, ticket_id)
-        return await _run_agent(pool, agent, claimed, demo_mode=demo_mode)
+            attachments = await document_repository.count_for_ticket(conn, ticket_id)
+        ticket = ticket_input(claimed, has_documents=attachments > 0)
+        return await _run_agent(pool, agent, claimed, ticket, demo_mode=demo_mode)
     except asyncio.CancelledError:
         if claimed is not None:
             await asyncio.shield(_release(pool, ticket_id))
@@ -148,11 +180,16 @@ async def process_ticket(
 
 
 async def _run_agent(
-    pool: AsyncConnectionPool, agent: TicketAgent, claimed: Ticket, *, demo_mode: bool
+    pool: AsyncConnectionPool,
+    agent: TicketAgent,
+    claimed: Ticket,
+    ticket: TicketInput,
+    *,
+    demo_mode: bool,
 ) -> Ticket:
     run = await recording.start_processing_run(pool, claimed.id)
     try:
-        return await _run_traced_agent(pool, agent, claimed, run, demo_mode=demo_mode)
+        return await _run_traced_agent(pool, agent, claimed, ticket, run, demo_mode=demo_mode)
     finally:
         if not run.persisted:
             await asyncio.shield(recording.save_run(pool, run))
@@ -162,6 +199,7 @@ async def _run_traced_agent(
     pool: AsyncConnectionPool,
     agent: TicketAgent,
     claimed: Ticket,
+    ticket: TicketInput,
     run: RunTrace,
     *,
     demo_mode: bool,
@@ -169,7 +207,7 @@ async def _run_traced_agent(
     ticket_id = claimed.id
     try:
         with ticket_scope(str(ticket_id)), run_scope(run):
-            outcome = await agent.start(ticket_input(claimed))
+            outcome = await agent.start(ticket)
             run.stop_clock()
     except AgentNodeError as error:
         return await _commit_with_run(
@@ -254,7 +292,7 @@ async def decide_ticket(
         return await _decide(
             pool, agent, ticket_id, decision, runs, decided_by=decided_by, demo_mode=demo_mode
         )
-    except TicketNotAwaitingApproval:
+    except (TicketNotAwaitingApproval, DocumentFieldsUnconfirmed):
         raise
     except BaseException as error:
         for run in runs:
@@ -285,6 +323,10 @@ async def _decide(
         status, source = locked
         if status != "awaiting_approval":
             raise TicketNotAwaitingApproval(status)
+        if decision.action != "reject":
+            unconfirmed = await document_repository.unconfirmed_used_fields(conn, ticket_id)
+            if unconfirmed:
+                raise DocumentFieldsUnconfirmed(unconfirmed)
         try:
             with run_scope(_new_run(runs, ticket_id)) as run:
                 outcome = await agent.resume(str(ticket_id), decision, decided_by)
@@ -379,7 +421,11 @@ async def get_ticket(pool: AsyncConnectionPool, ticket_id: UUID, embedding_model
     async with pool.connection(timeout=POOL_TIMEOUT_SECONDS) as conn:
         ticket = await _require_ticket(conn, ticket_id)
         usage = await repository.llm_usage(conn, ticket_id)
-        ticket = ticket.model_copy(update={"llm_usage": usage})
+        documents = await document_repository.ticket_documents(conn, ticket_id)
+        history = await document_repository.ticket_history(conn, ticket_id)
+        ticket = ticket.model_copy(
+            update={"llm_usage": usage, "documents": documents, "history": history}
+        )
         if not ticket.citations:
             return ticket
         current = await repository.current_chunk_hashes(
@@ -425,7 +471,7 @@ async def list_tickets(
     return TicketPage(items=items, next_cursor=next_cursor)
 
 
-def ticket_input(ticket: Ticket) -> TicketInput:
+def ticket_input(ticket: Ticket, *, has_documents: bool = False) -> TicketInput:
     return TicketInput(
         ticket_id=str(ticket.id),
         customer_email=ticket.customer_email,
@@ -433,6 +479,7 @@ def ticket_input(ticket: Ticket) -> TicketInput:
         subject=ticket.subject,
         body=ticket.body,
         received_at=ticket.received_at.isoformat(),
+        has_documents=has_documents,
     )
 
 

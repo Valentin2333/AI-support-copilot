@@ -39,6 +39,10 @@ export const APPROVAL_REASONS = [
   "model_written_reply",
   "unrecognized_request",
   "delivery_overdue",
+  "document_amount_mismatch",
+  "document_needs_review",
+  "document_unreadable",
+  "has_document",
 ] as const;
 export const ORDER_LOOKUPS = [
   "found",
@@ -66,6 +70,9 @@ export type OrderLookup = (typeof ORDER_LOOKUPS)[number];
 
 const isoDateTime = z.string().min(1);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const openEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values).or(z.string());
 
 export const ticketSummary = z.object({
   id: z.uuid(),
@@ -115,6 +122,135 @@ export const toolCall = z.object({
 });
 export type ToolCall = z.infer<typeof toolCall>;
 
+export const DETECTED_TYPES = ["pdf", "png", "jpeg", "unknown"] as const;
+export const DOCUMENT_STATUSES = [
+  "pending",
+  "extracted",
+  "failed",
+  "unsupported",
+  "too_large",
+] as const;
+export const EXTRACTION_METHODS = ["text_layer", "vision", "mixed"] as const;
+export const DOCUMENT_TYPES = ["invoice", "receipt", "return_label", "photo", "other"] as const;
+export const ERROR_TYPES = [
+  "unreadable_file",
+  "invalid_output",
+  "model_error",
+  "no_fields_read",
+  "vision_unavailable",
+  "file_missing",
+] as const;
+export const FIELD_NAMES = [
+  "order_number",
+  "total_amount",
+  "currency",
+  "document_date",
+  "seller_name",
+  "line_items",
+] as const;
+export const USED_FIELDS = ["order_number", "total_amount", "currency", "document_date"] as const;
+export const FIELD_SOURCES = ["text_layer", "vision", "model"] as const;
+export const VERDICTS = ["sure", "unsure", "not_checked"] as const;
+export const REASON_CODES = [
+  "invalid_format",
+  "order_not_found",
+  "order_email_mismatch",
+  "conflicts_with_email",
+  "read_by_vision_only",
+  "not_in_document_text",
+  "order_unknown",
+  "amount_mismatch",
+  "currency_mismatch",
+  "currency_missing",
+  "date_out_of_range",
+] as const;
+export const EVENT_KINDS = ["document_field_confirmed", "document_field_corrected"] as const;
+
+export type FieldName = (typeof FIELD_NAMES)[number];
+export type UsedField = (typeof USED_FIELDS)[number];
+
+export const fieldReason = z.object({
+  code: openEnum(REASON_CODES),
+  expected: z.string().nullable().default(null),
+});
+export type FieldReason = z.infer<typeof fieldReason>;
+
+export const documentLineItem = z.object({
+  description: z.string(),
+  quantity: z.number().int().nullable(),
+  amount: z.string().nullable(),
+});
+export type DocumentLineItem = z.infer<typeof documentLineItem>;
+
+export const documentField = z.object({
+  name: openEnum(FIELD_NAMES),
+  value: z.string(),
+  source: openEnum(FIELD_SOURCES),
+  page: z.number().int().nullable(),
+  verdict: openEnum(VERDICTS),
+  reasons: z.array(fieldReason),
+  used: z.boolean(),
+  blocks_approval: z.boolean(),
+  will_reprocess: z.boolean(),
+  confirmed_value: z.string().nullable(),
+  confirmed_by: z.string().nullable(),
+  confirmed_at: isoDateTime.nullable(),
+  line_items: z.array(documentLineItem).nullable().default(null),
+});
+export type DocumentField = z.infer<typeof documentField>;
+
+export const ticketDocument = z.object({
+  id: z.uuid(),
+  position: z.number().int(),
+  filename: z.string(),
+  sample_id: z.string().nullable().default(null),
+  detected_type: openEnum(DETECTED_TYPES),
+  size_bytes: z.number().int().nonnegative(),
+  pages: z.number().int().nullable(),
+  status: openEnum(DOCUMENT_STATUSES),
+  method: openEnum(EXTRACTION_METHODS).nullable(),
+  document_type: openEnum(DOCUMENT_TYPES).nullable(),
+  error_type: z.string().nullable(),
+  created_at: isoDateTime,
+  extracted_at: isoDateTime.nullable(),
+  fields: z.array(documentField),
+});
+export type TicketDocument = z.infer<typeof ticketDocument>;
+
+export type DocumentEntry = { ok: true; document: TicketDocument } | { ok: false; index: number };
+
+const documentEntries = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items): DocumentEntry[] =>
+    (items ?? []).map((item, index) => {
+      const parsed = ticketDocument.safeParse(item);
+      return parsed.success ? { ok: true, document: parsed.data } : { ok: false, index };
+    }),
+  );
+
+export const ticketEvent = z.object({
+  id: z.string(),
+  kind: openEnum(EVENT_KINDS),
+  actor: z.string(),
+  created_at: isoDateTime,
+  document_id: z.string().nullable(),
+  field: openEnum(FIELD_NAMES),
+  value: z.string(),
+  previous_value: z.string(),
+});
+export type TicketEvent = z.infer<typeof ticketEvent>;
+
+const historyEntries = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items): TicketEvent[] =>
+    (items ?? []).flatMap((item) => {
+      const parsed = ticketEvent.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
+
 export const ticket = ticketSummary.extend({
   body: z.string(),
   intent: z.string().nullable(),
@@ -138,10 +274,16 @@ export const ticket = ticketSummary.extend({
   reply_retried_by: z.string().nullable().optional(),
   reply_retried_at: isoDateTime.nullable().optional(),
   order_lookup: z.enum(ORDER_LOOKUPS).nullable().optional(),
+  documents: documentEntries,
+  history: historyEntries,
+  found_by_document: z.boolean().default(false),
 });
 export type Ticket = z.infer<typeof ticket>;
 
+export const confirmResult = z.object({ reprocessing: z.boolean() });
+
 export const TRACE_STEPS = [
+  "read_documents",
   "classify",
   "lookup_order",
   "search_policies",
@@ -161,10 +303,14 @@ export const RUN_STATUSES = [
   "failed",
   "cancelled",
 ] as const;
-export const LLM_PURPOSES = ["classify", "draft", "judge", "embed", "other"] as const;
-
-const openEnum = <T extends readonly [string, ...string[]]>(values: T) =>
-  z.enum(values).or(z.string());
+export const LLM_PURPOSES = [
+  "classify",
+  "draft",
+  "judge",
+  "embed",
+  "document_extraction",
+  "other",
+] as const;
 
 export const traceLLMCall = z.object({
   id: z.string(),
@@ -269,6 +415,26 @@ export const llmBudget = z.object({
 });
 export type LLMBudget = z.infer<typeof llmBudget>;
 
+export const attachmentLimits = z.object({
+  max_files: z.number().int().positive(),
+  max_file_bytes: z.number().int().positive(),
+  max_total_bytes: z.number().int().positive(),
+  max_pdf_pages: z.number().int().positive(),
+  max_image_pixels: z.number().int().positive(),
+  accepted_types: z.array(z.string()),
+  uploads_allowed: z.boolean(),
+});
+export type AttachmentLimits = z.infer<typeof attachmentLimits>;
+
+export const sampleDocument = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  description: z.string(),
+  filename: z.string(),
+  content_type: z.string(),
+});
+export type SampleDocument = z.infer<typeof sampleDocument>;
+
 export const dashboardConfig = z.object({
   auto_approve_threshold: z.number().min(0).max(1),
   llm_mock: z.boolean(),
@@ -277,6 +443,8 @@ export const dashboardConfig = z.object({
   demo_mode: z.boolean().default(false),
   demo_reset_at: isoDateTime.nullable().default(null),
   llm_budget: llmBudget.nullable().default(null),
+  attachments: attachmentLimits.nullable().catch(null).default(null),
+  sample_documents: z.array(sampleDocument).nullable().catch(null).default(null),
 });
 export type DashboardConfig = z.infer<typeof dashboardConfig>;
 
@@ -530,5 +698,10 @@ export const apiErrorBody = z.object({
         type: z.string().optional(),
       }),
     ),
+    z.object({
+      code: z.string(),
+      field: z.string().nullable().optional(),
+      fields: z.array(z.object({ document_id: z.string(), name: z.string() })).optional(),
+    }),
   ]),
 });

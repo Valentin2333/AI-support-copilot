@@ -669,7 +669,7 @@ describe("AgentTrace", () => {
   it("separates meta items with a no-break space, a hidden dot and a spoken comma", () => {
     const html = render(trace(), "approved");
     expect(html).toContain(
-      '<span data-testid="meta-item">1 run<span data-testid="meta-separator" aria-hidden="true" class="text-fg-tertiary">\u00a0·</span><span class="sr-only">,</span></span> ',
+      '<span data-testid="meta-item">1 run<span data-testid="meta-separator" aria-hidden="true" class="font-sans text-fg-tertiary">\u00a0·</span><span class="sr-only">,</span></span> ',
     );
     expect(html).toContain('<span data-testid="meta-item">2.0 s agent time</span>');
     expect(html).toContain('data-testid="meta-items" class="min-w-0 wrap-anywhere"');

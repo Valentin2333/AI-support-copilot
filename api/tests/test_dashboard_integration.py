@@ -408,7 +408,7 @@ async def test_a_double_click_on_reprocess_runs_the_agent_once(
     runs: list[UUID] = []
 
     async def slow_run(
-        pool: AsyncConnectionPool, agent: Any, claimed: Any, *, demo_mode: bool
+        pool: AsyncConnectionPool, agent: Any, claimed: Any, ticket: Any, *, demo_mode: bool
     ) -> Any:
         runs.append(claimed.id)
         await asyncio.sleep(0.2)
@@ -454,6 +454,19 @@ def test_the_dashboard_config_shows_safe_settings(empty_database: str) -> None:
     assert response.status_code == 200
     body = response.json()
     resets_at = body["llm_budget"].pop("resets_at")
+    attachments = body.pop("attachments")
+    samples = body.pop("sample_documents")
+    assert attachments == {
+        "max_files": 3,
+        "max_file_bytes": 5 * 1024 * 1024,
+        "max_total_bytes": 10 * 1024 * 1024,
+        "max_pdf_pages": 3,
+        "max_image_pixels": 40_000_000,
+        "accepted_types": ["application/pdf", "image/png", "image/jpeg"],
+        "uploads_allowed": True,
+    }
+    assert {sample["id"] for sample in samples} >= {"invoice-1042", "photo-blurry"}
+    assert set(samples[0]) == {"id", "title", "description", "filename", "content_type"}
     assert body == {
         "auto_approve_threshold": 0.9,
         "llm_mock": True,

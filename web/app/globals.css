@@ -169,6 +169,7 @@
   --size-chart: 12.5rem; /* chart plot height, 200 px (DESIGN 19.2) */
   --size-trace-label: 11rem;
   --size-trace-value: 4.5rem;
+  --size-field-label: 9rem; /* Documents field label column at and above @fields (DESIGN 14.18) */
 
   /* motion durations (section 23) */
   --duration-fast: 120ms;
@@ -347,6 +348,7 @@
   --container-reading: 42rem;
   --container-split: 60rem;
   --container-trace: 30rem;
+  --container-fields: 32rem;
   --container-page: 80rem;
 
   /* breakpoints: Tailwind defaults except 2xl, moved to 1440 px */
@@ -399,6 +401,16 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* Documents field rows (DESIGN 14.18, D-83): label, value, verdict at and above @fields;
+   label and verdict, then everything else spanning both columns below it. */
+@utility grid-cols-fields {
+  grid-template-columns: var(--size-field-label) minmax(0, 1fr) max-content;
+}
+
+@utility grid-cols-fields-narrow {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 @utility category-fit {
   container: category / inline-size;
 }
@@ -425,6 +437,12 @@
     html {
       scroll-padding-top: 0;
     }
+  }
+
+  /* From 1280 px the ticket detail scrolls inside its own pane, which holds the sticky
+     decision bar, so the pane reserves the bar's height too. */
+  [data-detail-scroll] {
+    scroll-padding-bottom: calc(var(--decision-bar-height, 0px) + var(--spacing) * 4);
   }
 
   body {

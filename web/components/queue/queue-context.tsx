@@ -14,6 +14,7 @@ import {
 import { TICKETS_CHANGED_EVENT } from "@/components/shell/events";
 import { useAnnounce } from "@/components/shell/status-region";
 import type { LoadErrorKind } from "@/lib/error-copy";
+import { insertInPageOrder, newTicketsSentence, sortPolled } from "@/lib/queue-news";
 import type { TicketSummary } from "@/lib/schemas";
 import { filtersToQuery, parseFilters, type QueueFilters } from "@/lib/views";
 
@@ -97,6 +98,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   itemsRef.current = items;
   const newCountRef = useRef(newCount);
   newCountRef.current = newCount;
+  const touchedRef = useRef(new Set<string>());
 
   useEffect(() => {
     setCollapsedState(window.localStorage.getItem(COLLAPSE_KEY) === "true");
@@ -121,6 +123,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     setError(null);
     setPending(null);
     setNewCount(0);
+    touchedRef.current = new Set();
     fetchPage(query)
       .then((page) => {
         if (cancelled) return;
@@ -146,16 +149,24 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       try {
         const page = await fetchPage(query);
         if (cancelled) return;
-        const known = new Set(itemsRef.current.map((item) => item.id));
-        const fresh = page.items.filter((item) => !known.has(item.id));
+        const { fresh, quiet, reset } = sortPolled(page.items, {
+          listed: itemsRef.current.map((item) => item.id),
+          touched: touchedRef.current,
+        });
+        if (reset) touchedRef.current = new Set();
+        for (const item of quiet) touchedRef.current.delete(item.id);
         const byId = new Map(page.items.map((item) => [item.id, item]));
-        setItems((current) => current.map((item) => byId.get(item.id) ?? item));
+        setItems((current) =>
+          insertInPageOrder(
+            current.map((item) => byId.get(item.id) ?? item),
+            page.items,
+            quiet,
+          ),
+        );
         if (fresh.length > 0) {
           setPending(page);
           if (fresh.length !== newCountRef.current) {
-            announce(
-              `${fresh.length} new ${fresh.length === 1 ? "ticket" : "tickets"} in the queue.`,
-            );
+            announce(newTicketsSentence(fresh.length));
           }
           setNewCount(fresh.length);
         }
@@ -175,6 +186,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   const showNew = useCallback(() => {
     if (!pending) return;
+    for (const item of pending.items) touchedRef.current.delete(item.id);
     setItems(pending.items);
     setNextCursor(pending.next_cursor);
     setPending(null);
@@ -188,6 +200,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       const page = await fetchPage(query, nextCursor);
       const known = new Set(itemsRef.current.map((item) => item.id));
       const added = page.items.filter((item) => !known.has(item.id));
+      for (const item of added) touchedRef.current.delete(item.id);
       setItems((current) => [...current, ...added]);
       setNextCursor(page.next_cursor);
       announce(`${added.length} more ${added.length === 1 ? "ticket" : "tickets"} loaded.`);
@@ -201,6 +214,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, [nextCursor, loadingMore, query, announce]);
 
   const updateItem = useCallback((patch: Partial<TicketSummary> & { id: string }) => {
+    if (!itemsRef.current.some((item) => item.id === patch.id)) touchedRef.current.add(patch.id);
     setItems((current) =>
       current.map((item) => (item.id === patch.id ? { ...item, ...patch } : item)),
     );

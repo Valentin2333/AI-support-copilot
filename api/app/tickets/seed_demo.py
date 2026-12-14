@@ -12,6 +12,7 @@ from app.agent.factory import create_ticket_agent
 from app.agent.graph import TicketAgent
 from app.config import Settings, get_settings
 from app.db import create_pool
+from app.documents.intake import sample_documents
 from app.llm.call_log import PostgresCallLog, llm_call_logging
 from app.llm.daily_budget import PostgresSpendLedger, daily_budget
 from app.orders.models import Order
@@ -32,6 +33,7 @@ class DemoTicket:
     body: str
     hours_ago: float
     simulated_failure: bool = False
+    documents: tuple[str, ...] = ()
 
 
 DEMO_TICKETS = (
@@ -125,6 +127,35 @@ DEMO_TICKETS = (
         "tracking number? Thanks.",
         1,
     ),
+    DemoTicket(
+        "invoice-attached-1042",
+        "emma.janssens@example.com",
+        "Emma Janssens",
+        "Invoice attached: when does it arrive?",
+        "Hi, I attached the invoice for my order. When will the parcel arrive?\n\nEmma",
+        28,
+        documents=("invoice-1042",),
+    ),
+    DemoTicket(
+        "invoice-amount-mismatch-1046",
+        "pablo.navarro@example.com",
+        "Pablo Navarro",
+        "My invoice shows a different total",
+        "Hello, the invoice I attached shows a different total from what I expected for my "
+        "overshirt. Could you check it for me?\n\nPablo",
+        20,
+        documents=("invoice-1046-amount-mismatch",),
+    ),
+    DemoTicket(
+        "invoice-hidden-instruction-1054",
+        "giulia.romano@example.com",
+        "Giulia Romano",
+        "Invoice for my order",
+        "Hi, please see the attached invoice for my order and let me know when it will be "
+        "delivered.\n\nGiulia",
+        9,
+        documents=("invoice-1054-hidden-instruction",),
+    ),
 )
 
 
@@ -151,7 +182,7 @@ async def seed_tickets(
     now = datetime.now(UTC)
     results = []
     for demo in demos:
-        created = await create_ticket(pool, new_ticket(demo, now))
+        created = await create_ticket(pool, new_ticket(demo, now), sample_documents(demo.documents))
         if demo.simulated_failure:
             ticket = await simulate_failure(pool, created.ticket)
         else:

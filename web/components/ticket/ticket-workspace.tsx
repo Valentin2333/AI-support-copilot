@@ -2,7 +2,7 @@
 
 import { ArrowClockwise } from "@phosphor-icons/react/ssr";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   decideTicket,
   reprocessTicket,
@@ -19,22 +19,36 @@ import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/skeleton";
-import { type ActionFailure, decisionErrorCopy, reprocessErrorCopy } from "@/lib/action-result";
+import {
+  type ActionFailure,
+  decisionErrorCopy,
+  isFieldsConflict,
+  reprocessErrorCopy,
+} from "@/lib/action-result";
 import { toPercent } from "@/lib/confidence";
 import { approvedToast, emptyEditError, replyWasEmailed, sendMode } from "@/lib/demo-copy";
+import {
+  approvalBlock,
+  blockedLine,
+  focusAfterReload,
+  foundThroughLine,
+  isBlocked,
+  reprocessNotice,
+  WORKING_WITH_ATTACHMENTS,
+} from "@/lib/documents";
 import { formatDuration } from "@/lib/format";
 import { isMoneyRelated, isSecurityFlagged, TICKET_STATUS } from "@/lib/labels";
 import { isTakingLong, pollDelayMs, processingStartMs } from "@/lib/processing";
 import { replyDraftKey } from "@/lib/reply-drafts";
 import { replyPresentation } from "@/lib/reply-heading";
-import type { LLMBudget, OrderSnapshot, Ticket } from "@/lib/schemas";
+import type { AttachmentLimits, LLMBudget, OrderSnapshot, Ticket } from "@/lib/schemas";
 import { useMedia, WIDE } from "@/lib/use-media";
 import { useNow } from "@/lib/use-now";
 import { Analysis } from "./analysis";
 import { ApprovalSlip } from "./approval-slip";
 import { Citations } from "./citations";
 import { CustomerEmail } from "./customer-email";
-import { DecisionBar } from "./decision-bar";
+import { BLOCKED_LINE_ID, DecisionBar } from "./decision-bar";
 import {
   DiscardEditsDialog,
   MoneyApproveDialog,
@@ -44,13 +58,21 @@ import {
 } from "./decision-dialogs";
 import { DecisionRecord } from "./decision-record";
 import { DeliverySection } from "./delivery";
+import { DocumentsSection, focusFirstBlockingControl, type SavedField } from "./documents";
 import { FailedNotice } from "./failed-notice";
 import { OrderSection } from "./order-section";
 import { ReplyEditor, ReplyView } from "./reply-section";
 import { TicketColumn, ticketPageClasses } from "./ticket-column";
 import { TicketHeader } from "./ticket-header";
 
-type DialogName = "quick" | "money" | "reject" | "retry-stuck" | "discard" | null;
+type DialogName =
+  | "quick"
+  | "money"
+  | "reject"
+  | "retry-stuck"
+  | "discard"
+  | "discard-for-check"
+  | null;
 
 const SPLIT_PX = 960;
 
@@ -61,6 +83,7 @@ export function TicketWorkspace({
   threshold,
   demoMode = false,
   budget = null,
+  limits = null,
   trace = null,
 }: {
   ticket: Ticket;
@@ -69,6 +92,7 @@ export function TicketWorkspace({
   threshold: number;
   demoMode?: boolean;
   budget?: LLMBudget | null;
+  limits?: AttachmentLimits | null;
   trace?: ReactNode;
 }) {
   const router = useRouter();
@@ -84,6 +108,9 @@ export function TicketWorkspace({
   const money = isMoneyRelated(ticket);
   const mode = sendMode(ticket.source, demoMode);
   const thresholdPercent = toPercent(threshold);
+  const block = approvalBlock(ticket);
+  const blocked = isBlocked(block);
+  const hasDocuments = ticket.documents.length > 0;
 
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(ticket.draft_reply ?? "");
@@ -98,7 +125,35 @@ export function TicketWorkspace({
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
   const [reprocessMessage, setReprocessMessage] = useState<string | null>(null);
+  const [checkReprocess, setCheckReprocess] = useState<string | null>(null);
   const pendingNavigation = useRef<(() => void) | null>(null);
+  const pendingCheck = useRef<(() => void) | null>(null);
+  const reloadRef = useRef<HTMLButtonElement>(null);
+  const [focusReload, setFocusReload] = useState(false);
+  const [reloading, startReload] = useTransition();
+  const reloadRequested = useRef(false);
+  const [settleReload, setSettleReload] = useState(false);
+
+  useEffect(() => {
+    if (!focusReload || !reloadRef.current) return;
+    reloadRef.current.focus();
+    setFocusReload(false);
+  }, [focusReload]);
+
+  useEffect(() => {
+    if (reloading || !reloadRequested.current) return;
+    reloadRequested.current = false;
+    setBarError(null);
+    setSettleReload(true);
+  }, [reloading]);
+
+  useEffect(() => {
+    if (!settleReload) return;
+    setSettleReload(false);
+    const plan = focusAfterReload(ticket);
+    moveFocusAfterReload(plan.target);
+    announce(plan.sentence);
+  }, [settleReload, ticket, announce]);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const split = useContainerWidth(articleRef) >= SPLIT_PX;
@@ -110,7 +165,9 @@ export function TicketWorkspace({
     if (previousStatus.current !== ticket.status) {
       const was = previousStatus.current;
       previousStatus.current = ticket.status;
-      if (was === "processing" || was === "received") {
+      const stillWorking = ticket.status === "processing" || ticket.status === "received";
+      if ((was === "processing" || was === "received") && !stillWorking) {
+        setCheckReprocess(null);
         announce(`Ticket processed: ${TICKET_STATUS[ticket.status].label.toLowerCase()}.`);
         queue?.updateItem({ id: ticket.id, status: ticket.status });
       }
@@ -161,6 +218,7 @@ export function TicketWorkspace({
     setJustDecided(false);
     setDeliveryError(null);
     setReprocessMessage(null);
+    setCheckReprocess(null);
   }, [ticket.id]);
 
   const startEdit = useCallback(() => {
@@ -245,13 +303,22 @@ export function TicketWorkspace({
     if (failure.kind === "conflict") {
       setDialog(null);
       setBarError({ message, conflict: true });
+      if (isFieldsConflict(failure)) setFocusReload(true);
       return;
     }
     if (inDialog) setDialogError(message);
     else setBarError({ message, conflict: false });
   }
 
+  function announceBlocked() {
+    announce(blockedLine(block));
+  }
+
   function onPrimary() {
+    if (blocked) {
+      announceBlocked();
+      return;
+    }
     setBarError(null);
     setDialogError(null);
     if (money) {
@@ -266,6 +333,10 @@ export function TicketWorkspace({
   }
 
   const openApproveDialog = () => {
+    if (blocked) {
+      announceBlocked();
+      return;
+    }
     setDialogError(null);
     setDialog(money ? "money" : "quick");
   };
@@ -379,6 +450,19 @@ export function TicketWorkspace({
       />
     ) : null;
 
+  const guardReprocess = (proceed: () => void) => {
+    if (!editing) {
+      proceed();
+      return;
+    }
+    pendingCheck.current = proceed;
+    setDialog("discard-for-check");
+  };
+
+  const onReprocessStarted = (saved: SavedField[]) => {
+    setCheckReprocess(reprocessNotice(saved));
+  };
+
   const processingNotice = stuck ? (
     <Notice tone="attention" title="Taking longer than usual" headingLevel={null}>
       The agent has not finished after {formatDuration((now - startMs) / 1000)}. It may not be
@@ -387,8 +471,10 @@ export function TicketWorkspace({
     </Notice>
   ) : working ? (
     <Notice tone="info" headingLevel={null} icon="CircleNotch">
-      The agent is working on this ticket: classifying it, looking up the order and drafting a reply
-      with cited policies. This usually takes a few seconds.
+      {checkReprocess ??
+        (hasDocuments
+          ? WORKING_WITH_ATTACHMENTS
+          : "The agent is working on this ticket: classifying it, looking up the order and drafting a reply with cited policies. This usually takes a few seconds.")}
     </Notice>
   ) : null;
 
@@ -400,6 +486,19 @@ export function TicketWorkspace({
       untrusted={isSecurityFlagged(ticket)}
     />
   );
+
+  const documents = hasDocuments ? (
+    <DocumentsSection
+      ticket={ticket}
+      order={order}
+      limits={limits}
+      demoMode={demoMode}
+      budget={budget}
+      now={now}
+      guardReprocess={guardReprocess}
+      onReprocessStarted={onReprocessStarted}
+    />
+  ) : null;
 
   const analysis = working ? (
     <SectionSkeleton label="Loading the AI analysis" />
@@ -422,6 +521,7 @@ export function TicketWorkspace({
       lookup={ticket.order_lookup}
       orderNumber={ticket.order_number}
       deliveryOverdue={ticket.approval_reasons.includes("delivery_overdue")}
+      foundThrough={foundThroughLine(ticket, order)}
     />
   );
 
@@ -473,11 +573,13 @@ export function TicketWorkspace({
       action={
         barError.conflict ? (
           <Button
+            ref={reloadRef}
             size="sm"
+            loading={reloading}
             icon={<ArrowClockwise size={16} aria-hidden="true" />}
             onClick={() => {
-              setBarError(null);
-              router.refresh();
+              reloadRequested.current = true;
+              startReload(() => router.refresh());
             }}
           >
             Reload
@@ -506,6 +608,7 @@ export function TicketWorkspace({
               {processingNotice}
               {slipOrRecord}
               {email}
+              {documents}
               {reply}
               {delivery}
               {trace}
@@ -525,6 +628,7 @@ export function TicketWorkspace({
             {processingNotice}
             {slipOrRecord}
             {email}
+            {documents}
             {analysis}
             {orderSection}
             {reply}
@@ -547,6 +651,9 @@ export function TicketWorkspace({
           onEdit={startEdit}
           onCancelEdit={() => leaveEdit()}
           onReject={openReject}
+          block={block}
+          onBlocked={announceBlocked}
+          onCheckFirst={() => focusFirstBlockingControl(ticket)}
         />
       ) : null}
 
@@ -601,6 +708,23 @@ export function TicketWorkspace({
         error={dialog === "retry-stuck" ? dialogError : null}
       />
       <DiscardEditsDialog
+        open={dialog === "discard-for-check"}
+        body="Saving this check reprocesses the ticket, and the agent writes a new draft. Your changes to the reply will be lost."
+        confirmLabel="Discard edits and save"
+        testId="discard-for-check-dialog"
+        onKeep={() => {
+          pendingCheck.current = null;
+          setDialog(null);
+        }}
+        onDiscard={() => {
+          const proceed = pendingCheck.current;
+          pendingCheck.current = null;
+          setDialog(null);
+          leaveEdit(true);
+          proceed?.();
+        }}
+      />
+      <DiscardEditsDialog
         open={dialog === "discard"}
         onKeep={() => {
           pendingNavigation.current = null;
@@ -617,6 +741,33 @@ export function TicketWorkspace({
       />
     </>
   );
+}
+
+const RELOAD_FOCUS_ORDER = ["check-first", "blocked-line", "primary", "heading"] as const;
+
+function reloadTarget(target: (typeof RELOAD_FOCUS_ORDER)[number]): HTMLElement | null {
+  const page = window.document;
+  switch (target) {
+    case "check-first":
+      return page.querySelector<HTMLElement>("[data-check-first]");
+    case "blocked-line":
+      return page.getElementById(BLOCKED_LINE_ID);
+    case "primary":
+      return page.querySelector<HTMLElement>("[data-decision-primary]");
+    default:
+      return page.getElementById("ticket-subject");
+  }
+}
+
+function moveFocusAfterReload(first: (typeof RELOAD_FOCUS_ORDER)[number]) {
+  const start = RELOAD_FOCUS_ORDER.indexOf(first);
+  for (const target of RELOAD_FOCUS_ORDER.slice(start)) {
+    const element = reloadTarget(target);
+    if (element) {
+      element.focus();
+      return;
+    }
+  }
 }
 
 function SectionSkeleton({ label }: { label: string }): ReactNode {

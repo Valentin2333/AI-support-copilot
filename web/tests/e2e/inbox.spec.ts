@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createTestFormTicket, EMAILS, waitUntilProcessed } from "./support";
+import { createTestFormTicket, EMAILS, runSql, waitUntilProcessed } from "./support";
 
 test.describe("inbox", () => {
   test("views, category and search filters live in the URL", async ({ page }) => {
@@ -76,5 +76,30 @@ test.describe("inbox", () => {
       page.getByText("Test ticket. Replies to test tickets are never emailed.").first(),
     ).toBeVisible();
     await expect(page.getByTestId("approval-slip")).toBeVisible();
+  });
+
+  test("your own test ticket enters a short queue quietly when it finishes processing", async ({
+    page,
+  }) => {
+    const { id, subject } = await createTestFormTicket(EMAILS.unknownOrder, "own-queue");
+    await waitUntilProcessed(id);
+    runSql(`UPDATE tickets SET status = 'processing' WHERE id = '${id}'`);
+    const search = subject.slice(-9, -1);
+    await page.goto(`/tickets/${id}?q=${encodeURIComponent(search)}`);
+    await expect(page.getByTestId("ticket-detail")).toHaveAttribute("data-status", "processing");
+    const row = page.locator(`[data-queue-row][data-ticket-id="${id}"]`);
+    await expect(page.getByText(/^No tickets match/)).toBeVisible();
+    await expect(row).toHaveCount(0);
+
+    runSql(`UPDATE tickets SET status = 'awaiting_approval' WHERE id = '${id}'`);
+    await expect(page.getByTestId("ticket-detail")).toHaveAttribute(
+      "data-status",
+      "awaiting_approval",
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText(/^No tickets match/)).toHaveCount(0);
+    await expect(page.getByTestId("status-region")).not.toContainText("new ticket");
   });
 });

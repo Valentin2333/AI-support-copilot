@@ -9,9 +9,11 @@ dependencies = [
     "langgraph-checkpoint-postgres==3.2.1",
     "litellm==1.112.1",
     "pandas==3.1.2",
+    "pillow==13.0.0",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pypdfium2==5.15.2",
     "uvicorn[standard]>=0.56.0",
 ]
 
@@ -74,6 +76,10 @@ disallow_incomplete_defs = false
 
 [[tool.mypy.overrides]]
 module = ["sklearn", "sklearn.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

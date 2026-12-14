@@ -19,6 +19,9 @@
 - **Comments removed result (commit `fd039d9`, branch `chore/remove-comments`):** 111 of 112 views pixel-identical to `e3c6230`, one 13-pixel anti-aliasing outlier that does not reproduce; no findings (section 20).
 - **Agent trace result (commit `acea0fb`, branch `feat/ticket-trace`, D-79):** 0 critical, 1 major (the branch's later API commit `2dffc28` sends running steps the web cannot parse), 6 minor, 4 optional; changes requested (section 21).
 - **Agent trace round 2 result (commit `fd9d4eb`, D-80):** TR-1 to TR-11 resolved; 0 critical, 1 major (new: the no-wrap meta items clip and scroll sideways at 320 px, a reflow regression from the TR-5 fix), 2 minor (both pre-existing behaviour that live runs now expose), 1 optional; changes requested (section 22). The only verdict line is at the end of the file.
+- **Documents result (commit `8e02ae1`, branch `feat/document-extraction`, D-83):** 0 critical, 1 major (the "Confirm total and currency" button's accessible name does not contain its visible label, WCAG 2.5.3), 4 minor, 4 optional; changes requested (section 25).
+- **Documents fixes result (commit `df9af1f`, branch `feat/document-extraction`, D-83 revisions 4 and 5):** DOC-1 to DOC-5 and DOC-7 to DOC-9 fixed, DOC-6 partly; 0 critical, 1 major (new: a ticket whose page you have open while it finishes processing never enters the queue list, a regression from the change that stopped announcing your own tickets), 2 minor, 3 optional; changes requested (section 26).
+- **Queue fix result (commit `9955664`, branch `feat/document-extraction`, D-83 revisions 6 and 7):** DOC-10 to DOC-13 and DOC-15 fixed, DOC-14 accepted as a known limit (revision 7); revision 6 at `bf22e73` dropped tickets that enter a view after load, which `9955664` fixes; 0 critical, 0 major, 1 minor (pre-existing, outside the diff), 1 optional; approved (section 27).
 
 DEGRADED: single-context (delegated run). Impeccable's critique normally runs its design review and its detector pass as two isolated sub-agents. I ran both in this one context because I am already a delegated sub-agent and a second agent would have changed the same shared database. To keep the design judgement independent of the detector, I wrote every finding from the browser before I read any detector output.
 
@@ -1959,6 +1962,273 @@ All named `followup24-<view>-<state>-<width>-<theme>.png` (`forced` for forced c
 
 `af95a45` does what D-82 and section 23 asked. Cost-axis ticks now read exactly their gridline values with one precision per axis: a window below a hundredth of a cent reads "$0.000001 … $0.000004" instead of "<$0.0001" four times, "$0.03" no longer labels the $0.025 gridline, and "$0.0075" no longer sits above "$0.01" (TR-16). The wider gutter fixes something the old build also got wrong: long labels ("$0.0030", "<$0.0001", "$1,500.00") used to start in the panel's padding or past its edge, and now start inside it at every width. At 320 px the plot keeps 163 to 202 px, x labels never overlap on the cost chart, and the Tickets, Approval rate, Reports and trace views are unchanged. Focus after "Try again" no longer passes through `body` (TR-17), and a stale request no longer pulls focus when the ticket is opened again later. axe finds no real serious or critical violation in 313 scans. What remains are two minor issues that were already there and are outside this diff (FU-1 fractional ticket counts, FU-2 crowded 90-day labels at 375 px) and three optional notes. None blocks the merge.
 
-Reviewed commit: af95a45f066695752f50fb64bd1e5fda7ec956f8
+Trace follow-ups reviewed commit `af95a45f066695752f50fb64bd1e5fda7ec956f8`; its verdict: approved (superseded by section 25, because `web/` changed afterwards on `feat/document-extraction`).
+
+---
+
+## 25. Documents section, blocked approval and sample picker (`feat/document-extraction`, D-83)
+
+- **Commit reviewed:** `8e02ae14f62db96525f41c57a4bd94efc4e5cc7c` (the web commit of `feat/document-extraction`), against `00e9936` (`main`). `web/` diff: the new `components/ticket/documents.tsx`, `lib/documents.ts`, `lib/document-errors.ts`, `components/test-email/attachment-picker.tsx`, `lib/attachments.ts`, `components/ui/meta-items.tsx`; changes to the decision bar (blocked state), `DiscardEditsDialog` (body and confirm label), `Dialog` (focus return), `Button` (`primary-blocked`), the order section ("found through" line), the trace labels, the ticket workspace, the test form and its actions, `globals.css` (`--size-field-label`, `--container-fields`, `grid-cols-fields`, `grid-cols-fields-narrow`, `scroll-padding-bottom` on the detail pane) and `next.config.ts`. Spec: DESIGN 14.18, 14.7, 16.3, 20.1, 20.3, 21.3, 21.7, 22.4, section 8 and D-83 revisions 1 to 3.
+- **The branch moved during the review:** `c72aa87` (API) and `7ae7b78` (web: "Documents review fixes and a session-checked upload route", which reworks `documents.tsx` into several files and moves uploads to `POST /api/test-email`) landed after `8e02ae1`. As asked, everything below is about `8e02ae1`; `7ae7b78` was not built or reviewed and needs its own review (rule 6). From the source only: `confirmAccessibleName` for the money pair is unchanged at `7ae7b78`, so DOC-1 is still present there.
+- **Setup:**
+  - **Data:** a throwaway database `e2e_review25` on 127.0.0.1:5433 (migrations 0001 to 0011, ingest, `seed_demo --extra 12`: 13 demo tickets, three with sample documents, plus 12 extra; `LLM_MOCK=true`), dropped at the end with one `dropdb`; throwaway secrets generated in the shell and deleted at the end. The `copilot` and `e2e_trace` databases were not touched.
+  - **Tickets made through the test form** (normal mode, every built-in sample): clean invoice, scanned receipt, blurry photo, amount mismatch (three times, for confirm, correct and edit mode), another customer's order, hidden instruction, four-page PDF + plain-text notes + clean invoice on one ticket, and four more for SQL states. One **real upload**: a one-page text-layer PDF made in Chromium with a 120-character file name without spaces, 22 line items, a 103-character seller and a total in USD against a EUR order (money pair, `date_out_of_range`). In demo mode one ticket with two samples.
+  - **States made in SQL** (throwaway database only): a field with source `model` and reason `not_in_document_text`; two fields removed ("Not found on the document"); a failed document with `model_error`; a too-large PNG; a document with no fields; a `pending` document on a `processing` ticket. The DB's CHECK constraints forbid unknown `status`, `error_type` and verdict values, so those paths were not rendered (the engineer's fixtures cover them).
+  - **Servers:** API on 8525 (normal) and 8526 (`DEMO_MODE=true`); production builds (`next build`, `next start`) extracted with `git archive`: `8e02ae1` on 3525 (normal) and 3526 (demo), `00e9936` on 3527 (normal). The branch's working tree was not used. All stopped at the end.
+- **Impeccable:** Operate mode. `critique` (D-83 against the render: hierarchy, copy, the money pair, focus, the blocked bar; craft floor), `audit` (axe, keyboard, focus, the status region, forced colours, reduced motion), `adapt` (320, 375, 768, 1280 and 1440 in light and dark; reflow, the `@fields` switch, badge alignment) and `harden` (every document status and verdict the API can produce, validation errors, Esc, edit mode, reprocessing, decided tickets, the decision 409, test-form limits and errors, demo mode). `impeccable detect --json` on the 14 changed component and page files returned no findings. `polish` not run: this round only reviews. The context loader reported no PRODUCT.md; a scoped review needs none. DEGRADED: single context, no delegated assessment; findings written from the browser before reading the detector output.
+- **Method:** a measurement script opened 12 document tickets at 5 widths in 2 themes (120 views) and, with "Show more line items" and "Check history" opened and the money-pair correction form open with two errors on the upload ticket, recorded sideways scroll of the page and of any element, every element more than 5 px outside the Documents section, clipped text, the field grid's columns, each verdict badge's left and right edge, targets under 24 px and axe; then repeated 5 tickets in forced colours at 320 and 1440 (20 views). Interaction scripts drove the confirm, correct, Change, pair, "Confirm anyway", edit-mode, blocked-bar, 409, found-through, trace and reject flows while recording the status region's text and the focused element. A test-form script covered 9 widths and themes in each mode, the limit, removal focus and the picker errors. A regression script compared the quick, money, reject, discard and shortcuts dialogs and the bar's scroll padding on both builds.
+
+### 25.1 Before and after
+
+`main`'s dashboard cannot show this data at all: its closed approval-reason enum rejects `has_document`, so the queue and every ticket page with a document reason show "The API answered in a format the dashboard does not understand" (`before/docs25-three-1440-light`, `before/docs25-three-375-light`). That is expected version skew, not a defect of this branch, but it means the web and the API must ship together (docker compose builds both). The before test form has no attachment section (`before/docs25-testform-*`).
+
+### 25.2 What works (checked in the running app)
+
+| Area | Result |
+|---|---|
+| Placement and structure | Documents sits after the customer email in the main column in both layouts, h2 then an h3 per file, a `<dl>` per list with `aria-label` / `aria-labelledby`. Field rows switch from two columns (label and badge, then everything) below 512 px to the 144 px / value / badge grid above it: two columns at 320 and 375, three at 768, 1280 (309 px value column with the queue open) and 1440 |
+| Reflow (14.18) | 0 of 140 views scroll sideways; nothing sticks out of the section (only the "Show fewer line items" and "Check history" buttons start 4 px into the padding, their hover box, by design); no clipped text. The spec's worst case held at 320 in both themes: three attachments, the 120-character name (wraps; the badge drops under it as a whole), 20 line items open, history open, the pair form open with both errors |
+| Statuses | "Read", "Reading failed" (cause sentences for `no_fields_read` and `model_error`), "Not supported", "Too large" for a 4-page PDF ("This PDF has 4 pages; only PDFs of up to 3 pages are read.") and a PNG ("over 40 megapixels"), "Not read yet" on a processing ticket; summary lines for every case including " 2 could not be read." and the decided "1 field was not checked by a person." |
+| Fields | Verdicts in icon and words, sources ("Text, page 1", "Image", "From the AI only, not found in the document's text"), reason copy with `expected` (order total "€98.10", currency "EUR", the date window, the email's "#1041"), "Not found on the document: Document date, Seller.", "No fields could be read from this document.", the not-checked group with its one label line, "Show 15 more line items". No document text, preview or link anywhere; file names and values are plain text |
+| Confirm (single) | Name "Confirm total €109.00", described by its reasons. Saving without reprocess: "Corrected"/"Confirmed" badge and by-line, focus to "Change total", status "Total confirmed. All document fields are checked. You can now approve the reply.", the bar unblocks in place |
+| Correct | The form opens with the value selected; empty and invalid values give the 14.18 copy under the input with `aria-invalid` and focus on the input; it re-validates on blur; Esc closes it and returns focus to "Correct" without leaving the ticket at 1280 and at 375 (a second Esc then goes back to the inbox, as 22.4 says); Tab runs input → Save correction → Cancel |
+| Reprocessing | "Total corrected. The ticket is being processed again with the new values." then "Ticket processed: needs approval."; focus on the field's `dt` throughout (never `body`); the processing summary line; no controls while it runs; the draft, analysis and order become skeletons; no animation |
+| Money pair | One unit with "Total and currency are checked together.", one fieldset, both errors and focus on the first invalid input, "Total and currency confirmed. 1 document field still needs checking.", "Change total and currency" filled with "178.00" / "USD", saving unchanged values gives "Nothing changed." with focus back on "Change" |
+| Another customer's order | "Confirm anyway" with its sentence and the reprocess line; after the reprocess Total and Currency come back as a pair and Document date alone with the another-customer `order_unknown` copy, and the summary and bar say 3 fields |
+| Edit mode | A reprocessing save opens "Discard your edits?" with the 14.18 body, focus on "Keep editing"; Esc keeps the edited text; "Discard edits and save" leaves edit mode, clears the session draft and reprocesses |
+| Blocked bar | At 320, 375, 768 and 1280: the blocked line, "Review and approve…" with `aria-disabled="true"`, `aria-describedby="approval-blocked"`, still tabbable, no key cap; click, Enter, Space and `a` open nothing and announce "Approval is blocked: 2 document fields need checking."; "Check the first field" focuses "Confirm anyway order number #1042" and the bar never covers it (16 px clear at 375 and 320) |
+| Decision 409 | With a field made unsure in SQL after the page loaded: the money dialog closes, "Approval was refused because 1 document field still needs checking. Nothing was sent." + "Reload", focus on "Reload"; in edit mode the edited text survives |
+| Order section | "Found through the order number on invoice-INV-1042.pdf." on seeded tickets and "Found through the order number on receipt-1043.jpg, confirmed by Reviewer." after confirming a vision-only number |
+| Trace | "Read documents" step first, with its "Document extraction" attempt, and "Slowest step: Read documents" in the run summary |
+| Decided ticket | Read-only: no buttons in the section, "Not checked by a person." under the unconfirmed field |
+| Test form | Limits before any control; 8 samples with title, description (`aria-describedby`) and kind line; at 3 the other 5 checkboxes and the file input are disabled with the reason line; removal focus goes to the next "Remove", the previous one, then the file input (demo: the first sample); picker errors "empty.pdf is empty…", "big-photo.png is 5.8 MB…", "You chose 3 files, but only 2 more fit…" and the not-read hint for a `.docx`. Demo mode: the demo helper and **no** file input in the DOM, at every width |
+| Demo mode | A demo ticket with samples renders, blocks, confirms and reprocesses like normal mode; no signed-in page contains the password; no capture shows the sign-in page |
+| Shared components | The quick, money, reject, discard and shortcuts dialogs have identical geometry, initial focus and focus return on both builds at 1440 light and 375 dark. With the new `scroll-padding-bottom` on the detail pane, 0 of 57 focused elements on a money ticket at 1440 sit under the bar (1 on `main`) |
+| Reduced motion | Emulated throughout; the correction form, reprocess and badges appear without movement |
+
+### 25.3 axe (`8e02ae1`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice, **178 scans** on the `8e02ae1` build: 12 document tickets at 5 widths and 2 themes (120), 5 tickets in forced colours at 320 and 1440 in both themes (20), the test form in normal mode (16, including the limit and error states) and demo mode (11), a demo-mode document ticket (1), and the five dialogs (10). **One serious violation, no critical:** `label-content-name-mismatch` in 24 scans, always the same single node, the "Confirm total and currency" button on the two tickets that had an actionable money pair at the time of the scan (DOC-1). Nothing else.
+
+### 25.4 Findings
+
+| ID | Severity | Screen, width, theme | Finding | Fix |
+|---|---|---|---|---|
+| DOC-1 | **Major** | Ticket, Documents, money pair, every width and theme (axe on every scan of such a ticket) | The pair button reads "Confirm total and currency" but its accessible name is "Confirm total €178.00 and currency EUR" (`lib/documents.ts`, `confirmAccessibleName`, as 14.18 prescribes). The visible label is not contained in the name, so it fails WCAG 2.5.3 Label in Name (level A): a speech-input user who says "click Confirm total and currency" may not reach it. This is the control that confirms a money value, so it is on the main path of a blocked ticket. The single-field names ("Confirm total €109.00", "Confirm anyway order number #1050") and "Correct/Change total and currency" are fine. | Start the name with the visible text: "Confirm total and currency, €178.00 EUR" (or keep the visible text as the name and put the values in `aria-describedby` next to the reasons). Architect: change the pair's name in 14.18 accordingly. |
+| DOC-2 | Minor | Ticket, Order number with `order_email_mismatch`, every width | The "Confirm anyway" sentence says "…and the ticket keeps its security reason." On the four-file ticket (the email names #1041, the invoice says #1042) the ticket has no Security reason before or after confirming (checked after a reload: no "Order belongs to another email", no untrusted-content caption); on the another-customer sample it has none before confirming and only gets one after the reprocess. The copy promises a safeguard the operator cannot see at the moment of the decision. | Architect with the backend owner: either the API adds `order_email_mismatch` to the ticket whenever a document's order number carries it, or the sentence only mentions the security reason when the ticket has it ("…and the ticket keeps its security reason." vs. "…out of the reply."). |
+| DOC-3 | Minor | Ticket, decision 409 notice, 1280 light | After "Reload" the notice and its button unmount and focus falls to `body` (status region then says nothing about the new blocked state). Keyboard and screen-reader users lose their place right after a refused approval. | Move focus after the refetch to "Check the first field" in the bar (or the blocked line), and record it in 14.7. |
+| DOC-4 | Minor | Ticket, blocked decision bar, forced colours, light and dark | In forced colours the blocked "Review and approve…" renders exactly like an enabled primary (ButtonText, no boundary), so nothing on the button shows it is blocked; the blocked line above says it in words. Primary buttons have no boundary in forced colours at all (pre-existing: the variant has no border), which makes the blocked one look like plain text (`after/docs25-blocked-bar-1440-dark-forced`). | Add `forced-colors:border forced-colors:border-[ButtonText]` to `primary` and `forced-colors:text-[GrayText] forced-colors:border-[GrayText]` to `primary-blocked`, as native `disabled` would get. |
+| DOC-5 | Minor | Test email, attachments at the limit, 375 and 1280 light | With 3 chosen, the 5 other samples are disabled but only the checkbox greys; their titles and descriptions stay full strength, and the reason ("You have chosen 3 attachments. Remove one to add another.") sits under the chosen list, about 900 px below the first disabled sample at 375 (`after/docs25-testform-limit-after-375-light`). People will try to tick a sample that looks available. | Dim the labels of disabled samples (`fg-tertiary`, `cursor-not-allowed`) and repeat the limit line directly under the "Sample documents" legend while at the limit. |
+| DOC-6 | Optional | Ticket, after "Confirm anyway", 1280 | Once (1 of 5 reprocesses) the status region also said "1 new ticket in the queue." right after the reprocess started: the reprocessed ticket left and re-entered Needs approval and was counted as new. | Don't count a ticket already in the queue (same id) as new after it reprocesses. |
+| DOC-7 | Optional | Ticket, "Check the first field" with the pointer, every width | With the keyboard the target gets the focus ring; with a mouse or touch, `:focus-visible` is false, so the field scrolls into view but nothing shows which control is "the first field". | `focus({ focusVisible: true })` where supported, or a brief highlight of the unit. |
+| DOC-8 | Optional | Ticket, field rows at and above 512 px | Verdict badges are right-aligned in their column: right edges line up, left edges differ by up to 29 px ("Needs checking" against "Confirmed"). Section 8 says every badge "starts at the same x". Both read fine. | Architect: accept the right edge and update section 8, or `justify-self: start`. |
+| DOC-9 | Optional | Test email, chosen attachments and sample kind line | "Remove" sits about 4 px below its item's name line; the kind line shows a wider gap before "·" after the mono file name than after it. | Align the row on the first line's centre; trim the space before the separator. |
+
+### 25.5 Impeccable scores
+
+Audit health: Accessibility 3 (DOC-1, DOC-3, DOC-4), Performance 3 (not profiled; nothing animates, no layout work on scroll), Theming 4 (tokens only, light and dark correct), Responsive 4 (no reflow failure in 140 views, targets at least 24 px), Implementation integrity 4 (the detector found nothing; the section reads as this product's own: field rows, verdict words and the blocked bar follow the existing badge, disclosure and bar system without new decoration). 18 of 20. Critique: the composition is right for an operator: what needs a person is said three times in one vocabulary (summary line, "Needs checking" badges, the bar), every claim has a reason in plain words, and focus never jumps. The weak points are the ones in 25.4: one control whose spoken name differs from its label, one sentence that promises more than the ticket shows, and blocked states that rely on words alone in forced colours and on the test form.
+
+### 25.6 Not tested, and limits
+
+- The daily-budget path (the budget never applies in mock mode), the confirm endpoint's 404, 409 `ticket_processing` / `ticket_not_awaiting_approval`, 429 and 503 rows, an API 422 `invalid_value`, the demo-mode 413 for uploads, and the "could not be shown" notice for an unparseable document were not produced; unknown statuses, verdicts and error types cannot be stored in the database.
+- The first test-form submission once appeared to do nothing; the screenshot showed the web's own rate-limit notice ("Wait 8 seconds"), so it was my script submitting too fast, not a defect.
+- Chromium only, emulated themes, forced colours and reduced motion; no real screen reader, phone or touch input. I did not run the engineer's vitest or Playwright suites.
+
+### 25.7 Screenshots
+
+All named `docs25-<view>-<width>-<theme>.png` (`-forced` for forced colours). Section captures show the Documents section only, at a viewport tall enough to hold it.
+- **Before (`00e9936`, 7 images):** `three` (375 light, 1440 light: the "format the dashboard does not understand" error, 25.1), `testform` (320 dark, 375 light, 1440 light), `dialog-money-375-dark`, `dialog-discard-1440-light`.
+- **After (`8e02ae1`, 54 images):** `three` (320, 375, 768, 1280, 1440 light; 375 and 1440 dark; 320 light forced), `upload-form` (320 light and dark, 1440 light: the reflow case), `scan` (375 light, 1440 dark, 1440 dark forced; DOC-1's pair), `sqlstates` (768 light, 320 dark), `pending-375-light`, `other-375-dark`, `edit-1440-dark`, `single-unconfirmed` and `single-confirmed` (1280), `correct-open`, `correct-error`, `reprocessing-page`, `corrected-history`, `pair-error`, `confirm-anyway`, `after-confirm-anyway-docs`, `discard-dialog` (all 1280 light), `blocked-bar` (320, 375, 768, 1280 light; 1440 dark forced, DOC-4), `check-first-field` (320, 375), `409-refused-1280-light`, `409-edit-mode-1280-light`, `order-found-through-1280-light`, `order-found-confirmed-1280-light`, `trace-read-documents-1280-light`, `decided-readonly-1280-light`, `testform-after` (320 dark, 375 and 1440 light), `testform-limit-after-375-light` (DOC-5), `testform-errors-1280-light`, `testform-demo` (375, 1440 light), `testform-limit-demo-1280-light`, `demo-docs-1440-light`, `demo-ticket-375-light`, `dialog-money-375-dark`, `dialog-discard-1440-light`. No capture shows a password or the sign-in page.
+
+### 25.8 Verdict
+
+`8e02ae1` builds the Documents section close to D-83 as revised: every status and verdict the API can produce reads in plain words, no document text leaks, the layout holds from 320 to 1440 px in both themes with the spec's worst case open, focus stays where the person is through confirms, corrections and reprocesses, the blocked bar explains itself and refuses safely, the 409 keeps edited text, and the sample picker and demo rules work. The shared dialog, button and scroll-padding changes cause no regression on other screens. One issue blocks approval: the money pair's "Confirm total and currency" button has an accessible name that does not contain its visible label (DOC-1, WCAG 2.5.3, axe serious), and it is still in the source at `7ae7b78`. Four minor issues (DOC-2 to DOC-5) should be fixed in the same pass; DOC-2 needs the architect and the backend owner. The fix commit then needs a new review.
+
+Documents review reviewed commit `8e02ae14f62db96525f41c57a4bd94efc4e5cc7c`; its verdict: changes requested (answered by `df9af1f`, section 26).
+
+## 26. Documents fixes (`feat/document-extraction`, D-83 revisions 4 and 5)
+
+- **Commit reviewed:** `df9af1f7e109f8bcc79eab07dd608f568106b6e5`, against `8e02ae1` (section 25). It answers DOC-1 to DOC-9 as D-83 revisions 4 and 5 specify, and it contains `7ae7b78` (the code-review fixes section 25 did not review): uploads through the session-checked `POST /api/test-email`, Confirm sends `expected` and handles `field_changed`, Confirm hidden for `invalid_format`, the blocked-line copy for an unparseable attachment, the 409 copy without a count. `web/` diff: `documents.tsx` split into `document-correction-form.tsx`, `document-check-history.tsx`, `document-line-items.tsx` and `document-copy.tsx`; `button.tsx` (a transparent 1 px border on primary and danger, `ButtonText` / `GrayText` in forced colours); `meta-items.tsx` (separator in the sans font); `queue-context.tsx` and the new `lib/queue-news.ts` (tickets the page itself updated are no longer announced); `decision-bar.tsx`, `ticket-workspace.tsx` (focus and status after the 409 Reload); `attachment-picker.tsx`, `test-email-form.tsx`, `app/api/test-email/route.ts`, `lib/server/test-email.ts`.
+- **Setup:**
+  - **Builds:** `git archive df9af1f` and `git archive 8e02ae1` into scratch folders, production builds (`next build`, `next start`); the API from the `df9af1f` copy. The branch's working tree was not used (other agents were editing `api/`).
+  - **Data:** a throwaway database `e2e_review26` on 127.0.0.1:5433 (migrations, ingest, demo seed, `LLM_MOCK=true`), dropped at the end with one `dropdb`; throwaway secrets generated in the shell and deleted at the end. The `copilot` and `e2e_trace` databases were not touched. 54 tickets by the end, 21 of them document fixtures: every built-in sample through the test form, one real upload through the new route (a one-page Chromium PDF with a 120-character file name), and SQL-made states (model source, removed fields, failed and pending documents, `invalid_format`, a pair whose currency someone else changes, a stale 409, a ticket rejected elsewhere). A second actor ("Second reviewer") changed fields through the API while a page was open, to produce `field_changed` and the split pair.
+  - **Servers:** API on 8625 (normal) and 8626 (`DEMO_MODE=true`); `df9af1f` web on 3625 (normal) and 3626 (demo); `8e02ae1` web on 3627 against the normal API. All stopped at the end.
+- **Impeccable:** Operate mode. `critique` (the rev 4/5 copy against the render, the engineer's three open choices, craft floor), `audit` (axe, keyboard, focus after every refusal, the status region, forced colours, reduced motion), `adapt` (320, 375, 768, 1280, 1440, light and dark, badge alignment, the wider buttons), `harden` (409 Reload in three outcomes, `field_changed`, the split pair, `invalid_format`, test-form limits and errors in both modes, queue announcements over several minutes) and `impeccable detect --json` on the 12 changed components (run after the browser findings were written): `[]`, nothing found. DEGRADED as in section 25: one context, findings written from the browser before the detector ran.
+- **Method:** the section 25 measurement script on 14 document tickets at 5 widths and 2 themes (140 views: sideways scroll, elements outside the section, clipped text, grid columns, every verdict badge's left and right edge, targets under 24 px, axe), 5 tickets in forced colours at 320 and 1440 in both themes (20), the test form in both modes at 5 widths and 2 themes with the limit and error states, the shared dialogs and decision bar on both builds at 320, 375 and 1440, a button-geometry script on both builds, and scripted flows that log the status region (a MutationObserver on `[data-testid="status-region"]`) and `document.activeElement` after each step.
+
+### 26.1 DOC-1 to DOC-9
+
+| ID | Was | Now (checked in the running app) |
+|---|---|---|
+| DOC-1 | Major | **Fixed.** The pair reads "Confirm total and currency" with the name "Confirm total and currency, €178.00 EUR" (US$178.00 USD on the upload); every button name in the section starts with its visible text (scripted check of all buttons on 14 tickets). axe clean. |
+| DOC-2 | Minor | **Fixed.** The consequence line above the Order number buttons follows the rev 5 table on all five fixtures: `other` (row 1, "…gets the security reason "Order belongs to another email"…", Confirm anyway), `three` (row 2, "This number belongs to another customer, and the email names a different order, #1041. Confirming only records…", Confirm anyway; confirming it records the number, adds no Security reason and does not reprocess, as the copy says), `same` (row 3), `conflictonly` (row 4, "The email names order #1031…", plain Confirm), `scan` (row 5, only the line under the buttons). On `other`, Confirm anyway reprocessed and the ticket then held `order_email_mismatch`, as promised. |
+| DOC-3 | Minor | **Fixed.** After the 409 notice's Reload: still blocked, focus on "Check the first field" and the status says "Approval is blocked: 1 document field needs checking."; cleared elsewhere, focus on the primary and "Nothing blocks approval any more."; rejected elsewhere, focus on the h1 and "Ticket processed: rejected." (wording: DOC-13). Focus never fell to `body`. |
+| DOC-4 | Minor | **Fixed.** In forced colours the blocked "Review and approve…" has a `GrayText` border and text (light #600000, dark #3FF23F), the enabled buttons a `ButtonText` border; the blocked one now reads as unavailable (`after/docs26-blocked-bar-1440-*-forced`). |
+| DOC-5 | Minor | **Fixed.** At the limit the unchosen samples are dimmed as a whole (`fg-disabled`, `cursor: not-allowed`), and the limit sentence sits under the "Sample documents" legend and in the fieldset's `aria-describedby`, at 320, 375, 1280 and 1440 in both themes and in demo mode. axe clean. |
+| DOC-6 | Optional | **Partly fixed.** A reprocessed ticket is no longer counted as new itself (reprocess of a ticket at queue position 39: nothing announced in 75 s). It still happens when the reprocessed ticket sits on the first page: see DOC-14. |
+| DOC-7 | Optional | **Fixed.** A mouse click on "Check the first field" focuses "Confirm total €109.00" with `:focus-visible` true and the ring drawn; same by keyboard. |
+| DOC-8 | Optional | **Fixed.** Every verdict badge in a ticket starts at the same x at every width (for example 1253 px at 1440 for "Needs checking", "Checks passed" and "Corrected"; 174 px at 320); right edges now differ instead, as section 8 intends. |
+| DOC-9 | Optional | **Fixed.** "Remove" is centred on the first line of the name (offset 0.0 px, also when the name wraps); the gap before the sample kind's "·" is 2.4 px, the same as the meta lines. |
+
+### 26.2 The `7ae7b78` changes and the rev 4/5 copy
+
+- **Uploads through `POST /api/test-email`:** the real upload created its ticket through the new route; the file reached the API and the Documents section read it (6 fields, 22 line items). Client-side errors read as specified at 375 and 1280: "empty.pdf is empty, so it was not added.", "big-photo.png is 5.8 MB. Each file can be at most 5 MB.", "You chose 3 files, but only 2 more fit. Choose fewer files." (focus back on the file input), and the non-PDF hint. Demo mode has no file input and says why.
+- **`expected` and `field_changed`:** with another person's correction saved first, Confirm on the stale row showed "Someone else changed the total on this attachment while you were checking it. Nothing was saved. Reload to see the new value, then check it again." with focus on its Reload; nothing was saved. What follows Reload is DOC-11.
+- **Confirm hidden for `invalid_format`:** only "Correct order number" is offered, described by "Does not look like an order number of this store."; "Check the first field" lands on it.
+- **Choice (2), the pair splits after `field_changed`:** DOC-12.
+- **Not produced:** the blocked line for an unparseable attachment and the 409 copy without a count (the API and the database cannot be made to send an unparseable document or an empty `fields` list), and the upload route's server-side errors (413, 415, expired session). Source only: both strings match 14.7 and 22.4 word for word.
+
+### 26.3 Regressions on other screens
+
+- **Buttons (2 px wider):** primary and danger are 2 px wider on both sides of the comparison (Approve 88 to 90 px, "Review and approve…" 170.9 to 172.9, the reject dialog's danger 99.8 to 101.8, "Create test ticket" 160.1 to 162.1); heights are unchanged, so the decision bar is the same height at 320, 375 and 1440 (137, 89, 81 px), nothing wraps or scrolls sideways, and the full-width sign-in button is unchanged. The five shared dialogs have identical geometry, initial focus, focus return and axe results on both builds at 1440 and 375 (`before/` and `after/docs26-reg-*`).
+- **MetaItems separator:** trace meta lines and document meta lines render the same separator, font and gaps on both builds. No change visible.
+- **Queue announcements:** your own test ticket is no longer announced, but it also never enters the queue list: DOC-10.
+
+### 26.4 axe (`df9af1f`)
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice, **202 scans** on `df9af1f`: 14 document tickets at 5 widths and 2 themes (140), 5 tickets in forced colours at 320 and 1440 in both themes (20), the test form in normal mode (16, with the limit and error states) and demo mode (11), the limit state at 4 widths (4), the five shared dialogs at 1440 and 375 (10) and the demo ticket (1); plus the same 10 dialog scans on `8e02ae1`. **0 violations** of any impact.
+
+### 26.5 Findings
+
+| ID | Severity | Screen and viewport | Finding | Fix |
+|---|---|---|---|---|
+| DOC-10 | Major | Queue beside a ticket, all widths with the queue pane (seen at 1440, light) | A ticket whose page you have open while it finishes processing never enters the queue list. `ticket-workspace.tsx` calls `queue.updateItem` when the status changes, and `updateItem` now adds the id to `seenRef` even when the ticket is not in the list; the poll then ignores it as already seen, and `updateItem` only patches items that are listed. Steps: create a test ticket (the form lands on its page while it is processing), with a queue that fits on one page (reproduced with a search for the sender's address). On `df9af1f` the pane says "No tickets match "ownprobeafter…" in Needs approval." next to that ticket, which needs approval, after two polls (75 s), in 2 of 2 runs, and j/k cannot reach it; only a reload or a filter change shows it. On `8e02ae1` the same steps show it in the list (`before/` and `after/docs26-own-short-queue-1440-light`). The public demo's Needs approval queue normally fits on one page, so by the same path a visitor's own test ticket would be missing there too (not reproduced unfiltered, 26.8). | Keep not announcing the page's own tickets, but still list them: in `updateItem`, add to `seenRef` only ids already in `items`, and keep the others in a separate "own" set that the poll merges into the list silently (no "new tickets" sentence, no Show button). Add a test: a ticket updated by its page while absent from the list appears after the next poll without an announcement. |
+| DOC-11 | Minor | Ticket, a field row's `field_changed` notice, 1280 light | After the row notice's "Reload", focus falls to `body` and the status region says nothing, so a keyboard or screen-reader user loses their place in a long section; section 25's DOC-3 rule ("Focus never falls to `body`") covers only the 409 notice. In the run the row had already rerendered with the other person's value while the notice still said "Reload to see the new value" (`after/docs26-field-changed-1280-light`). | After that Reload, focus the row's label (`tabindex="-1"`, as the split pair does) or its first control, and announce the row's new state ("Total: €98.10, corrected by Second reviewer."). If the row already shows the new value, the notice can say "The total was changed by someone else. Check the new value." without a Reload. |
+| DOC-12 | Minor | Ticket, money pair, 1280 light (choice 2) | When the pair save is refused because someone else changed the currency, the pair splits into two rows, the notice disappears and focus moves to the Currency label, but nothing is announced: the person is not told that their confirmation was not saved or why the button they pressed is gone; the Total still says "Needs checking" (`after/docs26-pair-split2-*`). Moving focus is right; the silence is not. | Keep the focus move and announce one sentence, for example "Nothing was saved: someone else changed the currency. Check the total on its own." (architect to word it in 14.18). |
+| DOC-13 | Optional | Ticket, after the 409 Reload when someone else decided, 1280 (choice 1) | The status says "Ticket processed: rejected." The 20.1 sentence was written for the agent finishing; here a person rejected the ticket elsewhere, and "processed" reads as if the agent did it. "The agent is working on this ticket." is right for a reprocess. | For decided statuses after a Reload say "This ticket was rejected." / "…approved." (or "…was decided by {actor}." when the actor is known). |
+| DOC-14 | Optional | Queue, after Confirm anyway on a ticket at position 25 of 46, 1280 | "1 new ticket in the queue." was announced within a second of the reprocess: the ticket left Needs approval, so ticket 26 moved onto the first page and counted as new. Nothing new arrived. (DOC-6's remainder.) | Count as new only tickets received after the list loaded (`received_at` later than the load), not tickets that move into the first page's window. |
+| DOC-15 | Optional | Ticket, Order number on `three`, 1280 light | Row 2's consequence repeats both reason lines just above it ("This order belongs to a different email address…", "The email names a different order number, #1041." then "This number belongs to another customer, and the email names a different order, #1041. Confirming only records…"). Three sentences say two facts before the one new fact. | Architect: start row 2 at "Confirming only records that the document shows this number…", since the reasons above already say why. |
+
+### 26.6 The engineer's open choices
+
+1. **Status sentence after Reload on a ticket no longer awaiting approval:** focus on the h1 is right; the sentence reads wrongly for a ticket someone else decided (DOC-13, optional). "The agent is working on this ticket." is right.
+2. **The pair splits after `field_changed`:** splitting and moving focus to the label is right; dropping the notice without any announcement is not (DOC-12, minor).
+3. **Your own test tickets are no longer announced as new:** right in intent (you know you created it), but the implementation also keeps them out of the list (DOC-10, major).
+
+### 26.7 Impeccable scores
+
+Audit health: Accessibility 3 (DOC-11, DOC-12: two silent focus changes after refusals), Performance 3 (not profiled; nothing animates), Theming 4 (tokens only; forced colours now correct for blocked buttons), Responsive 4 (160 views, no reflow failure, badges aligned, targets at least 24 px), Implementation integrity 3 (DOC-10: a queue regression from a change meant only to silence an announcement). 17 of 20. Critique: the copy now says what each action will do in the API's own terms, and the refusal paths put focus somewhere useful in every case but two; the section still reads as this product's own. The weak point moved from the Documents section to the queue's bookkeeping.
+
+### 26.8 Not tested, and limits
+
+- Not produced: the unparseable-attachment blocked line, the 409 without a field list, the upload route's 413, 415 and expired-session paths, the budget path (mock mode), and DOC-10 in the unfiltered demo queue (reproduced with a search filter, which uses the same code path; the demo database shared the 46-ticket queue, which does not fit on one page).
+- The test form's own rate limit ("Wait N seconds") slowed scripted submissions; waits were added. Not a defect.
+- Two older flow scripts stopped on fixtures already used by earlier steps (a total already confirmed, an order number already confirmed); those states were covered by other steps.
+- Chromium only, emulated themes, forced colours and reduced motion; no real screen reader, phone or touch input. I did not run the engineer's vitest or Playwright suites.
+
+### 26.9 Screenshots
+
+All named `docs26-<view>-<width>-<theme>.png` (`-forced` for forced colours; `-before` / `-after` for the shared-screen comparisons). Section captures show the Documents section only.
+- **Before (`8e02ae1`, 10 images):** `own-short-queue-before-1440-light` and `own-ticket-before-1440-light` (DOC-10's comparison), `reg-bar` (320, 375, 1440), `reg-reject` (320, 375, 1440), `reg-dialog-money-375-dark`, `reg-dialog-discard-1440-light`.
+- **After (`df9af1f`, 50 images):** `three` (320, 375, 768, 1280, 1440 light; 1440 dark; 320 dark forced; 1440 light forced), `scan` (375 light, 1440 dark, 1440 dark forced), `upload-form` (320 light, 1440 dark), `invalidfmt` (1280 light, 375 dark), `sqlstates-768-light`, `same-1280-light`, `order-number-*` (other, three, same, conflictonly, scan; DOC-2), `blocked-bar` (1440 light and dark forced: DOC-4; 375 light), `check-first-mouse-focus-1280-light` (DOC-7), `409-reload-blocked` and `409-reload-rejected` (DOC-3), `field-changed-1280-light` (DOC-11), `pair-split2-notice` and `pair-split2-after` (DOC-12), `testform-limit` (375 light, 1440 dark, 320 dark; DOC-5, DOC-9), `testform-demo-375-light`, `testform-errors-375-light`, `demo-ticket-375-light`, `own-short-queue-after-1440-light` and `own-ticket-after-1440-light` (DOC-10), `reg-bar`, `reg-reject` and two dialogs (the button-width comparison), `trace-read-documents`, `order-found-confirmed`, `decided-readonly` (1280 light). No screenshot shows a password.
+
+### 26.10 Verdict
+
+`df9af1f` fixes everything section 25 asked for except a remainder of the optional DOC-6: the money pair's name now starts with its label, the Order number copy says exactly what the API will do in all five cases, the 409 Reload puts focus and a sentence where they belong, blocked buttons read as unavailable in forced colours, the picker's limit is visible where it matters, and badges line up. The `7ae7b78` changes work as described, and the wider buttons and the separator font change nothing elsewhere. One new issue blocks approval: the change that stops announcing your own tickets also keeps a ticket you watched finish processing out of the queue list, with an empty state that contradicts it (DOC-10, major). DOC-11 and DOC-12 (minor) should be fixed in the same pass; DOC-13 to DOC-15 are optional.
+
+Documents fixes review reviewed commit `df9af1f7e109f8bcc79eab07dd608f568106b6e5`; its verdict: changes requested (answered by `bf22e73` and `9955664`, section 27).
+
+## 27. Queue fix and reload announcements (`feat/document-extraction`, D-83 revisions 6 and 7)
+
+- **Commit reviewed:** `9955664a74f2403ee956d346cc760e7a2f5c2d6d`, against `df9af1f` (section 26). The branch moved during the review: I started on `bf22e73` (revision 6: DOC-10 to DOC-15), then the coordinator moved it to `9955664` (revision 7, commit `5cb7eef`: a simpler queue rule after the code review). `9955664` changes only `web/lib/queue-news.ts`, `web/components/queue/queue-context.tsx` and their unit test since `bf22e73`, so the Documents section, test form, decision bar and dialogs render from identical code in both. I ran every queue check on `9955664`, and the Documents flows, the test form, the dialogs, the demo ticket and the forced-colours bar on `9955664` too. Only the 160-view measurement matrix ran on `bf22e73`; the diff cannot affect it.
+- **Setup:**
+  - **Builds:** `git archive` of `bf22e73`, `9955664` and (from section 26) `df9af1f`, production builds (`next build`, `next start`); the API from the `df9af1f` copy, since no commit after it touches `api/`. The branch's working tree was not used.
+  - **Data:** a throwaway database `e2e_review27` on 127.0.0.1:5433 (migrations, ingest, `seed_demo --extra 12`, `LLM_MOCK=true`), dropped at the end with one `dropdb`; throwaway secrets generated in the shell and deleted at the end. The `copilot` and `e2e_trace` databases were not touched. 24 document fixtures through the test form: every sample, one real upload, three extra "someone else's order" tickets for DOC-14. SQL states as in section 26. A second actor changed fields and decided tickets through the API.
+  - **Servers:** API on 8725 (normal) and 8726 (`DEMO_MODE=true`); `9955664` web on 3725 (normal) and 3726 (demo); `bf22e73` on 3728 and `df9af1f` on 3727 (normal), for comparison. All stopped at the end.
+- **Impeccable:** Operate mode. `critique` (the revision 6 and 7 copy and queue rule against the render), `audit` (axe, focus after refusals, the status region, forced colours), `adapt` (320 to 1440, light and dark), `harden` (the queue through polls with tickets that finish processing, are decided elsewhere, slide into the first page, or vanish in a demo reset), and `impeccable detect --json` on `documents.tsx`, `queue-context.tsx` and `queue-pane.tsx` (run after the browser findings were written): `[]`. DEGRADED as in sections 25 and 26: one context.
+- **Method:** the scripts from section 26. The queue probe opens a view at 1440 px, makes the change, then logs the list ("Showing n tickets", empty state, the ticket's row), the "n new tickets · Show" button and every status-region message at 0, 35 and 70 s (two 30-second polls). For a deterministic DOC-10 case the probe creates a test ticket, sets it back to `processing` in SQL, opens its page with a search filter that leaves the list empty, then sets it to `awaiting_approval`, so the page sees it finish.
+
+### 27.1 DOC-10 to DOC-15
+
+| ID | Was | Now (checked in the running app) |
+|---|---|---|
+| DOC-10 | Major | **Fixed.** Deterministic case: on `df9af1f` the list stays at "Showing 0 tickets" through both polls after the page announces "Ticket processed: needs approval." On `9955664` (and `bf22e73`) the ticket is in the list at the next poll, at its sorted position, with no announcement and no Show button. Natural case (test form, page opened while processing): the same on `bf22e73`; on `9955664` processing finished before the page loaded, so the ticket was listed from the start (`after/docs27-queue-ownsql-after`, `before/docs27-queue-ownsql-before`). |
+| DOC-11 | Minor | **Fixed.** After the `field_changed` Reload, focus moves to the Total label (`dt`, `tabindex="-1"`) and the status says "Reloaded. Check the new value of the total." |
+| DOC-12 | Minor | **Fixed.** When the pair splits, focus moves to the Currency label and the status says "Nothing was saved: someone else changed the currency. Check the new value." The Total row shows its own Confirm and Correct. |
+| DOC-13 | Optional | **Fixed.** After the 409 Reload on a ticket rejected elsewhere: focus on the h1, status "This ticket was rejected." The other two outcomes are unchanged and correct. |
+| DOC-14 | Optional | **Accepted as a known limit (revision 7).** "Confirm anyway" on the ticket at position 25 of 48 still offers "1 new ticket · Show" and announces it, because ticket 26 slides onto the first page. Nothing moves under the cursor. Revision 7 documents it in 15.2; I agree. Avoiding it would mean not offering tickets that really are new to the list. |
+| DOC-15 | Optional | **Fixed.** The Order number sentences start at "Confirming…" in all five rows (`other`, `three`, `same`, `conflictonly`, `scan`). On `three` the reasons and the consequence are three short lines with no repetition (`after/docs27-order-number-three`). |
+
+### 27.2 The queue rule: revision 6 (`bf22e73`) and revision 7 (`9955664`)
+
+Revision 6 counted as new only tickets received after the list loaded. On `bf22e73` I reproduced the hole the code review found, independently, before the branch moved:
+- a ticket that was `processing` when the inbox loaded and entered Needs approval later never appeared: no row, no Show button, no announcement through two polls (`df9af1f` offers "1 new ticket · Show" here);
+- a ticket approved in another tab never reached an open Approved view (`before/docs27-queue-decided-bf22`).
+
+On `9955664` all of these work as revision 7 specifies:
+
+| Case | `9955664` |
+|---|---|
+| Your own ticket finishes processing while its page is open (DOC-10) | Inserted quietly at the next poll |
+| A webhook-style ticket finishes processing after the inbox loaded | "1 new ticket · Show" plus "1 new ticket in the queue." at the first poll (`after/docs27-queue-mid-after`) |
+| A ticket approved in another tab, Approved view open | "1 new ticket · Show" plus the announcement (`after/docs27-queue-decided-after`) |
+| Demo reset (`app.demo.reset`: 61 deleted, 13 seeded) with the Needs approval list open on the demo build | "11 new tickets · Show" plus "11 new tickets in the queue." at the first poll; Show replaces the list with the 11 seeded tickets (`after/docs27-queue-demo-reset-*`) |
+| Reprocess that slides ticket 26 onto the first page | Offered (DOC-14, accepted) |
+| Tickets already listed | Never announced; rows update in place in every run |
+
+### 27.3 No regressions from rounds 25 and 26
+
+- **DOC-1 to DOC-9 still hold:**
+  - DOC-1: the pair's name is "Confirm total and currency, €178.00 EUR", and no button name in the section fails to start with its visible text.
+  - DOC-3: the 409 Reload's blocked and cleared outcomes are unchanged.
+  - DOC-4: the blocked button is GrayText in forced light and dark.
+  - DOC-5: the limit sentence is under the "Sample documents" legend in both modes.
+  - DOC-7: the focus ring shows after a mouse click.
+  - DOC-8: every verdict badge starts at the same x in all 160 views; a script checked every view.
+  - DOC-9: unchanged.
+- **The 7ae7b78 behaviour:** `invalid_format` offers only "Correct order number", and "Check the first field" lands on it. The upload errors read as in section 26. The demo ticket blocks, confirms and reprocesses. Found-through and the trace's read-documents step render as before.
+- **The 409 in edit mode:** it keeps the edited reply.
+- **Shared screens:** the five shared dialogs have identical geometry, focus and axe results on `df9af1f` and `9955664` at 1440 and 375 px.
+- **Measurement matrix (160 views):** 140 views plus 20 in forced colours, from 320 to 1440 px in light and dark. Nothing overflows sideways, nothing is clipped and no target is under 24 px.
+
+### 27.4 axe
+
+axe-core 4.14.1, WCAG 2.0/2.1/2.2 A and AA plus best practice, **0 violations** of any impact:
+- **`9955664`, 39 scans:** the test form in both modes with the limit and error states (27), the five shared dialogs at 1440 and 375 (10), the demo ticket (1) and the scan ticket's Documents section (1).
+- **`bf22e73`, 160 scans:** the measurement matrix (140 views plus 20 in forced colours). Its Documents code is identical to `9955664`.
+- **`df9af1f`:** the same 10 dialog scans, for comparison.
+
+### 27.5 Findings
+
+| ID | Severity | Screen and viewport | Finding | Fix |
+|---|---|---|---|---|
+| Q-1 | Minor (pre-existing, outside this diff) | Queue, "n new tickets · Show", 1440 | Activating Show unmounts the button, so focus falls to `body`, and nothing confirms that the list changed. Seen after the demo reset. `queue-pane.tsx` is unchanged from `main` (`00e9936`), so the cause is not this branch. | After Show, move focus to the first new row (or to the list, `tabindex="-1"`) and announce "{n} tickets shown." Fix it in a later queue change; it does not block this branch. |
+| Q-2 | Optional (pre-existing behaviour) | Queue after a demo reset, 1440 | Until Show is pressed, the 25 rows of deleted tickets stay listed under the "11 new tickets · Show" button, by the "never reorder under the cursor" rule. Opening one goes to a ticket that no longer exists. | Architect: when a poll detects the reset case (no listed id on the first page), replace the list at once and say "The demo was reset. The list was reloaded." |
+
+### 27.6 Impeccable scores
+
+Audit health: 18 of 20.
+- **Accessibility 4:** every refusal and reload now puts focus somewhere and says why. Q-1 is pre-existing.
+- **Performance 3:** not profiled.
+- **Theming 4.**
+- **Responsive 4:** 160 views, no failure.
+- **Implementation integrity 3:** revision 6 needed a second pass; revision 7 is simpler and matches the behaviour on `main` except for DOC-10.
+
+Critique: the queue now has one rule an operator can predict. Your own work appears where it belongs, everything else waits behind one button, and nothing moves under the cursor. The Documents copy is shorter and still exact.
+
+### 27.7 Not tested, and limits
+
+- **Not produced:** the unparseable-attachment blocked line, the 409 without a field list, and the upload route's server-side errors (as in section 26). DOC-10's natural path (the test form) on `9955664`: processing finished before the page loaded in that run. The deterministic SQL case exercises the same code path.
+- **Overwritten captures:** probes that ran on both `bf22e73` and `9955664` reused screenshot names, so the `bf22e73` captures of the processing case and DOC-14 were overwritten; their results are in the text above.
+- **Scope:** Chromium only, emulated themes, forced colours and reduced motion; no real screen reader or touch device. I did not run the engineer's vitest or Playwright suites.
+
+### 27.8 Screenshots
+
+All named `docs27-<view>-<width>-<theme>.png`.
+- **Before (7 images):**
+  - `queue-ownsql-before` and `queue-mid-before` (`df9af1f`);
+  - `queue-ownsql-bf22` and `queue-decided-bf22` (`bf22e73`);
+  - `queue-d14-before` (`df9af1f`);
+  - two shared dialogs (`df9af1f`).
+- **After (41 images):**
+  - On `9955664`: `queue-ownsql-after`, `queue-own-after`, `queue-mid-after`, `queue-decided-after`, `queue-d14-after`, `queue-demo-reset-banner` and `queue-demo-reset-shown` (all 1440 light); `field-changed`, `pair-split2-notice`, `pair-split2-after`, `409-reload-rejected`, `409-reload-blocked`, `order-number-*` (5), `check-first-mouse-focus`, `invalid-format`, `trace-read-documents`, `decided-readonly` (1280 light); `blocked-bar-1440` light and dark forced; the test form (limit, demo, errors at 375); `demo-ticket-375-light`; two shared dialogs.
+  - On `bf22e73`, from the matrix: `three` (320, 375, 768, 1280, 1440 light; 1440 dark; 320 dark forced), `scan` (375 light; 1440 dark forced), `upload-form` (320 light; 1440 dark), `same-1280-light`.
+- No screenshot shows a password.
+
+### 27.9 Verdict
+
+`9955664` closes everything section 26 asked for. Tickets the page itself updated enter the queue quietly (DOC-10). Every other ticket that enters a view is offered behind "n new tickets · Show", including tickets decided elsewhere, tickets that finish processing after load and a demo reset, which revision 6 had dropped. The two silent refusals now say what happened (DOC-11, DOC-12). The reload sentence names the decision (DOC-13). The Order number copy no longer repeats itself (DOC-15). DOC-14 is a documented, harmless limit. Rounds 25 and 26 show no regression. No critical or major issue remains. Q-1 (minor, pre-existing, outside the diff) and Q-2 (optional) can follow in a later queue change.
+
+Reviewed commit: 9955664a74f2403ee956d346cc760e7a2f5c2d6d
 
 Verdict: APPROVED

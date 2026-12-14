@@ -18,7 +18,7 @@ from evals.calibration_stats import Agreement, agreement
 from evals.dataset import EvalCase, load_cases
 from evals.judge import CRITERIA, JUDGE_SYSTEM, Criterion, JudgeResult
 from evals.report import table
-from evals.runner import ticket_digest, ticket_for
+from evals.runner import case_digest
 
 SHEET_CSV = "judge-calibration-sheet.csv"
 SHEET_MD = "judge-calibration-sheet.md"
@@ -310,9 +310,7 @@ def check_tickets(pool: Sequence[Candidate], tickets: Mapping[str, EvalCase]) ->
             "ticket hashes); make a new run"
         )
     changed = sorted(
-        c.case_id
-        for c in pool
-        if c.record.ticket_sha256 != ticket_digest(ticket_for(tickets[c.case_id]))
+        c.case_id for c in pool if c.record.ticket_sha256 != case_digest(tickets[c.case_id])
     )
     if changed:
         raise CalibrationError(

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     embedding_model: str = "openrouter/openai/text-embedding-3-small"
     llm_model: str = "openrouter/anthropic/claude-haiku-5.5"
+    vision_model: str | None = None
     auto_approve_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
 
     llm_call_deadline_s: float = Field(default=90.0, gt=0, le=900)
@@ -38,7 +39,7 @@ class Settings(BaseSettings):
     outbox_secret: SecretStr | None = None
     test_form_secret: SecretStr | None = None
     webhook_tolerance_s: int = Field(default=300, ge=1, le=3600)
-    webhook_max_body_bytes: int = Field(default=256 * 1024, ge=1024, le=10 * 1024 * 1024)
+    webhook_max_body_bytes: int = Field(default=14 * 1024 * 1024, ge=1024, le=32 * 1024 * 1024)
     intake_max_concurrency: int = Field(default=2, ge=1, le=32)
 
     dashboard_api_token: SecretStr | None = None

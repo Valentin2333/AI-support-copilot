@@ -7,7 +7,12 @@ from uuid import UUID
 
 from psycopg_pool import AsyncConnectionPool
 
-from app.agent.schemas import FIND_ORDERS_TOOL, LOOKUP_ORDER_TOOL, SEARCH_POLICIES_TOOL
+from app.agent.schemas import (
+    CHECK_DOCUMENT_ORDER_TOOL,
+    FIND_ORDERS_TOOL,
+    LOOKUP_ORDER_TOOL,
+    SEARCH_POLICIES_TOOL,
+)
 from app.llm.call_log import Purpose
 from app.trace import repository
 from app.trace.context import StepName
@@ -28,11 +33,13 @@ STEP_OF_PURPOSE: dict[Purpose, StepName] = {
     "classify": "classify",
     "draft": "draft_reply",
     "embed": "search_policies",
+    "document_extraction": "read_documents",
 }
 STEP_OF_TOOL: dict[str, StepName] = {
     LOOKUP_ORDER_TOOL: "lookup_order",
     FIND_ORDERS_TOOL: "lookup_order",
     SEARCH_POLICIES_TOOL: "search_policies",
+    CHECK_DOCUMENT_ORDER_TOOL: "lookup_order",
 }
 PROCESSING_KINDS = frozenset({"process", "reprocess"})
 
